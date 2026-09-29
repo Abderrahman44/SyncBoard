@@ -1,0 +1,272 @@
+package org.abdat.syncboard.ui.screens.board
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.collections.immutable.toImmutableList
+import org.abdat.syncboard.domain.model.InkColor
+import org.abdat.syncboard.domain.model.PenKind
+import org.abdat.syncboard.domain.model.ShapeKind
+import org.abdat.syncboard.domain.model.StrokeWidth
+import org.abdat.syncboard.presentation.board.BoardAction
+import org.abdat.syncboard.presentation.board.BoardUiState
+import org.abdat.syncboard.presentation.board.Tool
+import org.abdat.syncboard.ui.adaptive.LayoutMode
+import org.abdat.syncboard.ui.components.ButtonStyle
+import org.abdat.syncboard.ui.components.ColorSwatchRow
+import org.abdat.syncboard.ui.components.ConnectionChip
+import org.abdat.syncboard.ui.components.FloatingCluster
+import org.abdat.syncboard.ui.components.FloatingSurface
+import org.abdat.syncboard.ui.components.OptionDivider
+import org.abdat.syncboard.ui.components.OptionLabel
+import org.abdat.syncboard.ui.components.PeerAvatarStack
+import org.abdat.syncboard.ui.components.PopupPlacement
+import org.abdat.syncboard.ui.components.SbButton
+import org.abdat.syncboard.ui.components.SbIconButton
+import org.abdat.syncboard.ui.components.StrokeWidthRow
+import org.abdat.syncboard.ui.components.ToolButton
+import org.abdat.syncboard.ui.components.ToolDivider
+import org.abdat.syncboard.ui.components.ToolOptionsPopover
+import org.abdat.syncboard.ui.components.ToolPill
+import org.abdat.syncboard.ui.components.ToolRail
+import org.abdat.syncboard.ui.components.WarningBanner
+import org.abdat.syncboard.ui.icons.SbIcons
+import org.abdat.syncboard.ui.theme.SyncBoardTheme
+
+/**
+ * Compact chrome (phones): two top clusters and a bottom ToolPill. Everything fades out while a
+ * stroke is drawn and returns after 400 ms idle; faded chrome leaves composition, so the next
+ * touch always reaches the canvas.
+ */
+@Composable
+internal fun CompactBoardChrome(
+    state: BoardUiState,
+    visible: Boolean,
+    onAction: (BoardAction) -> Unit,
+) {
+    val motion = SyncBoardTheme.motion
+    val enter = fadeIn(tween(motion.duration(motion.standardMillis)))
+    val exit = fadeOut(tween(motion.duration(motion.quickMillis)))
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        AnimatedVisibility(visible, Modifier.align(Alignment.TopStart).padding(12.dp), enter, exit) {
+            TitleCluster(state, onAction, titleMaxWidth = 150.dp, stacked = true)
+        }
+        if (state.role != null) {
+            AnimatedVisibility(visible, Modifier.align(Alignment.TopEnd).padding(12.dp), enter, exit) {
+                PeersCluster(state, onAction, maxAvatars = 2, compact = true)
+            }
+        }
+        BoardBanners(state, Modifier.align(Alignment.TopCenter).padding(top = 72.dp, start = 12.dp, end = 12.dp))
+        AnimatedVisibility(visible && state.toolbar.canRedo, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 84.dp), enter, exit) {
+            FloatingSurface {
+                SbIconButton(SbIcons.Redo, "Redo", { onAction(BoardAction.Redo) }, size = 48.dp)
+            }
+        }
+        AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp, start = 8.dp, end = 8.dp), enter, exit) {
+            ToolPill {
+                ToolButtons(state, LayoutMode.Compact, onAction)
+                ToolDivider(vertical = true)
+                ToolButton(SbIcons.Undo, "Undo", selected = false, onClick = { onAction(BoardAction.Undo) }, enabled = state.toolbar.canUndo)
+            }
+        }
+    }
+}
+
+/**
+ * Expanded chrome (desktop, tablets): a ToolRail docked left, floating top clusters and a
+ * zoom control. It stays visible while drawing; only popovers close.
+ */
+@Composable
+internal fun ExpandedBoardChrome(
+    state: BoardUiState,
+    viewport: ViewportState,
+    viewportCenter: () -> Offset,
+    onFit: () -> Unit,
+    rightInset: Dp,
+    onAction: (BoardAction) -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        TitleCluster(state, onAction, titleMaxWidth = 280.dp, modifier = Modifier.align(Alignment.TopStart).padding(16.dp))
+        if (state.role != null) {
+            PeersCluster(state, onAction, Modifier.align(Alignment.TopEnd).padding(16.dp))
+        }
+        BoardBanners(state, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
+        ToolRail(Modifier.align(Alignment.CenterStart).padding(start = 16.dp)) {
+            ToolButtons(state, LayoutMode.Expanded, onAction)
+            ToolDivider(vertical = false)
+            ToolButton(SbIcons.Undo, "Undo", false, { onAction(BoardAction.Undo) }, enabled = state.toolbar.canUndo)
+            ToolButton(SbIcons.Redo, "Redo", false, { onAction(BoardAction.Redo) }, enabled = state.toolbar.canRedo)
+        }
+        ZoomControl(viewport, viewportCenter, onFit, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp + rightInset, bottom = 16.dp))
+    }
+}
+
+/** Every tool in the shared order; the active tool with options carries its popover. */
+@Composable
+private fun ToolButtons(state: BoardUiState, layoutMode: LayoutMode, onAction: (BoardAction) -> Unit) {
+    val expanded = layoutMode == LayoutMode.Expanded
+    Tool.ordered.filter { expanded || !it.expandedOnly }.forEach { tool ->
+        val active = state.toolbar.active == tool
+        Box {
+            ToolButton(
+                icon = tool.icon(state.options),
+                label = tool.label,
+                selected = active,
+                onClick = { onAction(BoardAction.SelectTool(tool)) },
+                enabled = state.toolbar.isEnabled(tool),
+                hasOptions = tool.hasOptions,
+                shortcut = tool.shortcut,
+                shortcutHint = expanded,
+            )
+            if (active && state.isToolOptionsOpen) {
+                ToolOptionsPopover(
+                    placement = if (expanded) PopupPlacement.End else PopupPlacement.Above,
+                    onDismiss = { onAction(BoardAction.DismissToolOptions) },
+                ) { ToolOptionsContent(tool, state, onAction) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolOptionsContent(tool: Tool, state: BoardUiState, onAction: (BoardAction) -> Unit) {
+    val options = state.options
+    val colors = SyncBoardTheme.colors
+    when (tool) {
+        Tool.Pen -> {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                SbIconButton(SbIcons.Pen, "Pen", { onAction(BoardAction.SetPenKind(PenKind.Pen)) }, selected = options.penKind == PenKind.Pen)
+                SbIconButton(SbIcons.Highlighter, "Highlighter", { onAction(BoardAction.SetPenKind(PenKind.Highlighter)) }, selected = options.penKind == PenKind.Highlighter)
+            }
+            OptionDivider()
+            InkAndWidth(state, onAction)
+        }
+        Tool.Shapes -> {
+            OptionLabel("Shape")
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                ShapeKind.entries.forEach { kind ->
+                    SbIconButton(kind.icon, kind.label, { onAction(BoardAction.SetShape(kind)) }, selected = options.shape == kind)
+                }
+            }
+            OptionDivider()
+            InkAndWidth(state, onAction)
+        }
+        Tool.Eraser -> {
+            OptionLabel("Eraser size")
+            StrokeWidthRow(StrokeWidthPreview, options.eraserWidth.ordinal, { onAction(BoardAction.SetStrokeWidth(StrokeWidth.entries[it])) })
+            Text("Erases whole items it touches", style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted)
+        }
+        else -> Unit
+    }
+}
+
+@Composable
+private fun InkAndWidth(state: BoardUiState, onAction: (BoardAction) -> Unit) {
+    val colors = SyncBoardTheme.colors
+    OptionLabel("Color")
+    ColorSwatchRow(colors.inkSwatches(), InkLabels, state.options.ink.ordinal, { onAction(BoardAction.SetInk(InkColor.entries[it])) })
+    OptionLabel("Width")
+    StrokeWidthRow(StrokeWidthPreview, state.options.width.ordinal, { onAction(BoardAction.SetStrokeWidth(StrokeWidth.entries[it])) })
+}
+
+/** Back, title and connection chip. [stacked] puts the chip under the title to save width on phones. */
+@Composable
+private fun TitleCluster(
+    state: BoardUiState,
+    onAction: (BoardAction) -> Unit,
+    titleMaxWidth: Dp,
+    modifier: Modifier = Modifier,
+    stacked: Boolean = false,
+) {
+    val chip = connectionChipState(state.connection, state.role, state.canEdit)
+    val title = @Composable {
+        Text(
+            state.title,
+            style = SyncBoardTheme.typography.label.copy(fontSize = SyncBoardTheme.typography.body.fontSize),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = titleMaxWidth),
+        )
+    }
+    FloatingCluster(modifier) {
+        SbIconButton(SbIcons.Back, "Leave board", { onAction(BoardAction.RequestLeave) })
+        if (stacked) {
+            Column(Modifier.padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                title()
+                ConnectionChip(chip, small = true)
+            }
+        } else {
+            Box(Modifier.padding(horizontal = 4.dp)) { title() }
+            ConnectionChip(chip, Modifier.padding(end = 4.dp))
+        }
+    }
+}
+
+/** Peer avatars open the participants list; on phones the stack itself is the only control. */
+@Composable
+private fun PeersCluster(
+    state: BoardUiState,
+    onAction: (BoardAction) -> Unit,
+    modifier: Modifier = Modifier,
+    maxAvatars: Int = 3,
+    compact: Boolean = false,
+) {
+    val colors = SyncBoardTheme.colors
+    val avatars = state.peers.filterNot { it.isLocal }.map { it.avatar(colors) }.toImmutableList()
+    val open = { onAction(BoardAction.OpenParticipants) }
+    FloatingCluster(modifier) {
+        PeerAvatarStack(avatars, max = maxAvatars, onClick = open)
+        when {
+            compact -> Unit
+            state.isHost -> SbButton("Invite", open, icon = SbIcons.UserAdd, style = ButtonStyle.Primary)
+            else -> SbIconButton(SbIcons.Users, "Participants", open)
+        }
+    }
+}
+
+/** Quiet status, loud problems: the banner appears only after 2 s offline (app-screens spec). */
+@Composable
+private fun BoardBanners(state: BoardUiState, modifier: Modifier = Modifier) {
+    if (state.showOfflineBanner) {
+        WarningBanner(
+            "Offline — your edits are saved and will sync when reconnected",
+            SbIcons.WifiOff,
+            modifier.widthIn(max = 520.dp),
+        )
+    }
+}
+
+@Composable
+private fun ZoomControl(viewport: ViewportState, center: () -> Offset, onFit: () -> Unit, modifier: Modifier = Modifier) {
+    FloatingCluster(modifier) {
+        SbIconButton(SbIcons.Remove, "Zoom out", { viewport.zoomBy(0.8f, center()) }, size = 36.dp)
+        Text(
+            "${viewport.zoomPercent}%",
+            style = SyncBoardTheme.typography.label,
+            modifier = Modifier.widthIn(min = 44.dp).padding(horizontal = 2.dp),
+            textAlign = TextAlign.Center,
+        )
+        SbIconButton(SbIcons.Add, "Zoom in", { viewport.zoomBy(1.25f, center()) }, size = 36.dp)
+        SbIconButton(SbIcons.Fit, "Fit board", onFit, size = 36.dp)
+    }
+}

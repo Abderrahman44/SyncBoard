@@ -1,49 +1,24 @@
 package org.abdat.syncboard
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeContentPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import org.jetbrains.compose.resources.painterResource
+import androidx.compose.runtime.Composable
+import androidx.lifecycle.viewmodel.compose.viewModel
+import org.abdat.syncboard.di.AppContainer
+import org.abdat.syncboard.ui.adaptive.LayoutMode
+import org.abdat.syncboard.ui.adaptive.ProvideAdaptive
+import org.abdat.syncboard.ui.navigation.AppRoot
+import org.abdat.syncboard.ui.navigation.AppShellViewModel
+import org.abdat.syncboard.ui.theme.SyncBoardTheme
 
-import syncboard.shared.generated.resources.Res
-import syncboard.shared.generated.resources.compose_multiplatform
-
+/**
+ * App entry shared by Android, iOS and Desktop. The layout mode is resolved first so the theme
+ * can switch to the denser desktop body style.
+ */
 @Composable
-@Preview
 fun App() {
-    MaterialTheme {
-        var showContent by remember { mutableStateOf(false) }
-        Column(
-            modifier = Modifier
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .safeContentPadding()
-                .fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Button(onClick = { showContent = !showContent }) {
-                Text("Click me!")
-            }
-            AnimatedVisibility(showContent) {
-                val greeting = remember { Greeting().greet() }
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Image(painterResource(Res.drawable.compose_multiplatform), null)
-                    Text("Compose: $greeting")
-                }
-            }
+    val shell = viewModel { AppShellViewModel(AppContainer(deviceName = getPlatform().deviceName)) }
+    ProvideAdaptive { layoutMode ->
+        SyncBoardTheme(dense = layoutMode == LayoutMode.Expanded) {
+            AppRoot(shell)
         }
     }
 }

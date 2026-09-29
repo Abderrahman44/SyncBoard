@@ -1,0 +1,392 @@
+package org.abdat.syncboard.ui.screens.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import org.abdat.syncboard.domain.model.BoardSummary
+import org.abdat.syncboard.presentation.home.HomeAction
+import org.abdat.syncboard.presentation.home.HomeTab
+import org.abdat.syncboard.presentation.home.HomeUiState
+import org.abdat.syncboard.presentation.home.HomeViewModel
+import org.abdat.syncboard.presentation.home.JoinStatus
+import org.abdat.syncboard.presentation.home.ManualJoinError
+import org.abdat.syncboard.presentation.home.NearbySessionUi
+import org.abdat.syncboard.ui.adaptive.LayoutMode
+import org.abdat.syncboard.ui.adaptive.LocalLayoutMode
+import org.abdat.syncboard.ui.components.AvatarData
+import org.abdat.syncboard.ui.components.BoardCard
+import org.abdat.syncboard.ui.components.ButtonStyle
+import org.abdat.syncboard.ui.components.ChipTone
+import org.abdat.syncboard.ui.components.EmptyState
+import org.abdat.syncboard.ui.components.FieldError
+import org.abdat.syncboard.ui.components.SbButton
+import org.abdat.syncboard.ui.components.SbFab
+import org.abdat.syncboard.ui.components.SbTextField
+import org.abdat.syncboard.ui.components.SegmentedTabs
+import org.abdat.syncboard.ui.components.SessionCard
+import org.abdat.syncboard.ui.components.SessionCardStatus
+import org.abdat.syncboard.ui.components.StatusChip
+import org.abdat.syncboard.ui.components.initialsOf
+import org.abdat.syncboard.ui.icons.SbIcon
+import org.abdat.syncboard.ui.icons.SbIcons
+import org.abdat.syncboard.ui.screens.board.BoardThumbnail
+import org.abdat.syncboard.ui.theme.SyncBoardTheme
+import org.jetbrains.compose.resources.DrawableResource
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+
+/**
+ * Home / Lobby: nearby LAN sessions and boards saved on this device, with one primary action,
+ * Host. No sign-in, no paywall, no bottom navigation (app-screens spec).
+ */
+@Composable
+fun HomeScreen(viewModel: HomeViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val onAction: (HomeAction) -> Unit = viewModel::onAction
+    val layoutMode = LocalLayoutMode.current
+    when (layoutMode) {
+        LayoutMode.Compact -> HomeCompact(state, onAction)
+        LayoutMode.Expanded -> HomeExpanded(state, onAction)
+    }
+    state.hostForm?.let { form ->
+        HostSession(form, state.device, layoutMode, onAction)
+    }
+}
+
+/** Phones: two tabs replace a bottom bar; Nearby is first because joining a class is the common task. */
+@Composable
+private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit) {
+    val colors = SyncBoardTheme.colors
+    Box(Modifier.fillMaxSize().background(colors.chrome).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Column(Modifier.fillMaxSize()) {
+            AppMark(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp))
+            SegmentedTabs(
+                persistentListOf(HomeTab.Nearby, HomeTab.MyBoards),
+                state.tab,
+                { onAction(HomeAction.SelectTab(it)) },
+                { tab -> if (tab == HomeTab.Nearby) "Nearby · ${state.sessions.size}" else "My boards · ${state.boards.size}" },
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                fill = true,
+            )
+            when (state.tab) {
+                HomeTab.Nearby -> NearbyList(state, onAction, Modifier.weight(1f), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 96.dp))
+                HomeTab.MyBoards -> BoardGrid(state.boards, columns = GridCells.Fixed(2), onAction, Modifier.weight(1f), PaddingValues(16.dp, 12.dp, 16.dp, 96.dp))
+            }
+        }
+        SbFab("Host", SbIcons.Broadcast, { onAction(HomeAction.OpenHostForm) }, Modifier.align(Alignment.BottomEnd).padding(16.dp))
+    }
+}
+
+/**
+ * Desktop and tablets: the sidebar picks the main view; nearby sessions stay visible on the right
+ * while browsing boards, so joining is never more than one click away.
+ */
+@Composable
+private fun HomeExpanded(state: HomeUiState, onAction: (HomeAction) -> Unit) {
+    val colors = SyncBoardTheme.colors
+    Row(Modifier.fillMaxSize().background(colors.chrome).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Sidebar(state, onAction, Modifier.width(240.dp).fillMaxHeight())
+        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (state.tab == HomeTab.MyBoards) "My boards" else "Nearby sessions", style = SyncBoardTheme.typography.display)
+                    Text(
+                        if (state.tab == HomeTab.MyBoards) "Saved on this device · open any board to continue offline or host it."
+                        else "Sessions on ${state.networkName ?: "this network"} appear here on their own.",
+                        style = SyncBoardTheme.typography.bodySmall,
+                        color = colors.onSurfaceMuted,
+                    )
+                }
+                SbButton("Host a session", { onAction(HomeAction.OpenHostForm) }, icon = SbIcons.Broadcast)
+            }
+            when (state.tab) {
+                HomeTab.MyBoards -> BoardGrid(state.boards, GridCells.Adaptive(200.dp), onAction, Modifier.fillMaxSize(), PaddingValues(bottom = 24.dp), showNewBoard = true)
+                HomeTab.Nearby -> NearbyList(state, onAction, Modifier.fillMaxSize(), PaddingValues(bottom = 24.dp))
+            }
+        }
+        if (state.tab == HomeTab.MyBoards) {
+            NearbyColumn(state, onAction, Modifier.width(320.dp).fillMaxHeight())
+        }
+    }
+}
+
+@Composable
+private fun AppMark(modifier: Modifier = Modifier) {
+    val colors = SyncBoardTheme.colors
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(32.dp).clip(SyncBoardTheme.shapes.md).background(colors.primary), contentAlignment = Alignment.Center) {
+            SbIcon(SbIcons.Broadcast, null, tint = colors.onPrimary, size = 20.dp)
+        }
+        Text("SyncBoard", style = SyncBoardTheme.typography.title)
+    }
+}
+
+@Composable
+private fun Sidebar(state: HomeUiState, onAction: (HomeAction) -> Unit, modifier: Modifier) {
+    val colors = SyncBoardTheme.colors
+    Column(modifier.background(colors.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        AppMark(Modifier.padding(bottom = 20.dp))
+        NavItem("My boards", SbIcons.Grid, state.boards.size, state.tab == HomeTab.MyBoards) { onAction(HomeAction.SelectTab(HomeTab.MyBoards)) }
+        NavItem("Nearby", SbIcons.Wifi, state.sessions.size, state.tab == HomeTab.Nearby) { onAction(HomeAction.SelectTab(HomeTab.Nearby)) }
+        Spacer(Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SbIcon(SbIcons.Monitor, null, tint = colors.onSurfaceMuted, size = 20.dp)
+            Column {
+                Text("This device", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
+                Text(state.device.name, style = SyncBoardTheme.typography.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(state.device.address.host, style = SyncBoardTheme.typography.caption.copy(fontFamily = SyncBoardTheme.typography.mono.fontFamily), color = colors.onSurfaceMuted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavItem(label: String, icon: DrawableResource, count: Int, selected: Boolean, onClick: () -> Unit) {
+    val colors = SyncBoardTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(SyncBoardTheme.shapes.md)
+            .background(if (selected) colors.primaryContainer else colors.surface)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SbIcon(icon, null, tint = if (selected) colors.primary else colors.onSurfaceMuted, size = 20.dp)
+        Text(label, style = SyncBoardTheme.typography.label, color = if (selected) colors.onPrimaryContainer else colors.onSurface, modifier = Modifier.weight(1f))
+        Text("$count", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
+    }
+}
+
+@Composable
+private fun ScanningHeader(state: HomeUiState, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.isScanning) StatusChip("Scanning this Wi-Fi…", ChipTone.Success, dot = true, pulsing = true)
+        Spacer(Modifier.weight(1f))
+        state.networkName?.let { network ->
+            SbIcon(SbIcons.Wifi, null, tint = SyncBoardTheme.colors.onSurfaceMuted, size = 16.dp)
+            Text(network, style = SyncBoardTheme.typography.bodySmall, color = SyncBoardTheme.colors.onSurfaceMuted)
+        }
+    }
+}
+
+@Composable
+private fun NearbyList(state: HomeUiState, onAction: (HomeAction) -> Unit, modifier: Modifier, contentPadding: PaddingValues) {
+    LazyColumn(modifier, contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item(key = "header") { ScanningHeader(state) }
+        if (state.scanFoundNothing) {
+            item(key = "empty") { NothingNearby(onAction) }
+        }
+        items(state.sessions, key = { it.session.id.value }) { item ->
+            NearbySessionCard(item, dense = false, onAction)
+        }
+        item(key = "manual") { ManualJoin(state, onAction) }
+    }
+}
+
+/** The always-visible Nearby column of the Expanded home. */
+@Composable
+private fun NearbyColumn(state: HomeUiState, onAction: (HomeAction) -> Unit, modifier: Modifier) {
+    val colors = SyncBoardTheme.colors
+    Column(modifier.background(colors.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Nearby sessions", style = SyncBoardTheme.typography.titleSmall)
+        ScanningHeader(state)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (state.scanFoundNothing) NothingNearby(onAction)
+            state.sessions.forEach { NearbySessionCard(it, dense = true, onAction) }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
+        ManualJoin(state.copy(isManualJoinOpen = true), onAction)
+    }
+}
+
+@Composable
+private fun NearbySessionCard(item: NearbySessionUi, dense: Boolean, onAction: (HomeAction) -> Unit) {
+    val colors = SyncBoardTheme.colors
+    val session = item.session
+    SessionCard(
+        title = session.name,
+        subtitle = "${session.hostName} · ${session.participantCount} ${if (session.participantCount == 1) "person" else "people"}",
+        avatar = AvatarData(session.id.value, initialsOf(session.hostName), colors.presence(session.id.value.hashCode())),
+        status = when (item.status) {
+            JoinStatus.Idle -> SessionCardStatus.Idle
+            JoinStatus.Connecting -> SessionCardStatus.Connecting
+            JoinStatus.Failed -> SessionCardStatus.Failed
+        },
+        onJoin = { onAction(HomeAction.Join(session.id)) },
+        dense = dense,
+    )
+}
+
+/** Every empty state offers the next step. */
+@Composable
+private fun NothingNearby(onAction: (HomeAction) -> Unit) {
+    EmptyState(
+        icon = SbIcons.Wifi,
+        title = "No sessions on this Wi-Fi yet",
+        body = "Make sure both devices are on the same network. Guest networks often block devices from seeing each other.",
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        SbButton("Host a session", { onAction(HomeAction.OpenHostForm) }, style = ButtonStyle.Tonal, icon = SbIcons.Broadcast)
+    }
+}
+
+/** Fallback when multicast is blocked: `ipv4:port`, validated before connecting. */
+@Composable
+private fun ManualJoin(state: HomeUiState, onAction: (HomeAction) -> Unit) {
+    val colors = SyncBoardTheme.colors
+    if (!state.isManualJoinOpen) {
+        Row(
+            Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).clickable(role = Role.Button) { onAction(HomeAction.OpenManualJoin) }.padding(12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SbIcon(SbIcons.Link, null, tint = colors.primary, size = 18.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Enter IP manually", style = SyncBoardTheme.typography.label, color = colors.primary)
+        }
+        return
+    }
+    val join = state.manualJoin
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Enter IP manually", style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SbTextField(
+                value = join.input,
+                onValueChange = { onAction(HomeAction.ManualAddressChanged(it)) },
+                modifier = Modifier.weight(1f),
+                placeholder = "192.168.1.24:8080",
+                isError = join.error != null,
+                mono = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { onAction(HomeAction.SubmitManualAddress) }),
+            )
+            SbButton("Join", { onAction(HomeAction.SubmitManualAddress) }, style = ButtonStyle.Secondary, enabled = join.input.isNotBlank(), loading = join.isConnecting)
+        }
+        when (join.error) {
+            ManualJoinError.InvalidFormat -> FieldError("Use the format 192.168.1.24:8080")
+            ManualJoinError.Unreachable -> FieldError("Couldn't reach a host at that address")
+            null -> Unit
+        }
+    }
+}
+
+@Composable
+private fun BoardGrid(
+    boards: List<BoardSummary>,
+    columns: GridCells,
+    onAction: (HomeAction) -> Unit,
+    modifier: Modifier,
+    contentPadding: PaddingValues,
+    showNewBoard: Boolean = false,
+) {
+    LazyVerticalGrid(
+        columns = columns,
+        modifier = modifier,
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (showNewBoard) item(key = "new", span = { GridItemSpan(1) }) { NewBoardTile(onAction) }
+        if (boards.isEmpty() && !showNewBoard) {
+            item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                EmptyState(SbIcons.Grid, "No boards yet", "Boards you create or host are saved here and work offline.") {
+                    SbButton("New board", { onAction(HomeAction.NewBoard) }, style = ButtonStyle.Tonal, icon = SbIcons.Add)
+                }
+            }
+        }
+        items(boards, key = { it.id.value }) { board ->
+            BoardCard(
+                title = board.title,
+                subtitle = editedLabel(board.editedAtEpochMillis),
+                live = board.isLive,
+                onClick = { onAction(HomeAction.OpenBoard(board.id)) },
+            ) {
+                val preview = remember(board.preview) { board.preview.toImmutableList() }
+                BoardThumbnail(preview)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewBoardTile(onAction: (HomeAction) -> Unit) {
+    val colors = SyncBoardTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .height(170.dp)
+            .clip(SyncBoardTheme.shapes.lg)
+            .border(1.5.dp, colors.outline, SyncBoardTheme.shapes.lg)
+            .clickable(role = Role.Button, onClickLabel = "New board") { onAction(HomeAction.NewBoard) },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.size(40.dp).clip(SyncBoardTheme.shapes.pill).background(colors.primaryContainer), contentAlignment = Alignment.Center) {
+            SbIcon(SbIcons.Add, null, tint = colors.primary)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("New board", style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted)
+    }
+}
+
+/** "Edited 2 h ago" — coarse on purpose; exact times add noise. */
+@OptIn(ExperimentalTime::class)
+private fun editedLabel(editedAtEpochMillis: Long): String {
+    val elapsed = (Clock.System.now().toEpochMilliseconds() - editedAtEpochMillis).coerceAtLeast(0)
+    val minutes = elapsed / 60_000
+    val hours = minutes / 60
+    val days = hours / 24
+    return when {
+        minutes < 1 -> "Edited just now"
+        minutes < 60 -> "Edited $minutes min ago"
+        hours < 24 -> "Edited $hours h ago"
+        days == 1L -> "Edited yesterday"
+        days < 7 -> "Edited $days days ago"
+        else -> "Edited ${days / 7} ${if (days / 7 == 1L) "week" else "weeks"} ago"
+    }
+}

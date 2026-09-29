@@ -1,0 +1,181 @@
+package org.abdat.syncboard.ui.components
+
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import org.abdat.syncboard.ui.adaptive.GizmoHandle
+import org.abdat.syncboard.ui.adaptive.PointerKind
+import org.abdat.syncboard.ui.adaptive.movePointerIcon
+import org.abdat.syncboard.ui.adaptive.resizePointerIcon
+import org.abdat.syncboard.ui.theme.SyncBoardTheme
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Bounding box with 8 handles (REQ-3.2.4, REQ-4.4). The handles look the same size everywhere,
+ * but their hit area is 48dp for touch and stylus and 24dp for a mouse, and a mouse gets
+ * resize/move cursors. [bounds] is read only in the layout and draw phases, so dragging never
+ * recomposes the gizmo.
+ *
+ * The gizmo fills its parent but only its body and handles take pointer input; taps elsewhere
+ * fall through to the canvas.
+ */
+@Composable
+fun SelectionGizmo(
+    bounds: () -> Rect,
+    pointerKind: PointerKind,
+    enabled: Boolean,
+    onMove: (delta: Offset) -> Unit,
+    onScale: (anchor: Offset, factor: Float) -> Unit,
+    onTransformEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = SyncBoardTheme.colors
+    val touch = pointerKind != PointerKind.Mouse
+    val hitSize = if (touch) 48.dp else 24.dp
+
+    Layout(
+        content = {
+            Box(
+                Modifier
+                    .pointerHoverIcon(movePointerIcon)
+                    .pointerInput(enabled) {
+                        if (!enabled) return@pointerInput
+                        detectDragGestures(onDragEnd = onTransformEnd, onDragCancel = onTransformEnd) { change, drag ->
+                            change.consume()
+                            onMove(drag)
+                        }
+                    },
+            )
+            GizmoHandle.entries.forEach { handle ->
+                Box(
+                    Modifier
+                        .pointerHoverIcon(resizePointerIcon(handle))
+                        .pointerInput(handle, enabled) {
+                            if (!enabled) return@pointerInput
+                            var pointer = Offset.Zero
+                            var anchor = Offset.Zero
+                            detectDragGestures(
+                                onDragStart = {
+                                    val r = bounds()
+                                    pointer = r.pointAt(handle)
+                                    anchor = r.pointAt(handle.opposite)
+                                },
+                                onDragEnd = onTransformEnd,
+                                onDragCancel = onTransformEnd,
+                            ) { change, drag ->
+                                change.consume()
+                                val previous = pointer
+                                pointer += drag
+                                scaleFactor(handle, anchor, previous, pointer)?.let { onScale(anchor, it) }
+                            }
+                        },
+                )
+            }
+        },
+        modifier = modifier
+            .fillMaxSize()
+            .drawBehind {
+                val r = bounds()
+                drawRect(
+                    colors.primary, r.topLeft, r.size,
+                    style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
+                )
+                val radius = (if (touch) 7.dp else 5.dp).toPx()
+                GizmoHandle.entries.forEach { handle ->
+                    val center = r.pointAt(handle)
+                    if (touch) {
+                        drawCircle(colors.primary, radius, center)
+                        drawCircle(colors.surface, radius, center, style = Stroke(2.dp.toPx()))
+                    } else {
+                        drawCircle(colors.surface, radius, center)
+                        drawCircle(colors.primary, radius, center, style = Stroke(2.dp.toPx()))
+                    }
+                }
+            },
+    ) { measurables, constraints ->
+        val r = bounds()
+        val hit = hitSize.roundToPx()
+        val body = measurables.first().measure(Constraints.fixed(max(r.width.roundToInt(), 1), max(r.height.roundToInt(), 1)))
+        val handles = measurables.drop(1).map { it.measure(Constraints.fixed(hit, hit)) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            body.place(r.left.roundToInt(), r.top.roundToInt())
+            handles.forEachIndexed { index, placeable ->
+                val center = r.pointAt(GizmoHandle.entries[index])
+                placeable.place((center.x - hit / 2f).roundToInt(), (center.y - hit / 2f).roundToInt())
+            }
+        }
+    }
+}
+
+private fun Rect.pointAt(handle: GizmoHandle) = Offset(left + width * handle.fx, top + height * handle.fy)
+
+/** Uniform scale factor for one drag step; side handles use only their own axis. */
+internal fun scaleFactor(handle: GizmoHandle, anchor: Offset, previous: Offset, current: Offset): Float? {
+    val (before, after) = when (handle) {
+        GizmoHandle.Left, GizmoHandle.Right -> abs(previous.x - anchor.x) to abs(current.x - anchor.x)
+        GizmoHandle.Top, GizmoHandle.Bottom -> abs(previous.y - anchor.y) to abs(current.y - anchor.y)
+        else -> (previous - anchor).getDistance() to (current - anchor).getDistance()
+    }
+    if (before < 1f) return null
+    return (after / before).coerceIn(0.5f, 2f)
+}
+
+enum class BarPlacement { Above, Below }
+
+/** The ContextActionBar flips below the selection when there is no room above (adaptive-layout spec). */
+fun contextBarPlacement(selectionTop: Float, barHeight: Float, gap: Float, safeTop: Float): BarPlacement =
+    if (selectionTop - gap - barHeight < safeTop) BarPlacement.Below else BarPlacement.Above
+
+/** Actions for the selection (color, stroke, duplicate, delete), floating over it. */
+@Composable
+fun ContextActionBar(
+    selection: () -> Rect,
+    safeTop: Float,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Layout(
+        content = {
+            FloatingSurface(shape = SyncBoardTheme.shapes.md) {
+                Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+            }
+        },
+        modifier = modifier.fillMaxSize(),
+    ) { measurables, constraints ->
+        val bar = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val r = selection()
+        val gap = 12.dp.toPx()
+        val placement = contextBarPlacement(r.top, bar.height.toFloat(), gap, safeTop)
+        val y = if (placement == BarPlacement.Above) r.top - gap - bar.height else r.bottom + gap
+        val x = (r.center.x - bar.width / 2f).coerceIn(8f, max(8f, constraints.maxWidth - bar.width - 8f))
+        layout(constraints.maxWidth, constraints.maxHeight) { bar.place(x.roundToInt(), y.roundToInt()) }
+    }
+}
+
+/** Thin vertical separator inside a ContextActionBar. */
+@Composable
+fun BarSeparator() {
+    Box(Modifier.width(1.dp).height(24.dp).background(SyncBoardTheme.colors.outline))
+}

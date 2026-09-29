@@ -1,0 +1,130 @@
+package org.abdat.syncboard.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.collections.immutable.ImmutableList
+import org.abdat.syncboard.ui.theme.Elevation
+import org.abdat.syncboard.ui.theme.SyncBoardTheme
+
+/**
+ * Options for the active tool, opened by tapping that tool again (progressive disclosure).
+ * Above the pill on phones, as a flyout right of the rail on desktop.
+ */
+@Composable
+fun ToolOptionsPopover(
+    placement: PopupPlacement,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    AnchoredPopup(placement, onDismissRequest = onDismiss, gap = 12.dp) {
+        FloatingSurface(level = Elevation.Overlay) {
+            // IntrinsicSize.Max lets dividers span the widest row instead of the whole window.
+            Column(Modifier.width(IntrinsicSize.Max).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        }
+    }
+}
+
+@Composable
+fun OptionLabel(text: String) {
+    Text(text.uppercase(), style = SyncBoardTheme.typography.caption, color = SyncBoardTheme.colors.onSurfaceMuted)
+}
+
+@Composable
+fun OptionDivider() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(SyncBoardTheme.colors.outline))
+}
+
+@Composable
+fun ColorSwatchRow(
+    colors: ImmutableList<Color>,
+    labels: ImmutableList<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    outlined: Boolean = false,
+) {
+    val ring = SyncBoardTheme.colors.primary
+    val edge = SyncBoardTheme.colors.outline
+    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        colors.forEachIndexed { index, color ->
+            val selected = index == selectedIndex
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .semantics { contentDescription = labels.getOrElse(index) { "Color" } }
+                    .selectable(selected, role = Role.RadioButton, onClick = { onSelect(index) })
+                    .padding(4.dp)
+                    .drawBehind {
+                        val r = size.minDimension / 2f
+                        if (outlined) drawCircle(color, r - 2.dp.toPx(), style = Stroke(3.dp.toPx())) else drawCircle(color, r)
+                        drawCircle(edge, r, style = Stroke(1.dp.toPx()))
+                        if (selected) drawCircle(ring, r + 3.dp.toPx(), style = Stroke(2.dp.toPx()))
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+fun StrokeWidthRow(
+    widths: ImmutableList<Dp>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = SyncBoardTheme.colors
+    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        widths.forEachIndexed { index, width ->
+            val selected = index == selectedIndex
+            Box(
+                Modifier
+                    .size(40.dp, 36.dp)
+                    .clip(SyncBoardTheme.shapes.sm)
+                    .background(if (selected) colors.primaryContainer else Color.Transparent)
+                    .semantics { contentDescription = "Stroke width ${index + 1}" }
+                    .selectable(selected, role = Role.RadioButton, onClick = { onSelect(index) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(20.dp, width.coerceAtLeast(1.5.dp))
+                        .clip(RoundedCornerShape(50))
+                        .background(if (selected) colors.primary else colors.onSurface),
+                )
+            }
+        }
+    }
+}
+
+/** A dot for a color legend (grapher rows). */
+@Composable
+fun ColorDot(color: Color, modifier: Modifier = Modifier, size: Dp = 10.dp) {
+    Box(modifier.size(size).clip(CircleShape).background(color))
+}

@@ -12,6 +12,30 @@ This is a Kotlin Multiplatform project targeting Android, iOS, Desktop (JVM).
       Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./shared/src/jvmMain/kotlin)
       folder is the appropriate location.
 
+### Architecture
+
+The shared module follows clean architecture, with one package per layer and dependencies pointing inward.
+`ArchitectureTest` (jvmTest) fails the build if a layer imports one it shouldn't.
+
+```
+ui ──▶ presentation ──▶ domain ◀── data        (di wires data into presentation)
+```
+
+| Package | What lives there |
+|---|---|
+| `domain` | Models, repository ports, use cases, undo history, math parser and LaTeX validator. Pure Kotlin. |
+| `data` | Adapters for the ports. Today they are in-memory fakes; Room, Ktor and mDNS come later. |
+| `presentation` | ViewModels with `UiState`/`Action` contracts and the type-safe `Navigator`. No Compose. |
+| `ui` | Design system (`theme`, `adaptive`, `icons`, `components`) and the Home and Board screens. |
+| `di` | `AppContainer`, the manual composition root. |
+
+Design mockups live in `../design/screens/index.html`. Decisions are in
+`../openspec/changes/add-adaptive-design-system/design.md`.
+
+- Render every screen to PNG (light/dark × phone/desktop): `./gradlew :shared:jvmTest --tests "*ScreenshotTest"`
+  writes them to `shared/build/screenshots/`.
+- Compose compiler stability reports: `./gradlew :shared:compileKotlinJvm -PcomposeReports=true`.
+
 ### Running the apps
 
 Use the run configurations provided by the run widget in your IDE's toolbar. You can also use these commands and

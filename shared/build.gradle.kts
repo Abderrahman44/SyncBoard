@@ -55,10 +55,30 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
+            implementation(libs.androidx.navigationevent.compose)
+            implementation(libs.kotlinx.coroutinesCore)
+            implementation(libs.kotlinx.collectionsImmutable)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutinesTest)
         }
+        jvmTest.dependencies {
+            // Offscreen rendering (ImageComposeScene) for the screenshot test, and a Main dispatcher for ViewModels.
+            implementation(compose.desktop.currentOs)
+            implementation(libs.kotlinx.coroutinesSwing)
+        }
+    }
+}
+
+composeCompiler {
+    // Domain types are immutable and owned by us; declaring them stable keeps UI state skippable
+    // without Compose annotations leaking into the domain layer.
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+    // ./gradlew :shared:compileKotlinJvm -PcomposeReports=true → build/compose_compiler
+    if (providers.gradleProperty("composeReports").orNull == "true") {
+        reportsDestination = layout.buildDirectory.dir("compose_compiler")
+        metricsDestination = layout.buildDirectory.dir("compose_compiler")
     }
 }
 

@@ -1,0 +1,151 @@
+package org.abdat.syncboard.designsystem.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.abdat.syncboard.designsystem.icons.SbIcon
+import org.abdat.syncboard.designsystem.icons.SbIcons
+import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
+import org.jetbrains.compose.resources.DrawableResource
+
+enum class SessionCardStatus { Idle, Connecting, Failed }
+
+/** A session found on the LAN. Connecting and failure are shown inline, never as a dialog. */
+@Composable
+fun SessionCard(
+    title: String,
+    subtitle: String,
+    avatar: AvatarData,
+    status: SessionCardStatus,
+    onJoin: () -> Unit,
+    modifier: Modifier = Modifier,
+    live: Boolean = true,
+    dense: Boolean = false,
+) {
+    val colors = SyncBoardTheme.colors
+    val type = SyncBoardTheme.typography
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(SyncBoardTheme.shapes.lg)
+            .background(colors.surface)
+            .border(1.dp, if (status == SessionCardStatus.Failed) colors.error else colors.outline, SyncBoardTheme.shapes.lg)
+            .padding(if (dense) 10.dp else 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(avatar.label, avatar.color, size = if (dense) 32.dp else 40.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = if (dense) type.label.copy(fontSize = type.body.fontSize) else type.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = type.bodySmall, color = colors.onSurfaceMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            when (status) {
+                SessionCardStatus.Connecting -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.primary)
+                    Text("Connecting…", style = type.caption, color = colors.primary)
+                }
+                SessionCardStatus.Failed -> Text("Couldn't reach host", style = type.caption, color = colors.error)
+                SessionCardStatus.Idle -> if (live && !dense) StatusChip("Live", ChipTone.Success, dot = true, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        when (status) {
+            SessionCardStatus.Failed -> SbButton("Retry", onJoin, style = ButtonStyle.Secondary, icon = SbIcons.Refresh)
+            else -> SbButton("Join", onJoin, style = ButtonStyle.Tonal, enabled = status == SessionCardStatus.Idle)
+        }
+    }
+}
+
+/** A saved board. The thumbnail is a slot so the board feature can render its own items. */
+@Composable
+fun BoardCard(
+    title: String,
+    subtitle: String,
+    live: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    thumbnail: @Composable BoxScope.() -> Unit,
+) {
+    val colors = SyncBoardTheme.colors
+    Column(
+        modifier
+            .clip(SyncBoardTheme.shapes.lg)
+            .background(colors.surface)
+            .border(1.dp, colors.outline, SyncBoardTheme.shapes.lg)
+            .clickable(role = Role.Button, onClickLabel = "Open $title", onClick = onClick),
+    ) {
+        Box(Modifier.fillMaxWidth().height(110.dp).background(colors.canvas)) {
+            thumbnail()
+            if (live) StatusChip("Live", ChipTone.Success, dot = true, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(title, style = SyncBoardTheme.typography.label.copy(fontSize = SyncBoardTheme.typography.body.fontSize), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted, maxLines = 1)
+        }
+    }
+}
+
+/** Every empty state offers the next step (simplicity principle 6). */
+@Composable
+fun EmptyState(
+    icon: DrawableResource,
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+    actions: @Composable ColumnScope.() -> Unit = {},
+) {
+    val colors = SyncBoardTheme.colors
+    Column(
+        modifier.padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(72.dp).clip(SyncBoardTheme.shapes.pill).background(colors.primaryContainer), contentAlignment = Alignment.Center) {
+            SbIcon(icon, null, tint = colors.primary, size = 32.dp)
+        }
+        Text(title, style = SyncBoardTheme.typography.titleSmall)
+        Text(body, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted, textAlign = TextAlign.Center)
+        Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally, content = actions)
+    }
+}
+
+/** Shown only when the user needs to know something (offline). */
+@Composable
+fun WarningBanner(
+    text: String,
+    icon: DrawableResource,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
+) {
+    val colors = SyncBoardTheme.colors
+    FloatingSurface(modifier, shape = SyncBoardTheme.shapes.md, color = colors.warningContainer) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SbIcon(icon, null, tint = colors.onWarningContainer, size = 20.dp)
+            Text(text, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurface, modifier = Modifier.weight(1f, fill = false))
+            action?.invoke()
+        }
+    }
+}

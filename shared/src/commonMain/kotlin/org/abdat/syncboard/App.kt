@@ -2,12 +2,12 @@ package org.abdat.syncboard
 
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
-import org.abdat.syncboard.di.AppContainer
-import org.abdat.syncboard.ui.adaptive.LayoutMode
-import org.abdat.syncboard.ui.adaptive.ProvideAdaptive
-import org.abdat.syncboard.ui.navigation.AppRoot
-import org.abdat.syncboard.ui.navigation.AppShellViewModel
-import org.abdat.syncboard.ui.theme.SyncBoardTheme
+import org.abdat.syncboard.app.AppRoot
+import org.abdat.syncboard.app.AppShellViewModel
+import org.abdat.syncboard.app.di.AppGraph
+import org.abdat.syncboard.designsystem.adaptive.LayoutMode
+import org.abdat.syncboard.designsystem.adaptive.ProvideAdaptive
+import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 
 /**
  * App entry shared by Android, iOS and Desktop. The layout mode is resolved first so the theme
@@ -15,7 +15,7 @@ import org.abdat.syncboard.ui.theme.SyncBoardTheme
  */
 @Composable
 fun App() {
-    val shell = viewModel { AppShellViewModel(AppContainer(deviceName = getPlatform().deviceName)) }
+    val shell = viewModel { AppShellViewModel(AppGraph(deviceName = getPlatform().deviceName)) }
     ProvideAdaptive { layoutMode ->
         SyncBoardTheme(dense = layoutMode == LayoutMode.Expanded) {
             AppRoot(shell)

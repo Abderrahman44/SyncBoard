@@ -1,0 +1,185 @@
+package org.abdat.syncboard.designsystem.components
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.collections.immutable.ImmutableList
+import org.abdat.syncboard.designsystem.icons.SbIcon
+import org.abdat.syncboard.designsystem.icons.SbIcons
+import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
+import org.jetbrains.compose.resources.DrawableResource
+
+enum class ChipTone { Neutral, Primary, Success, Warning, Error, Info }
+
+@Composable
+fun StatusChip(
+    text: String,
+    tone: ChipTone,
+    modifier: Modifier = Modifier,
+    icon: DrawableResource? = null,
+    dot: Boolean = false,
+    pulsing: Boolean = false,
+    small: Boolean = false,
+) {
+    val colors = SyncBoardTheme.colors
+    val (container, content) = when (tone) {
+        ChipTone.Neutral -> colors.surfaceVariant to colors.onSurface
+        ChipTone.Primary -> colors.primaryContainer to colors.onPrimaryContainer
+        ChipTone.Success -> colors.successContainer to colors.onSuccessContainer
+        ChipTone.Warning -> colors.warningContainer to colors.onWarningContainer
+        ChipTone.Error -> colors.errorContainer to colors.onErrorContainer
+        ChipTone.Info -> colors.infoContainer to colors.onInfoContainer
+    }
+    Row(
+        modifier
+            .height(if (small) 20.dp else 28.dp)
+            .clip(SyncBoardTheme.shapes.pill)
+            .background(container)
+            .padding(horizontal = if (small) 7.dp else 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (small) 4.dp else 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when {
+            icon != null -> SbIcon(icon, null, tint = content, size = if (small) 12.dp else 14.dp)
+            dot -> StatusDot(content, pulsing)
+        }
+        Text(text, style = if (small) SyncBoardTheme.typography.caption else SyncBoardTheme.typography.label, color = content, maxLines = 1)
+    }
+}
+
+@Composable
+private fun StatusDot(color: Color, pulsing: Boolean) {
+    val alpha = if (pulsing) {
+        val transition = rememberInfiniteTransition()
+        transition.animateFloat(1f, 0.35f, infiniteRepeatable(tween(800), RepeatMode.Reverse))
+    } else null
+    Box(
+        Modifier
+            .size(8.dp)
+            // The pulse is read in the draw phase only, so it never recomposes the chip.
+            .graphicsLayer { this.alpha = alpha?.value ?: 1f }
+            .background(color, CircleShape),
+    )
+}
+
+/** What the always-visible connection chip shows (quiet status, loud problems). */
+sealed interface ConnectionChipState {
+    data object LocalOnly : ConnectionChipState
+    data object Connecting : ConnectionChipState
+    data class Hosting(val peers: Int) : ConnectionChipState
+    data class Live(val peers: Int) : ConnectionChipState
+    data object Reconnecting : ConnectionChipState
+    data object Offline : ConnectionChipState
+    data object ViewOnly : ConnectionChipState
+}
+
+/** @param small the Compact variant that sits under the board title. */
+@Composable
+fun ConnectionChip(state: ConnectionChipState, modifier: Modifier = Modifier, small: Boolean = false) {
+    when (state) {
+        ConnectionChipState.LocalOnly -> StatusChip("On this device", ChipTone.Neutral, modifier, icon = SbIcons.Lock, small = small)
+        ConnectionChipState.Connecting -> StatusChip("Connecting…", ChipTone.Neutral, modifier, dot = true, pulsing = true, small = small)
+        is ConnectionChipState.Hosting -> StatusChip("Hosting · ${state.peers}", ChipTone.Success, modifier, icon = SbIcons.Broadcast, small = small)
+        is ConnectionChipState.Live -> StatusChip("Live · ${state.peers}", ChipTone.Success, modifier, dot = true, small = small)
+        ConnectionChipState.Reconnecting -> StatusChip("Reconnecting…", ChipTone.Warning, modifier, dot = true, pulsing = true, small = small)
+        ConnectionChipState.Offline -> StatusChip("Offline", ChipTone.Error, modifier, icon = SbIcons.WifiOff, small = small)
+        ConnectionChipState.ViewOnly -> StatusChip("View only", ChipTone.Neutral, modifier, icon = SbIcons.Visibility, small = small)
+    }
+}
+
+@Immutable
+data class AvatarData(val key: String, val label: String, val color: Color)
+
+/** Two-letter initials for an avatar: "Amina Haddad" → "AH", "Yacine" → "YA". */
+fun initialsOf(name: String): String {
+    val words = name.split(' ', '-', '.').filter { it.isNotBlank() && it.first().isLetter() }
+    return when {
+        words.size >= 2 -> "${words[0].first()}${words[1].first()}"
+        words.size == 1 -> words[0].take(2)
+        else -> "?"
+    }.uppercase()
+}
+
+@Composable
+fun Avatar(label: String, color: Color, modifier: Modifier = Modifier, size: Dp = 32.dp) {
+    val ring = SyncBoardTheme.colors.surface
+    Box(
+        modifier
+            .size(size)
+            .drawBehind { drawCircle(ring, radius = this.size.minDimension / 2f + 2.dp.toPx()) }
+            .clip(CircleShape)
+            .background(color),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = SyncBoardTheme.typography.caption.copy(fontSize = SyncBoardTheme.typography.caption.fontSize * (size.value / 28f)), color = Color.White)
+    }
+}
+
+/** Presence-colored avatars; at most [max], then "+N". */
+@Composable
+fun PeerAvatarStack(
+    avatars: ImmutableList<AvatarData>,
+    modifier: Modifier = Modifier,
+    max: Int = 3,
+    onClick: (() -> Unit)? = null,
+) {
+    val colors = SyncBoardTheme.colors
+    Row(
+        modifier
+            .clip(SyncBoardTheme.shapes.md)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "Participants", onClick = onClick) else Modifier)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy((-8).dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        avatars.take(max).forEach { Avatar(it.label, it.color) }
+        if (avatars.size > max) Avatar("+${avatars.size - max}", colors.onSurfaceMuted)
+    }
+}
+
+/** A peer row used in participant lists. */
+@Composable
+fun PersonRow(
+    avatar: AvatarData,
+    name: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    trailing: @Composable () -> Unit = {},
+) {
+    Row(
+        modifier.padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(avatar.label, avatar.color, size = 36.dp)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = SyncBoardTheme.typography.label.copy(fontSize = SyncBoardTheme.typography.body.fontSize), maxLines = 1)
+            Text(subtitle, style = SyncBoardTheme.typography.bodySmall, color = SyncBoardTheme.colors.onSurfaceMuted, maxLines = 1)
+        }
+        trailing()
+    }
+}

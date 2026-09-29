@@ -14,20 +14,24 @@ This is a Kotlin Multiplatform project targeting Android, iOS, Desktop (JVM).
 
 ### Architecture
 
-The shared module follows clean architecture, with one package per layer and dependencies pointing inward.
-`ArchitectureTest` (jvmTest) fails the build if a layer imports one it shouldn't.
+The shared module follows clean architecture, **package by feature**. It stays one Gradle module
+(ADR-10 in `../srs_docs/system_design.md`). Each feature is a bounded context with its own layers:
 
 ```
-ui ──▶ presentation ──▶ domain ◀── data        (di wires data into presentation)
+shared/src/commonMain/kotlin/org/abdat/syncboard/
+├── kernel/        ids, geometry, InkColor, SyncBoardError base
+├── board/         domain · application · data · presentation · ui
+├── session/       domain · application · data
+├── discovery/     domain · application · data
+├── latex/         domain · application · presentation · ui
+├── grapher/       domain · application · presentation · ui
+├── home/          presentation · ui
+├── designsystem/  theme · adaptive · icons · components
+└── app/           AppGraph (manual DI), navigation, AppRoot
 ```
 
-| Package | What lives there |
-|---|---|
-| `domain` | Models, repository ports, use cases, undo history, math parser and LaTeX validator. Pure Kotlin. |
-| `data` | Adapters for the ports. Today they are in-memory fakes; Room, Ktor and mDNS come later. |
-| `presentation` | ViewModels with `UiState`/`Action` contracts and the type-safe `Navigator`. No Compose. |
-| `ui` | Design system (`theme`, `adaptive`, `icons`, `components`) and the Home and Board screens. |
-| `di` | `AppContainer`, the manual composition root. |
+Dependencies point inward: `ui → presentation → application → domain ← data`. `ArchitectureTest`
+(jvmTest) scans imports and fails the build if a layer or feature breaks the rule.
 
 Design mockups live in `../design/screens/index.html`. Decisions are in
 `../openspec/changes/add-adaptive-design-system/design.md`.

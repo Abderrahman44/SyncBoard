@@ -33,8 +33,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import androidx.compose.ui.tooling.preview.Preview
+import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.icons.SbIcon
 import org.abdat.syncboard.designsystem.icons.SbIcons
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 
 /** Token text field: surfaceVariant at rest, surface + primary border + focus ring when focused. */
@@ -212,4 +217,72 @@ fun <T> SegmentedTabs(
             }
         }
     }
+}
+
+@Composable
+private fun InputsPreviewContent() {
+    Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        SbTextField(
+            value = "",
+            onValueChange = {},
+            placeholder = "Enter session name…",
+        )
+        SbTextField(
+            value = "Linear Algebra 101",
+            onValueChange = {},
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            SbTextField(
+                value = "invalid-address",
+                onValueChange = {},
+                isError = true,
+            )
+            FieldError("Use host:port, e.g. 192.168.1.42:8080")
+        }
+        SbTextField(
+            value = "\\int_0^1 x^2 \\, dx",
+            onValueChange = {},
+            mono = true,
+        )
+        SwitchRow(
+            title = "Students can draw",
+            subtitle = "When off, participants join in view-only mode",
+            checked = true,
+            onCheckedChange = {},
+        )
+        SegmentedTabs(
+            options = persistentListOf("Nearby", "My boards"),
+            selected = "Nearby",
+            onSelect = {},
+            label = { it },
+            fill = true,
+        )
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun InputsPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    InputsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun InputsPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    InputsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun InputsPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    InputsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun InputsPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    InputsPreviewContent()
 }

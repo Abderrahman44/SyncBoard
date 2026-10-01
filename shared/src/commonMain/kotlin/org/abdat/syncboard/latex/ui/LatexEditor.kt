@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -56,10 +58,15 @@ import kotlinx.collections.immutable.toImmutableList
 import org.abdat.syncboard.board.application.EditContext
 import org.abdat.syncboard.board.domain.BoardEdit
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
+import androidx.compose.ui.tooling.preview.Preview
+import org.abdat.syncboard.designsystem.components.ButtonStyle
 import org.abdat.syncboard.designsystem.components.ChipTone
 import org.abdat.syncboard.designsystem.components.ColorSwatchRow
 import org.abdat.syncboard.designsystem.components.CompactPresentation
+import org.abdat.syncboard.designsystem.components.DraggableCard
 import org.abdat.syncboard.designsystem.components.FieldError
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.components.KeyCap
 import org.abdat.syncboard.designsystem.components.SbButton
 import org.abdat.syncboard.designsystem.components.SbTextField
@@ -279,3 +286,116 @@ internal fun LatexIssue.message(): String = when (this) {
     is LatexIssue.IncompleteCommand -> "Incomplete command after \\ at position $position"
     is LatexIssue.MissingScript -> if (symbol == '^') "Missing exponent after ^" else "Missing subscript after _"
 }
+
+private fun sampleLatexState() = LatexEditorUiState(
+    text = "\\int_{0}^{\\infty} e^{-x^2} dx = \\frac{\\sqrt{\\pi}}{2}",
+    selectionStart = 0,
+    selectionEnd = 0,
+    ink = InkColor.Blue,
+    category = SymbolCategory.Greek,
+    issue = null,
+    previewSource = "\\int_{0}^{\\infty} e^{-x^2} dx = \\frac{\\sqrt{\\pi}}{2}",
+)
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun LatexEditorPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas), contentAlignment = Alignment.Center) {
+        DraggableCard(
+            title = "Formula",
+            onClose = {},
+            size = DpSize(720.dp, 560.dp),
+            footer = {
+                ShortcutHint()
+                Spacer(Modifier.weight(1f))
+                SbButton("Cancel", onClick = {}, style = ButtonStyle.Ghost)
+                SbButton("Insert", onClick = {}, style = ButtonStyle.Primary)
+            },
+        ) {
+            LatexEditorContent(sampleLatexState(), onAction = {}, expanded = true, onSubmit = {})
+        }
+    }
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun LatexEditorPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas), contentAlignment = Alignment.Center) {
+        DraggableCard(
+            title = "Formula",
+            onClose = {},
+            size = DpSize(720.dp, 560.dp),
+            footer = {
+                ShortcutHint()
+                Spacer(Modifier.weight(1f))
+                SbButton("Cancel", onClick = {}, style = ButtonStyle.Ghost)
+                SbButton("Insert", onClick = {}, style = ButtonStyle.Primary)
+            },
+        ) {
+            LatexEditorContent(sampleLatexState(), onAction = {}, expanded = true, onSubmit = {})
+        }
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun LatexEditorPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas), contentAlignment = Alignment.BottomCenter) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(SyncBoardTheme.shapes.xl)
+                .background(SyncBoardTheme.colors.surface)
+                .padding(top = 10.dp),
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(SyncBoardTheme.shapes.pill)
+                    .background(SyncBoardTheme.colors.outline)
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Formula", style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                SbButton("Insert", onClick = {})
+            }
+            LatexEditorContent(sampleLatexState(), onAction = {}, expanded = false, onSubmit = {})
+        }
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun LatexEditorPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas), contentAlignment = Alignment.BottomCenter) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(SyncBoardTheme.shapes.xl)
+                .background(SyncBoardTheme.colors.surface)
+                .padding(top = 10.dp),
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(SyncBoardTheme.shapes.pill)
+                    .background(SyncBoardTheme.colors.outline)
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Formula", style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                SbButton("Insert", onClick = {})
+            }
+            LatexEditorContent(sampleLatexState(), onAction = {}, expanded = false, onSubmit = {})
+        }
+    }
+}
+

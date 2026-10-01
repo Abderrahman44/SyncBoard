@@ -28,8 +28,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import androidx.compose.ui.tooling.preview.Preview
+import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.icons.SbIcon
 import org.abdat.syncboard.designsystem.icons.SbIcons
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 import org.jetbrains.compose.resources.DrawableResource
 
@@ -182,4 +187,73 @@ fun PersonRow(
         }
         trailing()
     }
+}
+
+@Composable
+private fun StatusPreviewContent() {
+    val colors = SyncBoardTheme.colors
+    Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ConnectionChip(ConnectionChipState.Live(3))
+            ConnectionChip(ConnectionChipState.Hosting(1))
+            ConnectionChip(ConnectionChipState.Reconnecting)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ConnectionChip(ConnectionChipState.Offline)
+            ConnectionChip(ConnectionChipState.LocalOnly)
+            ConnectionChip(ConnectionChipState.ViewOnly)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusChip("Success", ChipTone.Success, dot = true)
+            StatusChip("Warning", ChipTone.Warning, dot = true)
+            StatusChip("Error", ChipTone.Error, dot = true)
+            StatusChip("Info", ChipTone.Info)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar("AH", colors.presence(0), size = 40.dp)
+            Avatar("ML", colors.presence(1), size = 32.dp)
+            PeerAvatarStack(
+                persistentListOf(
+                    AvatarData("1", "AH", colors.presence(0)),
+                    AvatarData("2", "ML", colors.presence(1)),
+                    AvatarData("3", "ST", colors.presence(2)),
+                    AvatarData("4", "BK", colors.presence(3)),
+                ),
+            )
+        }
+        PersonRow(
+            avatar = AvatarData("1", "Amina Haddad", colors.presence(0)),
+            name = "Amina Haddad (Host)",
+            subtitle = "192.168.1.15 · Can draw",
+        ) {
+            StatusChip("Host", ChipTone.Info, small = true)
+        }
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun StatusPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    StatusPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun StatusPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    StatusPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun StatusPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    StatusPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun StatusPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    StatusPreviewContent()
 }

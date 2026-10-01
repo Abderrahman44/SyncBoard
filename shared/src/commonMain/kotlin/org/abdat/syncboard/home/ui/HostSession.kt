@@ -40,6 +40,11 @@ import org.abdat.syncboard.home.presentation.HostFormUi
 import org.abdat.syncboard.home.presentation.HostNameError
 import org.abdat.syncboard.session.application.HostSessionUseCase
 import org.abdat.syncboard.session.domain.LocalDevice
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.tooling.preview.Preview
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
+import org.abdat.syncboard.discovery.domain.HostAddress
 
 /**
  * Hosting asks two questions only: a name and whether students can draw. The address is shown up
@@ -50,23 +55,42 @@ internal fun HostSession(form: HostFormUi, device: LocalDevice, layoutMode: Layo
     val dismiss = { onAction(HomeAction.DismissHostForm) }
     when (layoutMode) {
         LayoutMode.Compact -> SbBottomSheet(dismiss) {
-            HostForm(form, device, onAction, Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
-                SbButton("Start session", { onAction(HomeAction.StartHosting) }, Modifier.fillMaxWidth(), icon = SbIcons.Play, loading = form.isStarting, large = true)
-            }
+            HostSessionSheetContent(form, device, onAction)
         }
         LayoutMode.Expanded -> Dialog(onDismissRequest = dismiss) {
-            FloatingSurface(Modifier.width(480.dp), shape = SyncBoardTheme.shapes.xl, level = Elevation.Modal) {
-                Column(Modifier.padding(24.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Host a session", style = SyncBoardTheme.typography.title, modifier = Modifier.weight(1f))
-                        SbIconButton(SbIcons.Close, "Close", dismiss, size = 36.dp)
-                    }
-                    HostForm(form, device, onAction, showTitle = false) {
-                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                            SbButton("Cancel", dismiss, style = ButtonStyle.Ghost)
-                            SbButton("Start session", { onAction(HomeAction.StartHosting) }, icon = SbIcons.Play, loading = form.isStarting)
-                        }
-                    }
+            HostSessionDialogContent(form, device, onAction)
+        }
+    }
+}
+
+@Composable
+internal fun HostSessionSheetContent(
+    form: HostFormUi,
+    device: LocalDevice,
+    onAction: (HomeAction) -> Unit = {},
+) {
+    HostForm(form, device, onAction, Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
+        SbButton("Start session", { onAction(HomeAction.StartHosting) }, Modifier.fillMaxWidth(), icon = SbIcons.Play, loading = form.isStarting, large = true)
+    }
+}
+
+@Composable
+internal fun HostSessionDialogContent(
+    form: HostFormUi,
+    device: LocalDevice,
+    onAction: (HomeAction) -> Unit = {},
+) {
+    val dismiss = { onAction(HomeAction.DismissHostForm) }
+    FloatingSurface(Modifier.width(480.dp), shape = SyncBoardTheme.shapes.xl, level = Elevation.Modal) {
+        Column(Modifier.padding(24.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Host a session", style = SyncBoardTheme.typography.title, modifier = Modifier.weight(1f))
+                SbIconButton(SbIcons.Close, "Close", dismiss, size = 36.dp)
+            }
+            HostForm(form, device, onAction, showTitle = false) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    SbButton("Cancel", dismiss, style = ButtonStyle.Ghost)
+                    SbButton("Start session", { onAction(HomeAction.StartHosting) }, icon = SbIcons.Play, loading = form.isStarting)
                 }
             }
         }
@@ -126,5 +150,48 @@ private fun HostForm(
             SbIconButton(SbIcons.Copy, "Copy address", { scope.launch { clipboard.setClipEntry(plainTextClipEntry(device.address.toString())) } }, size = 36.dp)
         }
         actions()
+    }
+}
+
+private fun sampleHostForm() = HostFormUi(
+    name = "Linear Algebra 101",
+    studentsCanDraw = true,
+)
+
+private fun sampleHostDevice() = LocalDevice(
+    name = "Marie's iPad",
+    address = HostAddress("192.168.1.42", 8080),
+    networkName = "Classroom Wi-Fi",
+)
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun HostSessionPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    Box(Modifier.fillMaxWidth().background(SyncBoardTheme.colors.surface)) {
+        HostSessionSheetContent(sampleHostForm(), sampleHostDevice())
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun HostSessionPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    Box(Modifier.fillMaxWidth().background(SyncBoardTheme.colors.surface)) {
+        HostSessionSheetContent(sampleHostForm(), sampleHostDevice())
+    }
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_DIALOG_WIDTH, heightDp = PreviewDims.DESKTOP_DIALOG_HEIGHT)
+@Composable
+private fun HostSessionPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+        HostSessionDialogContent(sampleHostForm(), sampleHostDevice())
+    }
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_DIALOG_WIDTH, heightDp = PreviewDims.DESKTOP_DIALOG_HEIGHT)
+@Composable
+private fun HostSessionPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+        HostSessionDialogContent(sampleHostForm(), sampleHostDevice())
     }
 }

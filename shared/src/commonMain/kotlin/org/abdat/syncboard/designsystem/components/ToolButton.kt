@@ -26,7 +26,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.tooling.preview.Preview
+import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.icons.SbIcon
+import org.abdat.syncboard.designsystem.icons.SbIcons
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 import org.jetbrains.compose.resources.DrawableResource
 
@@ -96,4 +103,42 @@ fun ToolButton(
             }
         }
     }
+}
+
+@Composable
+private fun ToolButtonPreviewContent() {
+    Row(
+        modifier = Modifier.padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ToolButton(SbIcons.Select, "Select", selected = true, onClick = {}, shortcutHint = true, shortcut = 'V')
+        ToolButton(SbIcons.Pen, "Pen", selected = false, onClick = {}, hasOptions = true, shortcutHint = true, shortcut = 'P')
+        ToolButton(SbIcons.Shapes, "Shapes", selected = false, onClick = {}, hasOptions = true, shortcutHint = true, shortcut = 'R')
+        ToolButton(SbIcons.Eraser, "Eraser", selected = false, onClick = {}, enabled = false, shortcutHint = true, shortcut = 'E')
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun ToolButtonPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    ToolButtonPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun ToolButtonPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    ToolButtonPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun ToolButtonPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    ToolButtonPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun ToolButtonPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    ToolButtonPreviewContent()
 }

@@ -26,10 +26,16 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import androidx.compose.ui.tooling.preview.Preview
 import org.abdat.syncboard.designsystem.adaptive.GizmoHandle
+import org.abdat.syncboard.designsystem.adaptive.LayoutMode
+import org.abdat.syncboard.designsystem.adaptive.LocalLayoutMode
 import org.abdat.syncboard.designsystem.adaptive.PointerKind
 import org.abdat.syncboard.designsystem.adaptive.movePointerIcon
 import org.abdat.syncboard.designsystem.adaptive.resizePointerIcon
+import org.abdat.syncboard.designsystem.icons.SbIcons
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 
 /**
@@ -178,4 +184,57 @@ fun ContextActionBar(
 @Composable
 fun BarSeparator() {
     Box(Modifier.width(1.dp).height(24.dp).background(SyncBoardTheme.colors.outline))
+}
+
+@Composable
+private fun SelectionPreviewContent() {
+    val layoutMode = LocalLayoutMode.current
+    val pointerKind = if (layoutMode == LayoutMode.Expanded) PointerKind.Mouse else PointerKind.Touch
+    val rect = Rect(60f, 100f, 320f, 260f)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(SyncBoardTheme.colors.canvas),
+    ) {
+        SelectionGizmo(
+            bounds = { rect },
+            pointerKind = pointerKind,
+            enabled = true,
+            onMove = {},
+            onScale = { _, _ -> },
+            onTransformEnd = {},
+        )
+        ContextActionBar(
+            selection = { rect },
+            safeTop = 20f,
+        ) {
+            ToolButton(SbIcons.Copy, "Duplicate", selected = false, onClick = {})
+            BarSeparator()
+            ToolButton(SbIcons.Delete, "Delete", selected = false, onClick = {})
+        }
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = 360)
+@Composable
+private fun SelectionPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    SelectionPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = 360)
+@Composable
+private fun SelectionPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    SelectionPreviewContent()
+}
+
+@Preview(widthDp = 600, heightDp = 360)
+@Composable
+private fun SelectionPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    SelectionPreviewContent()
+}
+
+@Preview(widthDp = 600, heightDp = 360)
+@Composable
+private fun SelectionPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    SelectionPreviewContent()
 }

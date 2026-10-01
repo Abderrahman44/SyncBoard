@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -66,6 +67,18 @@ import org.abdat.syncboard.designsystem.theme.Elevation
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.session.domain.SessionRole
+import androidx.compose.ui.tooling.preview.Preview
+import kotlinx.collections.immutable.persistentListOf
+import org.abdat.syncboard.board.presentation.ToolOptions
+import org.abdat.syncboard.board.presentation.ToolbarState
+import org.abdat.syncboard.designsystem.adaptive.LayoutMode
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
+import org.abdat.syncboard.discovery.domain.HostAddress
+import org.abdat.syncboard.kernel.BoardId
+import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.session.domain.ConnectionStatus
+import org.abdat.syncboard.session.domain.Peer
 
 /** Gizmo + ContextActionBar for the selected item. Screen positions come from the viewport. */
 @Composable
@@ -255,3 +268,93 @@ internal fun chromeInsets(expanded: Boolean, density: Float) = if (expanded) {
 } else {
     Rect(16f * density, 72f * density, 16f * density, 88f * density)
 }
+
+@Composable
+internal fun ParticipantsSheetPreviewContent(
+    state: BoardUiState,
+    onCopy: (String) -> Unit = {},
+    onAction: (BoardAction) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(SyncBoardTheme.shapes.xl)
+            .background(SyncBoardTheme.colors.surface)
+            .padding(top = 10.dp),
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.CenterHorizontally)
+                .width(36.dp)
+                .height(4.dp)
+                .clip(SyncBoardTheme.shapes.pill)
+                .background(SyncBoardTheme.colors.outline)
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Session", style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            SbIconButton(SbIcons.Close, "Close", { onAction(BoardAction.ClosePanel) }, size = 36.dp)
+        }
+        ParticipantsContent(
+            state = state,
+            onCopy = onCopy,
+            onAction = onAction,
+            modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp),
+        )
+    }
+}
+
+private fun sampleOverlayBoardState() = BoardUiState(
+    boardId = BoardId("vectors-1"),
+    title = "Vectors & Calculus Seminar",
+    isLoading = false,
+    role = SessionRole.Host,
+    connection = ConnectionStatus.Hosting(3),
+    showOfflineBanner = false,
+    peers = persistentListOf(
+        Peer(PeerId("p1"), "Marie Curie (Host)", SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = true),
+        Peer(PeerId("p2"), "Richard Feynman", SessionRole.Student, canDraw = true, presenceSlot = 1, isLocal = false),
+        Peer(PeerId("p3"), "Ada Lovelace", SessionRole.Student, canDraw = false, presenceSlot = 2, isLocal = false),
+    ),
+    sessionAddress = HostAddress("192.168.1.15", 8080),
+    items = persistentListOf(),
+    toolbar = ToolbarState(),
+    options = ToolOptions(),
+    isToolOptionsOpen = false,
+)
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun ParticipantsPanelDesktopPreviewLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas)) {
+        ParticipantsPanel(sampleOverlayBoardState(), onCopy = {}, onAction = {})
+    }
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun ParticipantsPanelDesktopPreviewDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas)) {
+        ParticipantsPanel(sampleOverlayBoardState(), onCopy = {}, onAction = {})
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun ParticipantsSheetMobilePreviewLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas), contentAlignment = Alignment.BottomCenter) {
+        ParticipantsSheetPreviewContent(sampleOverlayBoardState())
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun ParticipantsSheetMobilePreviewDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas), contentAlignment = Alignment.BottomCenter) {
+        ParticipantsSheetPreviewContent(sampleOverlayBoardState())
+    }
+}
+

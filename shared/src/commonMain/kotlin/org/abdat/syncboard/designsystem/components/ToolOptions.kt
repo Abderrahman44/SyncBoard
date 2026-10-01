@@ -30,6 +30,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import androidx.compose.ui.tooling.preview.Preview
+import org.abdat.syncboard.designsystem.adaptive.LayoutMode
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.Elevation
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 
@@ -127,4 +132,60 @@ fun StrokeWidthRow(
 @Composable
 fun ColorDot(color: Color, modifier: Modifier = Modifier, size: Dp = 10.dp) {
     Box(modifier.size(size).clip(CircleShape).background(color))
+}
+
+@Composable
+private fun ToolOptionsPreviewContent() {
+    val colors = SyncBoardTheme.colors
+    FloatingSurface(level = Elevation.Overlay) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OptionLabel("Stroke color")
+            ColorSwatchRow(
+                colors = persistentListOf(
+                    colors.primary,
+                    Color(0xFFE53935),
+                    Color(0xFF1E88E5),
+                    Color(0xFF43A047),
+                    Color(0xFF8E24AA),
+                ),
+                labels = persistentListOf("Primary", "Red", "Blue", "Green", "Purple"),
+                selectedIndex = 0,
+                onSelect = {},
+            )
+            OptionDivider()
+            OptionLabel("Stroke width")
+            StrokeWidthRow(
+                widths = persistentListOf(2.dp, 4.dp, 8.dp, 16.dp),
+                selectedIndex = 1,
+                onSelect = {},
+            )
+        }
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun ToolOptionsPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    ToolOptionsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun ToolOptionsPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    ToolOptionsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun ToolOptionsPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    ToolOptionsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun ToolOptionsPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    ToolOptionsPreviewContent()
 }

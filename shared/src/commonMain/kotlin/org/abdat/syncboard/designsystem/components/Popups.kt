@@ -30,6 +30,11 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.tooling.preview.Preview
+import org.abdat.syncboard.designsystem.adaptive.LayoutMode
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 
 /** Where a popup sits relative to its anchor. Compact popovers go [Above]; Expanded flyouts go to the [End]. */
@@ -149,3 +154,46 @@ fun KeyCap(label: String, inverted: Boolean = false) {
 }
 
 private const val TOOLTIP_DELAY_MILLIS = 450L
+
+@Composable
+private fun PopupsPreviewContent() {
+    Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TooltipBubble("Formula", 'F')
+            TooltipBubble("Grapher", 'G')
+            TooltipBubble("Select", 'V')
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            KeyCap("Ctrl")
+            KeyCap("Enter")
+            KeyCap("Esc")
+        }
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun PopupsPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    PopupsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun PopupsPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    PopupsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun PopupsPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    PopupsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun PopupsPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    PopupsPreviewContent()
+}

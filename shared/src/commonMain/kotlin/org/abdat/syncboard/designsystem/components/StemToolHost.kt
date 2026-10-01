@@ -46,6 +46,9 @@ import org.abdat.syncboard.designsystem.icons.SbIcon
 import org.abdat.syncboard.designsystem.icons.SbIcons
 import org.abdat.syncboard.designsystem.theme.Elevation
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
+import androidx.compose.ui.tooling.preview.Preview
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 
 /** How a STEM tool is shown on a phone (adaptive-layout spec). */
 enum class CompactPresentation {
@@ -215,4 +218,93 @@ fun SbBottomSheet(
 @Composable
 fun HorizontalRule(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(1.dp).background(SyncBoardTheme.colors.outline))
+}
+
+@Composable
+private fun StemToolHostDesktopPreviewContent() {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(SyncBoardTheme.colors.canvas),
+    ) {
+        DraggableCard(
+            title = "Insert formula",
+            onClose = {},
+            size = DpSize(640.dp, 440.dp),
+            footer = {
+                Text("Ctrl+Enter to insert", style = SyncBoardTheme.typography.caption, color = SyncBoardTheme.colors.onSurfaceMuted)
+                Spacer(Modifier.weight(1f))
+                SbButton("Cancel", onClick = {}, style = ButtonStyle.Ghost)
+                SbButton("Insert", onClick = {}, style = ButtonStyle.Primary)
+            },
+        ) {
+            Column(
+                Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("LaTeX Preview Area", style = SyncBoardTheme.typography.body)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(100.dp)
+                        .background(SyncBoardTheme.colors.surfaceVariant, SyncBoardTheme.shapes.md)
+                        .padding(12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("\\int_0^1 x^2 \\, dx = \\frac{1}{3}", style = SyncBoardTheme.typography.mono)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StemToolHostMobilePreviewContent() {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(SyncBoardTheme.colors.surface)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CompactHeader(
+            title = "Function grapher",
+            onDismiss = {},
+            primaryAction = { SbButton("Insert", onClick = {}) },
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(SyncBoardTheme.colors.canvas, SyncBoardTheme.shapes.lg)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Coordinate Plot Area", style = SyncBoardTheme.typography.label)
+        }
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun StemToolHostPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    StemToolHostMobilePreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun StemToolHostPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    StemToolHostMobilePreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun StemToolHostPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    StemToolHostDesktopPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun StemToolHostPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    StemToolHostDesktopPreviewContent()
 }

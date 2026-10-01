@@ -20,7 +20,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.tooling.preview.Preview
+import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.icons.SbIcon
+import org.abdat.syncboard.designsystem.icons.SbIcons
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 import org.jetbrains.compose.resources.DrawableResource
 
@@ -99,4 +106,51 @@ fun SbFab(text: String, icon: DrawableResource, onClick: () -> Unit, modifier: M
         icon = { SbIcon(icon, null) },
         text = { Text(text, style = SyncBoardTheme.typography.titleSmall) },
     )
+}
+
+@Composable
+private fun ButtonsPreviewContent() {
+    Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SbButton("Primary", onClick = {})
+            SbButton("Secondary", onClick = {}, style = ButtonStyle.Secondary)
+            SbButton("Tonal", onClick = {}, style = ButtonStyle.Tonal)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SbButton("Ghost", onClick = {}, style = ButtonStyle.Ghost)
+            SbButton("Danger", onClick = {}, style = ButtonStyle.Danger)
+            SbButton("Disabled", onClick = {}, enabled = false)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SbButton("Loading", onClick = {}, loading = true)
+            SbFab("New board", SbIcons.Add, onClick = {})
+        }
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun ButtonsPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    ButtonsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun ButtonsPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    ButtonsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun ButtonsPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    ButtonsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun ButtonsPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    ButtonsPreviewContent()
 }

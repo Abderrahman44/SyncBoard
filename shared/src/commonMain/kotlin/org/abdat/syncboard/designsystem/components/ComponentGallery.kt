@@ -29,6 +29,8 @@ import org.abdat.syncboard.designsystem.adaptive.LocalPointerKind
 import org.abdat.syncboard.designsystem.adaptive.PointerKind
 import org.abdat.syncboard.designsystem.adaptive.PointerKindState
 import org.abdat.syncboard.designsystem.icons.SbIcons
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 
 /**
@@ -157,28 +159,24 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
     }
 }
 
-/** Forces a layout mode and theme, for previews and screenshot tests. */
+/** Forces a layout mode and theme, for previews and screenshot tests. Delegated to preview helper. */
 @Composable
-fun SyncBoardPreview(dark: Boolean, layoutMode: LayoutMode, content: @Composable () -> Unit) {
-    val pointer = remember(layoutMode) { PointerKindState(if (layoutMode == LayoutMode.Expanded) PointerKind.Mouse else PointerKind.Touch) }
-    CompositionLocalProvider(LocalLayoutMode provides layoutMode, LocalPointerKind provides pointer) {
-        SyncBoardTheme(darkTheme = dark, dense = layoutMode == LayoutMode.Expanded, content = content)
-    }
-}
+fun SyncBoardPreview(dark: Boolean, layoutMode: LayoutMode, content: @Composable () -> Unit) =
+    org.abdat.syncboard.designsystem.preview.SyncBoardPreview(dark = dark, layoutMode = layoutMode, content = content)
 
-@Preview(widthDp = 400, heightDp = 1800)
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.GALLERY_HEIGHT)
 @Composable
 private fun ComponentsLightCompact() = SyncBoardPreview(dark = false, LayoutMode.Compact) { ComponentGallery() }
 
-@Preview(widthDp = 400, heightDp = 1800)
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.GALLERY_HEIGHT)
 @Composable
 private fun ComponentsDarkCompact() = SyncBoardPreview(dark = true, LayoutMode.Compact) { ComponentGallery() }
 
-@Preview(widthDp = 720, heightDp = 1800)
+@Preview(widthDp = PreviewDims.DESKTOP_DIALOG_WIDTH, heightDp = PreviewDims.GALLERY_HEIGHT)
 @Composable
 private fun ComponentsLightExpanded() = SyncBoardPreview(dark = false, LayoutMode.Expanded) { ComponentGallery() }
 
-@Preview(widthDp = 720, heightDp = 1800)
+@Preview(widthDp = PreviewDims.DESKTOP_DIALOG_WIDTH, heightDp = PreviewDims.GALLERY_HEIGHT)
 @Composable
 private fun ComponentsDarkExpanded() = SyncBoardPreview(dark = true, LayoutMode.Expanded) { ComponentGallery() }
 

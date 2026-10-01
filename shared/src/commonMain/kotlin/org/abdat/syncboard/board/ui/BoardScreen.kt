@@ -61,6 +61,30 @@ import org.abdat.syncboard.grapher.ui.GrapherTool
 import org.abdat.syncboard.kernel.Point
 import org.abdat.syncboard.latex.presentation.LatexEditorViewModel
 import org.abdat.syncboard.latex.ui.LatexEditorTool
+import androidx.compose.runtime.State
+import androidx.compose.ui.tooling.preview.Preview
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import org.abdat.syncboard.board.domain.PenKind
+import org.abdat.syncboard.board.domain.ShapeItem
+import org.abdat.syncboard.board.domain.ShapeKind
+import org.abdat.syncboard.board.domain.StrokeWidth
+import org.abdat.syncboard.board.domain.TextItem
+import org.abdat.syncboard.kernel.Bounds
+import org.abdat.syncboard.kernel.ItemId
+import org.abdat.syncboard.board.presentation.RemoteCursorUi
+import org.abdat.syncboard.board.presentation.ToolOptions
+import org.abdat.syncboard.board.presentation.ToolbarState
+import org.abdat.syncboard.designsystem.adaptive.PointerKind
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
+import org.abdat.syncboard.discovery.domain.HostAddress
+import org.abdat.syncboard.kernel.BoardId
+import org.abdat.syncboard.kernel.InkColor
+import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.session.domain.ConnectionStatus
+import org.abdat.syncboard.session.domain.Peer
+import org.abdat.syncboard.session.domain.SessionRole
 
 /**
  * The board, built as stacked layers over a canvas that always fills the window (design D4):
@@ -107,7 +131,60 @@ fun BoardScreen(
         if (state.stemTool == null) focusRequester.requestFocus()
     }
 
-    val callbacks = remember(onAction, chrome, expanded, density) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .focusRequester(focusRequester)
+            .focusable()
+            .onKeyEvent { event ->
+                handleBoardKey(event, state, onAction, setSpaceHeld = { spaceHeld = it }, zoom = { factor -> viewport.zoomBy(factor, center()) }, fit = fit)
+            },
+    ) {
+        BoardScreenContent(
+            state = state,
+            layoutMode = layoutMode,
+            chromeVisible = chromeVisible,
+            viewport = viewport,
+            cursors = cursors,
+            onAction = onAction,
+            onGestureStart = { if (expanded) onAction(BoardAction.DismissToolOptions) else chrome.onGestureStart() },
+            onGestureEnd = { if (!expanded) chrome.onGestureEnd() },
+            stemTools = {
+                StemTools(state, layoutMode, { viewport.worldCenter(boardSize) }, latexViewModel, grapherViewModel, onAction)
+            },
+        )
+    }
+}
+
+@Composable
+fun BoardScreenContent(
+    state: BoardUiState,
+    layoutMode: LayoutMode = LocalLayoutMode.current,
+    chromeVisible: Boolean = true,
+    viewport: ViewportState = rememberViewportState(),
+    cursors: State<ImmutableList<RemoteCursorUi>> = remember { mutableStateOf(persistentListOf()) },
+    onAction: (BoardAction) -> Unit = {},
+    onGestureStart: () -> Unit = {},
+    onGestureEnd: () -> Unit = {},
+    stemTools: @Composable () -> Unit = {},
+) {
+    val expanded = layoutMode == LayoutMode.Expanded
+    val pointerKind = if (expanded) PointerKind.Mouse else PointerKind.Touch
+    val density = LocalDensity.current.density
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var boardSize by remember { mutableStateOf(Size.Zero) }
+    var spaceHeld by remember { mutableStateOf(false) }
+    var contextMenuAt by remember { mutableStateOf<Offset?>(null) }
+
+    val fit = { viewport.fit(contentBounds(state.items.map(CanvasItem::bounds)), boardSize, chromeInsets(expanded, density)) }
+    val center = { Offset(boardSize.width / 2f, boardSize.height / 2f) }
+
+    LaunchedEffect(state.isLoading, boardSize) {
+        if (!state.isLoading && !viewport.isInitialized && boardSize != Size.Zero) fit()
+    }
+
+    val callbacks = remember(onAction, expanded, density, onGestureStart, onGestureEnd) {
         CanvasCallbacks(
             onStroke = { onAction(BoardAction.StrokeDrawn(it)) },
             onShape = { start, end -> onAction(BoardAction.ShapeDrawn(start, end)) },
@@ -117,10 +194,8 @@ fun BoardScreen(
                 onAction(BoardAction.SelectAt(viewport.toWorld(position), 8f / viewport.pxPerUnit * density))
                 contextMenuAt = position
             },
-            onGestureStart = {
-                if (expanded) onAction(BoardAction.DismissToolOptions) else chrome.onGestureStart()
-            },
-            onGestureEnd = { if (!expanded) chrome.onGestureEnd() },
+            onGestureStart = onGestureStart,
+            onGestureEnd = onGestureEnd,
         )
     }
 
@@ -128,12 +203,7 @@ fun BoardScreen(
         Modifier
             .fillMaxSize()
             .background(SyncBoardTheme.colors.canvas)
-            .onSizeChanged { boardSize = it.toSize() }
-            .focusRequester(focusRequester)
-            .focusable()
-            .onKeyEvent { event ->
-                handleBoardKey(event, state, onAction, setSpaceHeld = { spaceHeld = it }, zoom = { factor -> viewport.zoomBy(factor, center()) }, fit = fit)
-            },
+            .onSizeChanged { boardSize = it.toSize() },
     ) {
         BoardCanvas(
             items = state.items,
@@ -163,7 +233,7 @@ fun BoardScreen(
             if (expanded) ParticipantsPanel(state, copy, onAction) else ParticipantsSheet(state, copy, onAction)
         }
 
-        StemTools(state, layoutMode, { viewport.worldCenter(boardSize) }, latexViewModel, grapherViewModel, onAction)
+        stemTools()
 
         ItemContextMenu(contextMenuAt, state.selection != null, { contextMenuAt = null }, onAction)
         if (state.isLeaveConfirmationOpen) LeaveSessionDialog(onAction)
@@ -227,4 +297,80 @@ private fun handleBoardKey(
         else -> return false
     }
     return true
+}
+
+private fun sampleBoardState(
+    tool: Tool = Tool.Pen,
+    isToolOptionsOpen: Boolean = false,
+    canEdit: Boolean = true,
+    showOffline: Boolean = false,
+): BoardUiState {
+    val items: ImmutableList<CanvasItem> = persistentListOf(
+        ShapeItem(ItemId("item-1"), ShapeKind.Arrow, Point(60f, 420f), Point(560f, 420f), InkColor.Black, StrokeWidth.Thin),
+        ShapeItem(ItemId("item-2"), ShapeKind.Arrow, Point(60f, 420f), Point(60f, 60f), InkColor.Black, StrokeWidth.Thin),
+        ShapeItem(ItemId("item-3"), ShapeKind.Arrow, Point(60f, 420f), Point(130f, 330f), InkColor.Red, StrokeWidth.Medium),
+        TextItem(ItemId("item-4"), "Vectors & Planes", Bounds(290f, 70f, 450f, 98f), InkColor.Purple),
+    )
+    return BoardUiState(
+        boardId = BoardId("kinematics"),
+        title = "Kinematics & Projectiles",
+        isLoading = false,
+        role = SessionRole.Host,
+        connection = if (showOffline) ConnectionStatus.Reconnecting(5000L) else ConnectionStatus.Hosting(2),
+        showOfflineBanner = showOffline,
+        peers = persistentListOf(
+            Peer(PeerId("p1"), "Marie", SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = true),
+            Peer(PeerId("p2"), "Chen", SessionRole.Student, canDraw = false, presenceSlot = 1, isLocal = false),
+        ),
+        sessionAddress = HostAddress("192.168.1.15", 8080),
+        items = items,
+        toolbar = ToolbarState(
+            active = tool,
+            canUndo = true,
+            canRedo = false,
+            canEdit = canEdit,
+        ),
+        options = ToolOptions(
+            penKind = PenKind.Pen,
+            ink = InkColor.Blue,
+            width = StrokeWidth.Medium,
+        ),
+        isToolOptionsOpen = isToolOptionsOpen,
+    )
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun BoardScreenPreviewMobileIdleLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    BoardScreenContent(sampleBoardState())
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun BoardScreenPreviewMobileIdleDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    BoardScreenContent(sampleBoardState())
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun BoardScreenPreviewDesktopIdleLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    BoardScreenContent(sampleBoardState())
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun BoardScreenPreviewDesktopIdleDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    BoardScreenContent(sampleBoardState())
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun BoardScreenPreviewMobileDrawing() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    BoardScreenContent(sampleBoardState(), chromeVisible = false)
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun BoardScreenPreviewDesktopOptions() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    BoardScreenContent(sampleBoardState(tool = Tool.Pen, isToolOptionsOpen = true))
 }

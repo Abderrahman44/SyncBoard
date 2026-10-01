@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,15 +24,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import org.abdat.syncboard.board.application.EditContext
 import org.abdat.syncboard.board.domain.BoardEdit
+import org.abdat.syncboard.board.domain.GraphViewport
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
+import org.abdat.syncboard.designsystem.components.ButtonStyle
 import org.abdat.syncboard.designsystem.components.ColorDot
 import org.abdat.syncboard.designsystem.components.CompactPresentation
+import org.abdat.syncboard.designsystem.components.DraggableCard
 import org.abdat.syncboard.designsystem.components.FieldError
 import org.abdat.syncboard.designsystem.components.FloatingSurface
 import org.abdat.syncboard.designsystem.components.HorizontalRule
@@ -41,12 +47,15 @@ import org.abdat.syncboard.designsystem.components.SbTextField
 import org.abdat.syncboard.designsystem.components.StemToolHost
 import org.abdat.syncboard.designsystem.icons.SbIcon
 import org.abdat.syncboard.designsystem.icons.SbIcons
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 import org.abdat.syncboard.grapher.presentation.ExpressionRowUi
 import org.abdat.syncboard.grapher.presentation.GrapherAction
 import org.abdat.syncboard.grapher.presentation.GrapherEvent
 import org.abdat.syncboard.grapher.presentation.GrapherUiState
 import org.abdat.syncboard.grapher.presentation.GrapherViewModel
+import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.Point
 
 /**
@@ -84,13 +93,25 @@ fun GrapherTool(
             )
         },
     ) {
-        if (expanded) {
-            Row(Modifier.fillMaxSize()) {
-                ExpressionList(state, onAction, Modifier.width(260.dp).fillMaxHeight())
-                Box(Modifier.width(1.dp).fillMaxHeight().background(SyncBoardTheme.colors.outline))
-                PlotWithControls(state, onAction, Modifier.weight(1f).fillMaxHeight())
-            }
-        } else {
+        GrapherContent(state, onAction, expanded = expanded)
+    }
+}
+
+@Composable
+internal fun GrapherContent(
+    state: GrapherUiState,
+    onAction: (GrapherAction) -> Unit = {},
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (expanded) {
+        Row(modifier.fillMaxSize()) {
+            ExpressionList(state, onAction, Modifier.width(260.dp).fillMaxHeight())
+            Box(Modifier.width(1.dp).fillMaxHeight().background(SyncBoardTheme.colors.outline))
+            PlotWithControls(state, onAction, Modifier.weight(1f).fillMaxHeight())
+        }
+    } else {
+        Column(modifier.fillMaxSize()) {
             PlotWithControls(state, onAction, Modifier.fillMaxWidth().weight(1f))
             HorizontalRule()
             ExpressionList(state, onAction, Modifier.fillMaxWidth().weight(1f))
@@ -164,3 +185,105 @@ private fun ExpressionRow(row: ExpressionRowUi, onAction: (GrapherAction) -> Uni
         row.error?.let { FieldError(it, Modifier.padding(start = 18.dp)) }
     }
 }
+
+private fun sampleGrapherState() = GrapherUiState(
+    rows = persistentListOf(
+        ExpressionRowUi(
+            id = 1,
+            source = "sin(x)",
+            ink = InkColor.Blue,
+            expression = { x -> kotlin.math.sin(x) },
+            error = null,
+        ),
+        ExpressionRowUi(
+            id = 2,
+            source = "x^2 - 2",
+            ink = InkColor.Red,
+            expression = { x -> x * x - 2.0 },
+            error = null,
+        ),
+    ),
+    viewport = GraphViewport(),
+    isInserting = false,
+)
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun GrapherEditorPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas), contentAlignment = Alignment.Center) {
+        DraggableCard(
+            title = "Graph",
+            onClose = {},
+            size = DpSize(760.dp, 520.dp),
+            footer = {
+                Spacer(Modifier.weight(1f))
+                SbButton("Cancel", onClick = {}, style = ButtonStyle.Ghost)
+                SbButton("Insert graph", onClick = {}, style = ButtonStyle.Primary)
+            },
+        ) {
+            GrapherContent(sampleGrapherState(), onAction = {}, expanded = true)
+        }
+    }
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun GrapherEditorPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas), contentAlignment = Alignment.Center) {
+        DraggableCard(
+            title = "Graph",
+            onClose = {},
+            size = DpSize(760.dp, 520.dp),
+            footer = {
+                Spacer(Modifier.weight(1f))
+                SbButton("Cancel", onClick = {}, style = ButtonStyle.Ghost)
+                SbButton("Insert graph", onClick = {}, style = ButtonStyle.Primary)
+            },
+        ) {
+            GrapherContent(sampleGrapherState(), onAction = {}, expanded = true)
+        }
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun GrapherEditorPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(SyncBoardTheme.colors.surface)
+            .padding(16.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SbIconButton(SbIcons.Close, "Close", onClick = {})
+            Text("Graph", style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            SbButton("Insert", onClick = {})
+        }
+        GrapherContent(sampleGrapherState(), onAction = {}, expanded = false, modifier = Modifier.weight(1f))
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun GrapherEditorPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(SyncBoardTheme.colors.surface)
+            .padding(16.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SbIconButton(SbIcons.Close, "Close", onClick = {})
+            Text("Graph", style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            SbButton("Insert", onClick = {})
+        }
+        GrapherContent(sampleGrapherState(), onAction = {}, expanded = false, modifier = Modifier.weight(1f))
+    }
+}
+

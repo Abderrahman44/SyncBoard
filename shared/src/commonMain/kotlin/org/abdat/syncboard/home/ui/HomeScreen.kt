@@ -72,6 +72,14 @@ import org.abdat.syncboard.home.presentation.HomeViewModel
 import org.abdat.syncboard.home.presentation.JoinStatus
 import org.abdat.syncboard.home.presentation.ManualJoinError
 import org.abdat.syncboard.home.presentation.NearbySessionUi
+import androidx.compose.ui.tooling.preview.Preview
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
+import org.abdat.syncboard.discovery.domain.HostAddress
+import org.abdat.syncboard.kernel.BoardId
+import org.abdat.syncboard.kernel.SessionId
+import org.abdat.syncboard.session.domain.LocalDevice
+import org.abdat.syncboard.session.domain.Session
 import org.jetbrains.compose.resources.DrawableResource
 
 /**
@@ -82,6 +90,11 @@ import org.jetbrains.compose.resources.DrawableResource
 fun HomeScreen(viewModel: HomeViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val onAction: (HomeAction) -> Unit = viewModel::onAction
+    HomeScreenContent(state, onAction)
+}
+
+@Composable
+fun HomeScreenContent(state: HomeUiState, onAction: (HomeAction) -> Unit = {}) {
     val layoutMode = LocalLayoutMode.current
     when (layoutMode) {
         LayoutMode.Compact -> HomeCompact(state, onAction)
@@ -389,4 +402,91 @@ private fun editedLabel(editedAtEpochMillis: Long): String {
         days < 7 -> "Edited $days days ago"
         else -> "Edited ${days / 7} ${if (days / 7 == 1L) "week" else "weeks"} ago"
     }
+}
+
+private fun sampleHomeDevice() = LocalDevice(
+    name = "Amina's Device",
+    address = HostAddress("192.168.1.15", 8080),
+    networkName = "Campus Wi-Fi",
+)
+
+private fun sampleHomeStatePopulated() = HomeUiState(
+    device = sampleHomeDevice(),
+    tab = HomeTab.Nearby,
+    isScanning = false,
+    sessions = persistentListOf(
+        NearbySessionUi(
+            Session(
+                id = SessionId("sess-1"),
+                name = "Linear Algebra 101",
+                hostName = "Marie",
+                participantCount = 12,
+                address = HostAddress("192.168.1.42", 8080),
+                boardId = BoardId("b1"),
+                studentsCanDraw = true,
+            ),
+            JoinStatus.Idle,
+        ),
+        NearbySessionUi(
+            Session(
+                id = SessionId("sess-2"),
+                name = "Physics Lab - Mechanics",
+                hostName = "Prof. Chen",
+                participantCount = 6,
+                address = HostAddress("192.168.1.55", 8080),
+                boardId = BoardId("b2"),
+                studentsCanDraw = false,
+            ),
+            JoinStatus.Connecting,
+        ),
+    ),
+    boards = persistentListOf(
+        BoardSummary(BoardId("b1"), "Vectors & Planes", 1727788800000L, false, persistentListOf()),
+        BoardSummary(BoardId("b2"), "Complex Analysis", 1727702400000L, false, persistentListOf()),
+    ),
+)
+
+private fun sampleHomeStateEmpty() = HomeUiState(
+    device = sampleHomeDevice(),
+    tab = HomeTab.Nearby,
+    isScanning = false,
+    scanFoundNothing = true,
+    sessions = persistentListOf(),
+    boards = persistentListOf(),
+)
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun HomeScreenPreviewMobilePopulatedLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    HomeScreenContent(sampleHomeStatePopulated())
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun HomeScreenPreviewMobilePopulatedDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    HomeScreenContent(sampleHomeStatePopulated())
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun HomeScreenPreviewDesktopPopulatedLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    HomeScreenContent(sampleHomeStatePopulated())
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun HomeScreenPreviewDesktopPopulatedDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    HomeScreenContent(sampleHomeStatePopulated())
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun HomeScreenPreviewMobileEmptyLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    HomeScreenContent(sampleHomeStateEmpty())
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun HomeScreenPreviewDesktopEmptyLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    HomeScreenContent(sampleHomeStateEmpty())
 }

@@ -23,8 +23,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.tooling.preview.Preview
+import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.icons.SbIcon
 import org.abdat.syncboard.designsystem.icons.SbIcons
+import org.abdat.syncboard.designsystem.preview.PreviewDims
+import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 import org.jetbrains.compose.resources.DrawableResource
 
@@ -148,4 +152,86 @@ fun WarningBanner(
             action?.invoke()
         }
     }
+}
+
+@Composable
+private fun CardsPreviewContent() {
+    Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        val colors = SyncBoardTheme.colors
+        val avatar = AvatarData("1", "ML", colors.presence(0))
+        SessionCard(
+            title = "Linear Algebra 101",
+            subtitle = "Hosted by Marie · 192.168.1.42:8080",
+            avatar = avatar,
+            status = SessionCardStatus.Idle,
+            onJoin = {},
+        )
+        SessionCard(
+            title = "Physics Workshop",
+            subtitle = "Connecting to peer…",
+            avatar = AvatarData("2", "PW", colors.presence(1)),
+            status = SessionCardStatus.Connecting,
+            onJoin = {},
+        )
+        SessionCard(
+            title = "Calculus II",
+            subtitle = "Host connection timed out",
+            avatar = AvatarData("3", "C2", colors.presence(2)),
+            status = SessionCardStatus.Failed,
+            onJoin = {},
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.weight(1f)) {
+                BoardCard(
+                    title = "Vectors & Planes",
+                    subtitle = "Edited 2 h ago",
+                    live = true,
+                    onClick = {},
+                ) {
+                    Box(Modifier.size(40.dp).align(Alignment.Center).background(colors.primaryContainer, SyncBoardTheme.shapes.sm))
+                }
+            }
+            Box(Modifier.weight(1f)) {
+                BoardCard(
+                    title = "Complex Analysis",
+                    subtitle = "Edited yesterday",
+                    live = false,
+                    onClick = {},
+                ) {
+                    Box(Modifier.size(40.dp).align(Alignment.Center).background(colors.surfaceVariant, SyncBoardTheme.shapes.sm))
+                }
+            }
+        }
+        WarningBanner(
+            text = "Offline — your edits are saved and will sync when reconnected",
+            icon = SbIcons.Refresh,
+        )
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun CardsPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    CardsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun CardsPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    CardsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun CardsPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    CardsPreviewContent()
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun CardsPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    CardsPreviewContent()
 }

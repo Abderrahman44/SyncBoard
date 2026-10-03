@@ -17,7 +17,8 @@ import kotlin.test.fail
  * Features may use each other's inner layers (the discovery domain uses the session domain),
  * never an outer one, and feature domains never depend on each other in a cycle. `kernel` is
  * the shared kernel, `designsystem` knows no feature, and only `app` (the composition root)
- * wires `data` adapters in.
+ * wires `data` adapters in. `storage` (the generated SQLDelight database) is infrastructure that
+ * only `data` adapters and `app` may touch.
  */
 class ArchitectureTest {
 
@@ -96,6 +97,18 @@ class ArchitectureTest {
         dir = "designsystem",
         forbidden = features.map { "$app.$it." } + "$app.app",
     )
+
+    @Test
+    fun `storage knows no feature`() = assertPackage(
+        dir = "storage",
+        forbidden = features.map { "$app.$it." } + listOf("$app.app", "$app.designsystem"),
+    )
+
+    @Test
+    fun `only data adapters and the composition root use storage`() {
+        val dirs = listOf("kernel", "designsystem") + features.flatMap { f -> (layers - "data").map { "$f/$it" } }
+        dirs.forEach { dir -> assertPackage(dir = dir, forbidden = listOf("$app.storage")) }
+    }
 
     @Test
     fun `features contain only the known layers`() = features.forEach { feature ->

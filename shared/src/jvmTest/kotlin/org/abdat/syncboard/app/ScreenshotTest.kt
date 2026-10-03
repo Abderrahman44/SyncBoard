@@ -19,14 +19,22 @@ import org.abdat.syncboard.app.navigation.Route
 import org.abdat.syncboard.board.application.AddItemUseCase
 import org.abdat.syncboard.board.application.ApplyEditUseCase
 import org.abdat.syncboard.board.application.CreateBoardUseCase
+import org.abdat.syncboard.board.application.DeleteBoardUseCase
+import org.abdat.syncboard.board.application.DuplicateBoardUseCase
+import org.abdat.syncboard.board.application.ExportBoardUseCase
+import org.abdat.syncboard.board.application.ImportBoardUseCase
+import org.abdat.syncboard.board.application.RenameBoardUseCase
 import org.abdat.syncboard.board.application.DeleteItemUseCase
 import org.abdat.syncboard.board.application.DuplicateItemUseCase
 import org.abdat.syncboard.board.application.EraseItemsUseCase
+import org.abdat.syncboard.board.application.FlushBoardsUseCase
 import org.abdat.syncboard.board.application.ObserveBoardUseCase
 import org.abdat.syncboard.board.application.ObserveBoardsUseCase
 import org.abdat.syncboard.board.application.ReorderItemUseCase
 import org.abdat.syncboard.board.application.UpdateItemUseCase
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
+import org.abdat.syncboard.board.data.JsonBoardFileCodec
+import org.abdat.syncboard.board.data.NoAutosave
 import org.abdat.syncboard.board.presentation.BoardAction
 import org.abdat.syncboard.board.presentation.BoardUseCases
 import org.abdat.syncboard.board.presentation.BoardViewModel
@@ -45,6 +53,7 @@ import org.abdat.syncboard.grapher.presentation.GrapherViewModel
 import org.abdat.syncboard.home.presentation.HomeAction
 import org.abdat.syncboard.home.presentation.HomeTab
 import org.abdat.syncboard.home.presentation.HomeViewModel
+import org.abdat.syncboard.home.presentation.LibraryUseCases
 import org.abdat.syncboard.home.ui.HomeScreen
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.Point
@@ -225,6 +234,7 @@ class ScreenshotTest {
         val navigator = Navigator()
         private val devices = FakeDeviceRepository("Abderrahmane's ThinkPad")
         private val boards = InMemoryBoardRepository(now)
+        private val files = JsonBoardFileCodec()
         private val sessions = FakeSessionRepository(devices, now, FakeSessionRepository.Timing(hostStartMillis = 0, studentJoinEveryMillis = 300, dropAfterMillis = Long.MAX_VALUE / 4))
         private val addItem = AddItemUseCase(boards)
         private val validate = ValidateLatexUseCase()
@@ -241,6 +251,10 @@ class ScreenshotTest {
             JoinSessionUseCase(sessions),
             JoinByAddressUseCase(sessions),
             CreateBoardUseCase(boards),
+            LibraryUseCases(
+                RenameBoardUseCase(boards), DuplicateBoardUseCase(boards), DeleteBoardUseCase(boards),
+                ExportBoardUseCase(files, boards), ImportBoardUseCase(files, boards),
+            ),
             navigator,
         )
 
@@ -250,6 +264,7 @@ class ScreenshotTest {
                 ObserveBoardUseCase(boards), ObserveBoardSessionUseCase(sessions), addItem, UpdateItemUseCase(boards),
                 DeleteItemUseCase(boards), DuplicateItemUseCase(addItem), ReorderItemUseCase(boards), EraseItemsUseCase(boards),
                 ApplyEditUseCase(boards), SetPeerDrawingPermissionUseCase(sessions), LeaveSessionUseCase(sessions),
+                FlushBoardsUseCase(NoAutosave),
             ),
             navigator,
         )

@@ -1,0 +1,28 @@
+-- One row per item. json is the ItemDto (board/data); type duplicates its discriminator.
+-- layer is the item's list position, 0 at the back.
+CREATE TABLE item (
+  boardId TEXT NOT NULL REFERENCES board(id) ON DELETE CASCADE,
+  itemId  TEXT NOT NULL,
+  layer   INTEGER NOT NULL,
+  type    TEXT NOT NULL,
+  json    TEXT NOT NULL,
+  PRIMARY KEY (boardId, itemId)
+);
+
+CREATE INDEX item_board_layer ON item(boardId, layer);
+
+forBoard:
+SELECT itemId, layer, type, json FROM item WHERE boardId = ? ORDER BY layer;
+
+-- The top-most items, front first; library previews reverse them.
+topOfBoard:
+SELECT itemId, layer, type, json FROM item WHERE boardId = ? ORDER BY layer DESC LIMIT :limit;
+
+upsert:
+INSERT OR REPLACE INTO item(boardId, itemId, layer, type, json) VALUES (?, ?, ?, ?, ?);
+
+updateLayer:
+UPDATE item SET layer = :layer WHERE boardId = :boardId AND itemId = :itemId;
+
+delete:
+DELETE FROM item WHERE boardId = ? AND itemId = ?;

@@ -27,10 +27,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +60,7 @@ import org.abdat.syncboard.designsystem.components.EmptyState
 import org.abdat.syncboard.designsystem.components.FieldError
 import org.abdat.syncboard.designsystem.components.SbButton
 import org.abdat.syncboard.designsystem.components.SbFab
+import org.abdat.syncboard.designsystem.components.SbIconButton
 import org.abdat.syncboard.designsystem.components.SbTextField
 import org.abdat.syncboard.designsystem.components.SegmentedTabs
 import org.abdat.syncboard.designsystem.components.SessionCard
@@ -93,28 +97,42 @@ import org.jetbrains.compose.resources.DrawableResource
 fun HomeScreen(viewModel: HomeViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val onAction: (HomeAction) -> Unit = viewModel::onAction
-    HomeScreenContent(state, onAction)
+    val importBoard = rememberBoardFiles(state.pendingExport, onAction)
+    HomeScreenContent(state, onAction, importBoard)
 }
 
+/** [onImport] opens the platform file picker; previews leave it empty. */
 @Composable
-fun HomeScreenContent(state: HomeUiState, onAction: (HomeAction) -> Unit = {}) {
+fun HomeScreenContent(state: HomeUiState, onAction: (HomeAction) -> Unit = {}, onImport: () -> Unit = {}) {
     val layoutMode = LocalLayoutMode.current
-    when (layoutMode) {
-        LayoutMode.Compact -> HomeCompact(state, onAction)
-        LayoutMode.Expanded -> HomeExpanded(state, onAction)
+    Box(Modifier.fillMaxSize()) {
+        when (layoutMode) {
+            LayoutMode.Compact -> HomeCompact(state, onAction, onImport)
+            LayoutMode.Expanded -> HomeExpanded(state, onAction, onImport)
+        }
+        ImportErrorToast(
+            state.importError,
+            onDismiss = { onAction(HomeAction.DismissImportError) },
+            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = if (layoutMode == LayoutMode.Compact) 88.dp else 24.dp, start = 16.dp, end = 16.dp),
+        )
     }
     state.hostForm?.let { form ->
         HostSession(form, state.device, layoutMode, onAction)
     }
+    state.rename?.let { RenameBoardDialog(it, onAction) }
+    state.deleteConfirmation?.let { DeleteBoardDialog(it, onAction) }
 }
 
 /** Phones: two tabs replace a bottom bar; Nearby is first because joining a class is the common task. */
 @Composable
-private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit) {
+private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit, onImport: () -> Unit) {
     val colors = SyncBoardTheme.colors
     Box(Modifier.fillMaxSize().background(colors.chrome).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Column(Modifier.fillMaxSize()) {
-            AppMark(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp))
+            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppMark(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp))
+                TopBarMenu(state.isImporting, onImport)
+            }
             SegmentedTabs(
                 persistentListOf(HomeTab.Nearby, HomeTab.MyBoards),
                 state.tab,
@@ -125,7 +143,7 @@ private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit) {
             )
             when (state.tab) {
                 HomeTab.Nearby -> NearbyList(state, onAction, Modifier.weight(1f), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 96.dp))
-                HomeTab.MyBoards -> BoardGrid(state.boards, columns = GridCells.Fixed(2), onAction, Modifier.weight(1f), PaddingValues(16.dp, 12.dp, 16.dp, 96.dp))
+                HomeTab.MyBoards -> BoardGrid(state.boards, columns = GridCells.Fixed(2), onAction, Modifier.weight(1f), PaddingValues(16.dp, 12.dp, 16.dp, 96.dp), onImport = onImport)
             }
         }
         SbFab("Host", SbIcons.Broadcast, { onAction(HomeAction.OpenHostForm) }, Modifier.align(Alignment.BottomEnd).padding(16.dp))
@@ -137,7 +155,7 @@ private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit) {
  * while browsing boards, so joining is never more than one click away.
  */
 @Composable
-private fun HomeExpanded(state: HomeUiState, onAction: (HomeAction) -> Unit) {
+private fun HomeExpanded(state: HomeUiState, onAction: (HomeAction) -> Unit, onImport: () -> Unit) {
     val colors = SyncBoardTheme.colors
     Row(Modifier.fillMaxSize().background(colors.chrome).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Sidebar(state, onAction, Modifier.width(240.dp).fillMaxHeight())
@@ -155,12 +173,27 @@ private fun HomeExpanded(state: HomeUiState, onAction: (HomeAction) -> Unit) {
                 SbButton("Host a session", { onAction(HomeAction.OpenHostForm) }, icon = SbIcons.Broadcast)
             }
             when (state.tab) {
-                HomeTab.MyBoards -> BoardGrid(state.boards, GridCells.Adaptive(200.dp), onAction, Modifier.fillMaxSize(), PaddingValues(bottom = 24.dp), showNewBoard = true)
+                HomeTab.MyBoards -> BoardGrid(
+                    state.boards, GridCells.Adaptive(200.dp), onAction, Modifier.fillMaxSize(), PaddingValues(bottom = 24.dp),
+                    showNewBoard = true, onImport = onImport, isImporting = state.isImporting,
+                )
                 HomeTab.Nearby -> NearbyList(state, onAction, Modifier.fillMaxSize(), PaddingValues(bottom = 24.dp))
             }
         }
         if (state.tab == HomeTab.MyBoards) {
             NearbyColumn(state, onAction, Modifier.width(320.dp).fillMaxHeight())
+        }
+    }
+}
+
+/** Compact has no room for an Import tile, so Import lives in the top bar's menu (app-screens spec). */
+@Composable
+private fun TopBarMenu(isImporting: Boolean, onImport: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SbIconButton(SbIcons.More, "More options", { open = true }, size = 48.dp, enabled = !isImporting)
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = SyncBoardTheme.colors.surface) {
+            LibraryMenuItem("Import board", SbIcons.Folder, { open = false; onImport() })
         }
     }
 }
@@ -339,6 +372,8 @@ private fun BoardGrid(
     modifier: Modifier,
     contentPadding: PaddingValues,
     showNewBoard: Boolean = false,
+    onImport: () -> Unit = {},
+    isImporting: Boolean = false,
 ) {
     LazyVerticalGrid(
         columns = columns,
@@ -347,11 +382,15 @@ private fun BoardGrid(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (showNewBoard) item(key = "new", span = { GridItemSpan(1) }) { NewBoardTile(onAction) }
+        if (showNewBoard) {
+            item(key = "new", span = { GridItemSpan(1) }) { NewBoardTile(onAction) }
+            item(key = "import", span = { GridItemSpan(1) }) { ImportBoardTile(isImporting, onImport) }
+        }
         if (boards.isEmpty() && !showNewBoard) {
             item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                 EmptyState(SbIcons.Grid, "No boards yet", "Boards you create or host are saved here and work offline.") {
                     SbButton("New board", { onAction(HomeAction.NewBoard) }, style = ButtonStyle.Tonal, icon = SbIcons.Add)
+                    SbButton("Import board", onImport, style = ButtonStyle.Ghost, icon = SbIcons.Folder)
                 }
             }
         }
@@ -361,6 +400,7 @@ private fun BoardGrid(
                 subtitle = editedLabel(board.editedAtEpochMillis),
                 live = board.isLive,
                 onClick = { onAction(HomeAction.OpenBoard(board.id)) },
+                menu = { BoardCardMenu(board, onAction) },
             ) {
                 val preview = remember(board.preview) { board.preview.toImmutableList() }
                 BoardThumbnail(preview)
@@ -370,7 +410,14 @@ private fun BoardGrid(
 }
 
 @Composable
-private fun NewBoardTile(onAction: (HomeAction) -> Unit) {
+private fun NewBoardTile(onAction: (HomeAction) -> Unit) = ActionTile("New board", SbIcons.Add) { onAction(HomeAction.NewBoard) }
+
+@Composable
+private fun ImportBoardTile(isImporting: Boolean, onImport: () -> Unit) =
+    ActionTile(if (isImporting) "Importing…" else "Import board", SbIcons.Folder, enabled = !isImporting, onClick = onImport)
+
+@Composable
+private fun ActionTile(label: String, icon: DrawableResource, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = SyncBoardTheme.colors
     Column(
         Modifier
@@ -378,15 +425,15 @@ private fun NewBoardTile(onAction: (HomeAction) -> Unit) {
             .height(170.dp)
             .clip(SyncBoardTheme.shapes.lg)
             .border(1.5.dp, colors.outline, SyncBoardTheme.shapes.lg)
-            .clickable(role = Role.Button, onClickLabel = "New board") { onAction(HomeAction.NewBoard) },
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Box(Modifier.size(40.dp).clip(SyncBoardTheme.shapes.pill).background(colors.primaryContainer), contentAlignment = Alignment.Center) {
-            SbIcon(SbIcons.Add, null, tint = colors.primary)
+            SbIcon(icon, null, tint = colors.primary)
         }
         Spacer(Modifier.height(8.dp))
-        Text("New board", style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted)
+        Text(label, style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted)
     }
 }
 

@@ -5,6 +5,8 @@ plugins {
     alias(libs.plugins.androidMultiplatformLibrary)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
+    alias(libs.plugins.kotlinSerialization)
+    alias(libs.plugins.sqldelight)
 }
 
 kotlin {
@@ -45,6 +47,13 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
+            implementation(libs.sqldelight.androidDriver)
+        }
+        iosMain.dependencies {
+            implementation(libs.sqldelight.nativeDriver)
+        }
+        jvmMain.dependencies {
+            implementation(libs.sqldelight.sqliteDriver)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
@@ -58,15 +67,34 @@ kotlin {
             implementation(libs.androidx.navigationevent.compose)
             implementation(libs.kotlinx.coroutinesCore)
             implementation(libs.kotlinx.collectionsImmutable)
+            implementation(libs.kotlinx.serializationJson)
+            implementation(libs.sqldelight.runtime)
+            implementation(libs.sqldelight.coroutines)
+            implementation(libs.filekit.dialogsCompose)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutinesTest)
         }
+        // Android host tests run on the JVM, so they use the JDBC driver like jvmTest.
+        getByName("androidHostTest").dependencies {
+            implementation(libs.sqldelight.sqliteDriver)
+        }
         jvmTest.dependencies {
             // Offscreen rendering (ImageComposeScene) for the screenshot test, and a Main dispatcher for ViewModels.
             implementation(compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutinesSwing)
+        }
+    }
+}
+
+sqldelight {
+    databases {
+        create("SyncBoardDatabase") {
+            packageName.set("org.abdat.syncboard.storage")
+            // Committed snapshots (1.db, 2.db, …); verifySqlDelightMigration checks every .sqm against them.
+            schemaOutputDirectory.set(layout.projectDirectory.dir("src/commonMain/sqldelight/databases"))
+            verifyMigrations.set(true)
         }
     }
 }

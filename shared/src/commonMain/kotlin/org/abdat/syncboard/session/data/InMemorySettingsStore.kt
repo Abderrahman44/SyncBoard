@@ -1,0 +1,26 @@
+package org.abdat.syncboard.session.data
+
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.session.application.SettingsStore
+import org.abdat.syncboard.session.domain.DisplayName
+
+/** Settings for tests and previews; forgotten when the process ends. */
+class InMemorySettingsStore(initialName: DisplayName? = null) : SettingsStore {
+
+    @OptIn(ExperimentalUuidApi::class)
+    private val peerId = PeerId(Uuid.random().toString())
+
+    private val name = MutableStateFlow(initialName)
+
+    override suspend fun peerId(): PeerId = peerId
+
+    override val displayName: StateFlow<DisplayName?> = name
+
+    override suspend fun setDisplayName(name: DisplayName) {
+        this.name.value = name
+    }
+}

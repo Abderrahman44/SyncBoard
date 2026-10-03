@@ -4,20 +4,36 @@ package org.abdat.syncboard.app.di
 
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.abdat.syncboard.app.flushInBackground
 import org.abdat.syncboard.app.navigation.Navigator
 import org.abdat.syncboard.app.navigation.Route
 import org.abdat.syncboard.board.application.AddItemUseCase
 import org.abdat.syncboard.board.application.ApplyEditUseCase
 import org.abdat.syncboard.board.application.BoardRepository
+import org.abdat.syncboard.board.application.BoardLibrary
 import org.abdat.syncboard.board.application.CreateBoardUseCase
+import org.abdat.syncboard.board.application.DeleteBoardUseCase
+import org.abdat.syncboard.board.application.DuplicateBoardUseCase
+import org.abdat.syncboard.board.application.ExportBoardUseCase
+import org.abdat.syncboard.board.application.ImportBoardUseCase
+import org.abdat.syncboard.board.application.RenameBoardUseCase
 import org.abdat.syncboard.board.application.DeleteItemUseCase
 import org.abdat.syncboard.board.application.DuplicateItemUseCase
 import org.abdat.syncboard.board.application.EraseItemsUseCase
+import org.abdat.syncboard.board.application.FlushBoardsUseCase
 import org.abdat.syncboard.board.application.ObserveBoardUseCase
 import org.abdat.syncboard.board.application.ObserveBoardsUseCase
 import org.abdat.syncboard.board.application.ReorderItemUseCase
 import org.abdat.syncboard.board.application.UpdateItemUseCase
-import org.abdat.syncboard.board.data.InMemoryBoardRepository
+import org.abdat.syncboard.board.data.DemoSeeder
+import org.abdat.syncboard.board.data.JsonBoardFileCodec
+import org.abdat.syncboard.board.data.SqlDelightBoardRepository
+import org.abdat.syncboard.board.data.TimedAutosaveCoordinator
 import org.abdat.syncboard.board.presentation.BoardUseCases
 import org.abdat.syncboard.board.presentation.BoardViewModel
 import org.abdat.syncboard.discovery.application.DiscoveryRepository
@@ -27,6 +43,7 @@ import org.abdat.syncboard.grapher.application.InsertGraphUseCase
 import org.abdat.syncboard.grapher.application.ParseExpressionUseCase
 import org.abdat.syncboard.grapher.presentation.GrapherViewModel
 import org.abdat.syncboard.home.presentation.HomeViewModel
+import org.abdat.syncboard.home.presentation.LibraryUseCases
 import org.abdat.syncboard.latex.application.InsertFormulaUseCase
 import org.abdat.syncboard.latex.application.ValidateLatexUseCase
 import org.abdat.syncboard.latex.presentation.LatexEditorViewModel
@@ -41,24 +58,42 @@ import org.abdat.syncboard.session.application.SessionRepository
 import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
+import org.abdat.syncboard.session.data.SqlDelightSettingsStore
+import org.abdat.syncboard.storage.DatabaseDriverFactory
+import org.abdat.syncboard.storage.createDatabase
 
 /**
  * Composition root (manual DI). The only place that knows which adapter implements each port;
- * swapping the fakes for mDNS, Ktor and SQLDelight later touches this file and each feature's `data` package only.
+ * swapping the fakes for mDNS and Ktor later touches this file and each feature's `data` package only.
  */
-class AppGraph(deviceName: String) {
+class AppGraph(deviceName: String, driverFactory: DatabaseDriverFactory) {
 
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() }
+
+    /** Lives as long as the app; autosave and background flushes run here, not in a screen's scope. */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val navigator = Navigator()
 
     // Data layer
-    private val devices: DeviceRepository = FakeDeviceRepository(deviceName)
-    private val boards: BoardRepository = InMemoryBoardRepository(now)
+    private val driver = driverFactory.create()
+    private val database = createDatabase(driver)
+    private val settings = SqlDelightSettingsStore(database, appScope)
+    private val devices: DeviceRepository = FakeDeviceRepository(deviceName, settings)
+    private val autosave: TimedAutosaveCoordinator = TimedAutosaveCoordinator(appScope) { boardStore.flushDirty() }
+    private val boardStore: SqlDelightBoardRepository = SqlDelightBoardRepository(database, now, autosave, log = { println("SyncBoard: $it") })
+    private val boards: BoardRepository = boardStore
+    private val library: BoardLibrary = boardStore
+    private val boardFiles = JsonBoardFileCodec()
     private val sessions: SessionRepository = FakeSessionRepository(devices, now)
     private val discovery: DiscoveryRepository = FakeDiscoveryRepository()
 
+    init {
+        appScope.launch { DemoSeeder(database, now).seedOnce() }
+    }
+
     // Domain layer
+    private val flushBoards = FlushBoardsUseCase(autosave)
     private val addItem = AddItemUseCase(boards)
     private val validateLatex = ValidateLatexUseCase()
     private val parseExpression = ParseExpressionUseCase()
@@ -75,6 +110,7 @@ class AppGraph(deviceName: String) {
         applyEdit = ApplyEditUseCase(boards),
         setPeerDrawingPermission = SetPeerDrawingPermissionUseCase(sessions),
         leaveSession = LeaveSessionUseCase(sessions),
+        flushBoards = flushBoards,
     )
 
     // Presentation layer factories
@@ -86,6 +122,13 @@ class AppGraph(deviceName: String) {
         joinSession = JoinSessionUseCase(sessions),
         joinByAddress = JoinByAddressUseCase(sessions),
         createBoard = CreateBoardUseCase(boards),
+        library = LibraryUseCases(
+            rename = RenameBoardUseCase(library),
+            duplicate = DuplicateBoardUseCase(library),
+            delete = DeleteBoardUseCase(library),
+            export = ExportBoardUseCase(boardFiles, library),
+            import = ImportBoardUseCase(boardFiles, library),
+        ),
         navigator = navigator,
     )
 
@@ -94,4 +137,19 @@ class AppGraph(deviceName: String) {
     fun latexEditorViewModel() = LatexEditorViewModel(validateLatex, InsertFormulaUseCase(validateLatex, addItem))
 
     fun grapherViewModel() = GrapherViewModel(parseExpression, InsertGraphUseCase(parseExpression, addItem))
+
+    /** Writes every unsaved edit now (REQ-3.9.1). */
+    suspend fun flushAll() = flushBoards()
+
+    /** For lifecycle callbacks that can't suspend: the app went to the background. */
+    fun flushInBackground() = flushInBackground(appScope) { flushAll() }
+
+    /** The app is finishing: save what is left, then release the database. */
+    fun close() {
+        appScope.launch {
+            flushAll()
+            driver.close()
+            appScope.cancel()
+        }
+    }
 }

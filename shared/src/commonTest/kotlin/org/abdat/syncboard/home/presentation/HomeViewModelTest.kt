@@ -19,9 +19,18 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.abdat.syncboard.app.navigation.Navigator
 import org.abdat.syncboard.app.navigation.Route
+import org.abdat.syncboard.board.application.BoardFileSource
 import org.abdat.syncboard.board.application.CreateBoardUseCase
+import org.abdat.syncboard.board.application.DeleteBoardUseCase
+import org.abdat.syncboard.board.application.DuplicateBoardUseCase
+import org.abdat.syncboard.board.application.ExportBoardUseCase
+import org.abdat.syncboard.board.application.ImportBoardUseCase
+import org.abdat.syncboard.board.application.RenameBoardUseCase
 import org.abdat.syncboard.board.application.ObserveBoardsUseCase
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
+import org.abdat.syncboard.board.data.JsonBoardFileCodec
+import org.abdat.syncboard.board.domain.BoardFile
+import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.discovery.application.ObserveNearbySessionsUseCase
 import org.abdat.syncboard.discovery.data.FakeDiscoveryRepository
 import org.abdat.syncboard.kernel.BoardId
@@ -38,6 +47,8 @@ import org.abdat.syncboard.session.data.FakeSessionRepository
 class HomeViewModelTest {
 
     private val navigator = Navigator()
+    private val boards = InMemoryBoardRepository(now = { 0L })
+    private val files = JsonBoardFileCodec()
 
     @BeforeTest
     fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
@@ -47,7 +58,6 @@ class HomeViewModelTest {
 
     private fun TestScope.viewModel(): HomeViewModel {
         val devices = FakeDeviceRepository("Test device")
-        val boards = InMemoryBoardRepository(now = { 0L })
         val sessions = FakeSessionRepository(devices, now = { 0L }, FakeSessionRepository.Timing(dropAfterMillis = 1_000_000_000))
         val viewModel = HomeViewModel(
             observeNearbySessions = ObserveNearbySessionsUseCase(FakeDiscoveryRepository(stepMillis = 10)),
@@ -57,10 +67,129 @@ class HomeViewModelTest {
             joinSession = JoinSessionUseCase(sessions),
             joinByAddress = JoinByAddressUseCase(sessions),
             createBoard = CreateBoardUseCase(boards),
+            library = LibraryUseCases(
+                rename = RenameBoardUseCase(boards),
+                duplicate = DuplicateBoardUseCase(boards),
+                delete = DeleteBoardUseCase(boards),
+                export = ExportBoardUseCase(files, boards, cpu = Dispatchers.Main),
+                import = ImportBoardUseCase(files, boards, cpu = Dispatchers.Main),
+            ),
             navigator = navigator,
         )
         backgroundScope.launch { viewModel.state.collect {} }
+        runCurrent()
         return viewModel
+    }
+
+    private fun HomeViewModel.board(id: String) = state.value.boards.firstOrNull { it.id == BoardId(id) }
+
+    private class Source(private val bytes: ByteArray) : BoardFileSource {
+        override val sizeBytes: Long get() = bytes.size.toLong()
+        override suspend fun readBytes() = bytes
+    }
+
+    @Test
+    fun `rename opens prefilled and saves a valid title`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.RenameBoard(BoardId("kinematics")))
+        runCurrent()
+        assertEquals("Kinematics lab", viewModel.state.value.rename?.title)
+        viewModel.onAction(HomeAction.RenameTitleChanged("Kinematics — week 3"))
+        viewModel.onAction(HomeAction.ConfirmRename)
+        runCurrent()
+        assertNull(viewModel.state.value.rename)
+        assertEquals("Kinematics — week 3", viewModel.board("kinematics")?.title?.value)
+    }
+
+    @Test
+    fun `rename with a line break keeps the dialog open with the reason`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.RenameBoard(BoardId("kinematics")))
+        viewModel.onAction(HomeAction.RenameTitleChanged("two\nlines"))
+        viewModel.onAction(HomeAction.ConfirmRename)
+        runCurrent()
+        assertEquals(InvalidText.Reason.BadCharacter, viewModel.state.value.rename?.error)
+        assertEquals("Kinematics lab", viewModel.board("kinematics")?.title?.value)
+    }
+
+    @Test
+    fun `duplicate adds a copy titled with the suffix`() = runTest {
+        val viewModel = viewModel()
+        val before = viewModel.state.value.boards.size
+        viewModel.onAction(HomeAction.DuplicateBoard(BoardId("vectors")))
+        runCurrent()
+        assertEquals(before + 1, viewModel.state.value.boards.size)
+        assertNotNull(viewModel.state.value.boards.firstOrNull { it.title.value == "Vectors revision (copy)" })
+    }
+
+    @Test
+    fun `delete needs confirmation and cancel keeps the board`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.RequestDeleteBoard(BoardId("trig")))
+        runCurrent()
+        assertEquals(DeleteBoardUi(BoardId("trig"), "Trigonometry"), viewModel.state.value.deleteConfirmation)
+        viewModel.onAction(HomeAction.DismissDeleteBoard)
+        runCurrent()
+        assertNotNull(viewModel.board("trig"))
+
+        viewModel.onAction(HomeAction.RequestDeleteBoard(BoardId("trig")))
+        viewModel.onAction(HomeAction.ConfirmDeleteBoard)
+        runCurrent()
+        assertNull(viewModel.state.value.deleteConfirmation)
+        assertNull(viewModel.board("trig"))
+    }
+
+    @Test
+    fun `hosting from a board uses that board`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.HostFromBoard(BoardId("calculus")))
+        runCurrent()
+        assertEquals("Calculus — Limits", viewModel.state.value.hostForm?.name)
+        viewModel.onAction(HomeAction.StartHosting)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(BoardId("calculus"), assertIs<Route.Board>(navigator.current).boardId)
+    }
+
+    @Test
+    fun `export produces a file for the platform to save`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.ExportBoard(BoardId("solids")))
+        runCurrent()
+        assertEquals("Solids _ volumes.syncboard", viewModel.state.value.pendingExport?.fileName)
+        viewModel.onAction(HomeAction.ExportHandled)
+        runCurrent()
+        assertNull(viewModel.state.value.pendingExport)
+    }
+
+    @Test
+    fun `a successful import shows My boards with the new board`() = runTest {
+        val viewModel = viewModel()
+        val bytes = files.export(BoardFile(BoardTitle.parse("From a friend").getOrThrow(), emptyList()))
+        viewModel.onAction(HomeAction.ImportBoard(Source(bytes)))
+        runCurrent()
+        assertEquals(HomeTab.MyBoards, viewModel.state.value.tab)
+        assertNotNull(viewModel.state.value.boards.firstOrNull { it.title.value == "From a friend" })
+        assertEquals(false, viewModel.state.value.isImporting)
+    }
+
+    @Test
+    fun `each import failure has its own reason`() = runTest {
+        val viewModel = viewModel()
+        val cases = mapOf(
+            byteArrayOf(0xFF.toByte()) to ImportError.Unreadable,
+            """{"format":"syncboard","schemaVersion":99,"title":"T","items":[]}""".encodeToByteArray() to ImportError.NewerVersion,
+            """{"format":"syncboard","schemaVersion":1,"title":"T","items":[{"type":"stroke","id":"a","points":[],"ink":"Black","width":"Thin","kind":"Pen"}]}""".encodeToByteArray() to ImportError.InvalidContent,
+        )
+        val before = viewModel.state.value.boards.size
+        cases.forEach { (bytes, reason) ->
+            viewModel.onAction(HomeAction.ImportBoard(Source(bytes)))
+            runCurrent()
+            assertEquals(reason, viewModel.state.value.importError)
+            viewModel.onAction(HomeAction.DismissImportError)
+            runCurrent()
+        }
+        assertEquals(before, viewModel.state.value.boards.size)
     }
 
     @Test

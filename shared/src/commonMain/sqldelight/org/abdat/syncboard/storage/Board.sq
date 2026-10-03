@@ -1,0 +1,27 @@
+-- One row per board. Items live in item.sq; deleting a board cascades to its items.
+CREATE TABLE board (
+  id            TEXT NOT NULL PRIMARY KEY,
+  title         TEXT NOT NULL,
+  schemaVersion INTEGER NOT NULL,
+  createdAt     INTEGER NOT NULL,
+  editedAt      INTEGER NOT NULL
+);
+
+-- Never INSERT OR REPLACE here: a replace deletes the row first, which would cascade to the items.
+insertIfAbsent:
+INSERT OR IGNORE INTO board(id, title, schemaVersion, createdAt, editedAt) VALUES (?, ?, ?, ?, ?);
+
+touch:
+UPDATE board SET editedAt = :editedAt, schemaVersion = :schemaVersion WHERE id = :id;
+
+rename:
+UPDATE board SET title = :title WHERE id = :id;
+
+delete:
+DELETE FROM board WHERE id = ?;
+
+byId:
+SELECT * FROM board WHERE id = ?;
+
+allByEditedAt:
+SELECT * FROM board ORDER BY editedAt DESC;

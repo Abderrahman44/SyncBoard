@@ -78,7 +78,10 @@ fun SessionCard(
     }
 }
 
-/** A saved board. The thumbnail is a slot so the board feature can render its own items. */
+/**
+ * A saved board. The thumbnail is a slot so the board feature can render its own items; [menu]
+ * (usually an overflow button) sits at the end of the title row and takes its own clicks.
+ */
 @Composable
 fun BoardCard(
     title: String,
@@ -86,6 +89,7 @@ fun BoardCard(
     live: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    menu: (@Composable () -> Unit)? = null,
     thumbnail: @Composable BoxScope.() -> Unit,
 ) {
     val colors = SyncBoardTheme.colors
@@ -101,9 +105,15 @@ fun BoardCard(
             if (live) StatusChip("Live", ChipTone.Success, dot = true, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(title, style = SyncBoardTheme.typography.label.copy(fontSize = SyncBoardTheme.typography.body.fontSize), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted, maxLines = 1)
+        Row(
+            Modifier.padding(start = 12.dp, end = if (menu == null) 12.dp else 2.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = SyncBoardTheme.typography.label.copy(fontSize = SyncBoardTheme.typography.body.fontSize), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted, maxLines = 1)
+            }
+            menu?.invoke()
         }
     }
 }
@@ -200,6 +210,7 @@ private fun CardsPreviewContent() {
                     subtitle = "Edited yesterday",
                     live = false,
                     onClick = {},
+                    menu = { SbIconButton(SbIcons.More, "More actions for Complex Analysis", {}, size = 36.dp) },
                 ) {
                     Box(Modifier.size(40.dp).align(Alignment.Center).background(colors.surfaceVariant, SyncBoardTheme.shapes.sm))
                 }

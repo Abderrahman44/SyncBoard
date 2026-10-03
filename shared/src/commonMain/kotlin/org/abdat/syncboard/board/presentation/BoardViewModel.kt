@@ -26,6 +26,7 @@ import org.abdat.syncboard.board.application.DeleteItemUseCase
 import org.abdat.syncboard.board.application.DuplicateItemUseCase
 import org.abdat.syncboard.board.application.EditContext
 import org.abdat.syncboard.board.application.EraseItemsUseCase
+import org.abdat.syncboard.board.application.FlushBoardsUseCase
 import org.abdat.syncboard.board.application.ObserveBoardUseCase
 import org.abdat.syncboard.board.application.ReorderItemUseCase
 import org.abdat.syncboard.board.application.UpdateItemUseCase
@@ -61,6 +62,7 @@ class BoardUseCases(
     val applyEdit: ApplyEditUseCase,
     val setPeerDrawingPermission: SetPeerDrawingPermissionUseCase,
     val leaveSession: LeaveSessionUseCase,
+    val flushBoards: FlushBoardsUseCase,
 )
 
 class BoardViewModel(
@@ -402,6 +404,8 @@ class BoardViewModel(
     private fun leave() {
         local.update { it.copy(isLeaveConfirmationOpen = false) }
         viewModelScope.launch {
+            // Closing the board or leaving its session saves at once (REQ-3.9.1).
+            useCases.flushBoards()
             route.sessionId?.let { useCases.leaveSession(it) }
             navigator.back()
         }

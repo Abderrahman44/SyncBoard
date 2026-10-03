@@ -15,15 +15,35 @@ import kotlinx.coroutines.launch
 import org.abdat.syncboard.app.navigation.Navigator
 import org.abdat.syncboard.app.navigation.Route
 import org.abdat.syncboard.board.application.CreateBoardUseCase
+import org.abdat.syncboard.board.application.DeleteBoardUseCase
+import org.abdat.syncboard.board.application.DuplicateBoardUseCase
+import org.abdat.syncboard.board.application.ExportBoardUseCase
+import org.abdat.syncboard.board.application.ExportedBoard
+import org.abdat.syncboard.board.application.ImportBoardUseCase
+import org.abdat.syncboard.board.application.RenameBoardUseCase
+import org.abdat.syncboard.board.domain.BoardFileError
+import org.abdat.syncboard.board.domain.BoardSummary
+import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.application.ObserveBoardsUseCase
 import org.abdat.syncboard.discovery.application.ObserveNearbySessionsUseCase
+import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.InvalidText
 import org.abdat.syncboard.kernel.SessionId
+import org.abdat.syncboard.kernel.TextLimits
 import org.abdat.syncboard.session.application.GetLocalDeviceUseCase
 import org.abdat.syncboard.session.application.HostSessionUseCase
 import org.abdat.syncboard.session.application.JoinByAddressUseCase
 import org.abdat.syncboard.session.application.JoinSessionUseCase
 import org.abdat.syncboard.session.domain.SessionError
+
+/** The board library actions on Home (REQ-3.9.2, REQ-3.9.4). */
+class LibraryUseCases(
+    val rename: RenameBoardUseCase,
+    val duplicate: DuplicateBoardUseCase,
+    val delete: DeleteBoardUseCase,
+    val export: ExportBoardUseCase,
+    val import: ImportBoardUseCase,
+)
 
 class HomeViewModel(
     observeNearbySessions: ObserveNearbySessionsUseCase,
@@ -33,6 +53,7 @@ class HomeViewModel(
     private val joinSession: JoinSessionUseCase,
     private val joinByAddress: JoinByAddressUseCase,
     private val createBoard: CreateBoardUseCase,
+    private val library: LibraryUseCases,
     private val navigator: Navigator,
     private val scanTimeoutMillis: Long = 5_000,
 ) : ViewModel() {
@@ -44,6 +65,11 @@ class HomeViewModel(
         val isManualJoinOpen: Boolean = false,
         val manualJoin: ManualJoinUi = ManualJoinUi(),
         val hostForm: HostFormUi? = null,
+        val rename: RenameBoardUi? = null,
+        val deleteConfirmation: DeleteBoardUi? = null,
+        val pendingExport: ExportedBoard? = null,
+        val isImporting: Boolean = false,
+        val importError: ImportError? = null,
     )
 
     private val local = MutableStateFlow(LocalState())
@@ -70,6 +96,11 @@ class HomeViewModel(
             isManualJoinOpen = local.isManualJoinOpen,
             manualJoin = local.manualJoin,
             hostForm = local.hostForm,
+            rename = local.rename,
+            deleteConfirmation = local.deleteConfirmation,
+            pendingExport = local.pendingExport,
+            isImporting = local.isImporting,
+            importError = local.importError,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(device = device))
 
@@ -90,6 +121,73 @@ class HomeViewModel(
             HomeAction.NewBoard -> viewModelScope.launch {
                 navigator.navigate(Route.Board(createBoard(), sessionId = null))
             }
+            is HomeAction.RenameBoard -> board(action.boardId)?.let { board ->
+                local.update { it.copy(rename = RenameBoardUi(board.id, board.title.value)) }
+            }
+            is HomeAction.RenameTitleChanged -> local.update { state ->
+                state.copy(rename = state.rename?.copy(title = action.title, error = null))
+            }
+            HomeAction.ConfirmRename -> confirmRename()
+            HomeAction.DismissRename -> local.update { it.copy(rename = null) }
+            is HomeAction.DuplicateBoard -> board(action.boardId)?.let(::duplicate)
+            is HomeAction.RequestDeleteBoard -> board(action.boardId)?.let { board ->
+                local.update { it.copy(deleteConfirmation = DeleteBoardUi(board.id, board.title.value)) }
+            }
+            HomeAction.ConfirmDeleteBoard -> confirmDelete()
+            HomeAction.DismissDeleteBoard -> local.update { it.copy(deleteConfirmation = null) }
+            is HomeAction.HostFromBoard -> board(action.boardId)?.let { board ->
+                val name = board.title.value.take(TextLimits().sessionName).trim()
+                local.update { it.copy(hostForm = HostFormUi(name = name, boardId = board.id)) }
+            }
+            is HomeAction.ExportBoard -> viewModelScope.launch {
+                library.export(action.boardId)?.let { file -> local.update { it.copy(pendingExport = file) } }
+            }
+            HomeAction.ExportHandled -> local.update { it.copy(pendingExport = null) }
+            is HomeAction.ImportBoard -> import(action)
+            HomeAction.DismissImportError -> local.update { it.copy(importError = null) }
+        }
+    }
+
+    private fun board(id: BoardId): BoardSummary? = state.value.boards.firstOrNull { it.id == id }
+
+    private fun confirmRename() {
+        val rename = local.value.rename ?: return
+        viewModelScope.launch {
+            library.rename(rename.boardId, rename.title)
+                .onSuccess { local.update { it.copy(rename = null) } }
+                .onFailure { error ->
+                    local.update { state -> state.copy(rename = state.rename?.copy(error = (error as? InvalidText)?.reason)) }
+                }
+        }
+    }
+
+    /** "<title> (copy)", or the same title when that would be too long. */
+    private fun duplicate(board: BoardSummary) {
+        val title = BoardTitle.parse("${board.title.value} (copy)").getOrDefault(board.title)
+        viewModelScope.launch { library.duplicate(board.id, title) }
+    }
+
+    private fun confirmDelete() {
+        val target = local.value.deleteConfirmation ?: return
+        local.update { it.copy(deleteConfirmation = null) }
+        viewModelScope.launch { library.delete(target.boardId) }
+    }
+
+    private fun import(action: HomeAction.ImportBoard) {
+        if (local.value.isImporting) return
+        local.update { it.copy(isImporting = true, importError = null) }
+        viewModelScope.launch {
+            library.import(action.source)
+                .onSuccess { local.update { it.copy(isImporting = false, tab = HomeTab.MyBoards) } }
+                .onFailure { error ->
+                    val reason = when (error) {
+                        is BoardFileError.TooLarge -> ImportError.TooLarge
+                        is BoardFileError.NewerVersion -> ImportError.NewerVersion
+                        is BoardFileError.InvalidContent -> ImportError.InvalidContent
+                        else -> ImportError.Unreadable
+                    }
+                    local.update { it.copy(isImporting = false, importError = reason) }
+                }
         }
     }
 
@@ -128,7 +226,7 @@ class HomeViewModel(
         if (form.isStarting) return
         updateHostForm { it.copy(isStarting = true) }
         viewModelScope.launch {
-            hostSession(form.name, form.studentsCanDraw)
+            hostSession(form.name, form.studentsCanDraw, form.boardId)
                 .onSuccess { session ->
                     local.update { it.copy(hostForm = null) }
                     navigator.navigate(Route.Board(session.boardId, session.id))

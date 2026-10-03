@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
+import org.abdat.syncboard.board.application.BoardLibrary
 import org.abdat.syncboard.board.application.BoardRepository
 import org.abdat.syncboard.board.domain.BoardContent
 import org.abdat.syncboard.board.domain.BoardSummary
@@ -16,16 +17,15 @@ import org.abdat.syncboard.board.domain.CanvasItem
 import org.abdat.syncboard.board.domain.IndexedItem
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.ItemId
-import org.abdat.syncboard.session.data.FakeLan
 
 /**
- * Board storage kept in memory. It is replaced by a SQLDelight-backed repository in the persistence
- * change, behind the same [BoardRepository] port.
+ * Board storage kept in memory, for tests and previews. The app uses [SqlDelightBoardRepository];
+ * both pass the same contract test.
  */
 class InMemoryBoardRepository(
     private val now: () -> Long,
     seed: Boolean = true,
-) : BoardRepository {
+) : BoardRepository, BoardLibrary {
 
     private data class StoredBoard(
         val id: BoardId,
@@ -41,7 +41,7 @@ class InMemoryBoardRepository(
         all.values
             .filterNot { it.id.value.startsWith(SESSION_BOARD_PREFIX) }
             .sortedByDescending { it.editedAt }
-            .map { BoardSummary(it.id, it.title, it.editedAt, it.isLive, it.items) }
+            .map { BoardSummary(it.id, it.title, it.editedAt, it.isLive, it.items.preview()) }
     }
 
     override fun observeBoard(boardId: BoardId): Flow<BoardContent> = boards
@@ -86,6 +86,25 @@ class InMemoryBoardRepository(
         if (toFront) rest + item else listOf(item) + rest
     }
 
+    override suspend fun rename(id: BoardId, title: BoardTitle) = boards.update { all ->
+        val board = all[id] ?: return@update all
+        all + (id to board.copy(title = title))
+    }
+
+    override suspend fun duplicate(id: BoardId, title: BoardTitle): BoardId =
+        importBoard(title, boards.value[id]?.items.orEmpty())
+
+    override suspend fun delete(id: BoardId) = boards.update { it - id }
+
+    override suspend fun content(id: BoardId): BoardContent? =
+        boards.value[id]?.let { BoardContent(it.id, it.title, it.items) }
+
+    override suspend fun importBoard(title: BoardTitle, items: List<CanvasItem>): BoardId {
+        val id = createBoard(title)
+        edit(id) { items.map { it.withId(newItemId()) } }
+        return id
+    }
+
     private fun ensureExists(boardId: BoardId) = boards.update { all ->
         if (boardId in all) all else all + (boardId to StoredBoard(boardId, BoardTitle.UNTITLED, now(), false, emptyList()))
     }
@@ -102,23 +121,8 @@ class InMemoryBoardRepository(
         /** Boards that belong to a remote session are hidden from "My boards". */
         const val SESSION_BOARD_PREFIX = "session-board-"
 
-        private const val HOUR = 3_600_000L
-        private const val DAY = 24 * HOUR
-
-        /** Seed titles are constants, so a typo fails at startup (design D2). */
-        private fun title(raw: String) = BoardTitle.parse(raw).getOrThrow()
-
-        private fun seedBoards(now: Long): Map<BoardId, StoredBoard> = listOf(
-            StoredBoard(BoardId("calculus"), title("Calculus — Limits"), now - 2 * HOUR, true, DemoContent.calculus("calculus")),
-            StoredBoard(BoardId("kinematics"), title("Kinematics lab"), now - DAY, false, DemoContent.kinematics("kinematics")),
-            StoredBoard(BoardId("vectors"), title("Vectors revision"), now - 3 * DAY, false, DemoContent.vectors("vectors")),
-            StoredBoard(BoardId("solids"), title("Solids & volumes"), now - 7 * DAY, false, DemoContent.solids("solids")),
-            StoredBoard(BoardId("quadratics"), title("Quadratics"), now - 14 * DAY, false, DemoContent.quadratics("quadratics")),
-            StoredBoard(BoardId("trig"), title("Trigonometry"), now - 21 * DAY, false, DemoContent.trigonometry("trig")),
-        ).plus(
-            FakeLan.sessions.map { remote ->
-                StoredBoard(remote.session.boardId, title(remote.session.name.value), now, true, DemoContent.kinematics(remote.session.boardId.value))
-            },
-        ).associateBy { it.id }
+        private fun seedBoards(now: Long): Map<BoardId, StoredBoard> = DemoContent.boards(now)
+            .map { StoredBoard(it.id, it.title, it.editedAt, it.isLive, it.items) }
+            .associateBy { it.id }
     }
 }

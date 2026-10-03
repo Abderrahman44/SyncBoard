@@ -2,6 +2,7 @@ package org.abdat.syncboard.board.data
 
 import kotlin.math.PI
 import kotlin.math.sin
+import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.domain.CanvasItem
 import org.abdat.syncboard.board.domain.FreehandStroke
 import org.abdat.syncboard.board.domain.FunctionGraph
@@ -12,15 +13,38 @@ import org.abdat.syncboard.board.domain.ShapeItem
 import org.abdat.syncboard.board.domain.ShapeKind
 import org.abdat.syncboard.board.domain.StrokeWidth
 import org.abdat.syncboard.board.domain.TextItem
+import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.Point
+import org.abdat.syncboard.session.data.FakeLan
+
+/** One seeded board: the library demos, and the boards of the fake LAN sessions (hidden from the library). */
+internal class DemoBoard(val id: BoardId, val title: BoardTitle, val editedAt: Long, val isLive: Boolean, val items: List<CanvasItem>)
 
 /** Seed content so every screen has something believable to show before sync exists. */
 internal object DemoContent {
 
     private fun id(board: String, n: Int) = ItemId("$board-$n")
+
+    private const val HOUR = 3_600_000L
+    private const val DAY = 24 * HOUR
+
+    /** Seed titles are constants, so a typo fails at startup (design D2). */
+    private fun title(raw: String) = BoardTitle.parse(raw).getOrThrow()
+
+    /** Every seeded board, with edit times relative to [now]. */
+    fun boards(now: Long): List<DemoBoard> = listOf(
+        DemoBoard(BoardId("calculus"), title("Calculus — Limits"), now - 2 * HOUR, true, calculus("calculus")),
+        DemoBoard(BoardId("kinematics"), title("Kinematics lab"), now - DAY, false, kinematics("kinematics")),
+        DemoBoard(BoardId("vectors"), title("Vectors revision"), now - 3 * DAY, false, vectors("vectors")),
+        DemoBoard(BoardId("solids"), title("Solids & volumes"), now - 7 * DAY, false, solids("solids")),
+        DemoBoard(BoardId("quadratics"), title("Quadratics"), now - 14 * DAY, false, quadratics("quadratics")),
+        DemoBoard(BoardId("trig"), title("Trigonometry"), now - 21 * DAY, false, trigonometry("trig")),
+    ) + FakeLan.sessions.map { remote ->
+        DemoBoard(remote.session.boardId, title(remote.session.name.value), now, true, kinematics(remote.session.boardId.value))
+    }
 
     fun kinematics(board: String): List<CanvasItem> = listOf(
         ShapeItem(id(board, 1), ShapeKind.Arrow, Point(60f, 420f), Point(560f, 420f), InkColor.Black, StrokeWidth.Thin),

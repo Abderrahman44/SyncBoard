@@ -1,6 +1,8 @@
 package org.abdat.syncboard
 
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.abdat.syncboard.app.AppRoot
 import org.abdat.syncboard.app.AppShellViewModel
@@ -8,14 +10,21 @@ import org.abdat.syncboard.app.di.AppGraph
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.adaptive.ProvideAdaptive
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
+import org.abdat.syncboard.storage.DatabaseDriverFactory
+
+/** App entry for Android and iOS: the graph is built once and survives configuration changes. */
+@Composable
+fun App(driverFactory: DatabaseDriverFactory) = App { AppGraph(getPlatform().deviceName, driverFactory) }
 
 /**
- * App entry shared by Android, iOS and Desktop. The layout mode is resolved first so the theme
- * can switch to the denser desktop body style.
+ * App entry shared by Android, iOS and Desktop. [createGraph] runs once. The layout mode is
+ * resolved first so the theme can switch to the denser desktop body style.
  */
 @Composable
-fun App() {
-    val shell = viewModel { AppShellViewModel(AppGraph(deviceName = getPlatform().deviceName)) }
+fun App(createGraph: () -> AppGraph) {
+    val shell = viewModel { AppShellViewModel(createGraph()) }
+    // Background, or a minimized window: save now (REQ-3.9.1).
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shell.graph.flushInBackground() }
     ProvideAdaptive { layoutMode ->
         SyncBoardTheme(dense = layoutMode == LayoutMode.Expanded) {
             AppRoot(shell)

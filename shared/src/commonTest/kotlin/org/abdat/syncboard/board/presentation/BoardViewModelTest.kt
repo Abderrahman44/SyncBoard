@@ -29,6 +29,7 @@ import org.abdat.syncboard.board.application.ApplyEditUseCase
 import org.abdat.syncboard.board.application.DeleteItemUseCase
 import org.abdat.syncboard.board.application.DuplicateItemUseCase
 import org.abdat.syncboard.board.application.EraseItemsUseCase
+import org.abdat.syncboard.board.application.FlushBoardsUseCase
 import org.abdat.syncboard.board.application.ObserveBoardUseCase
 import org.abdat.syncboard.board.application.ReorderItemUseCase
 import org.abdat.syncboard.board.application.UpdateItemUseCase
@@ -55,6 +56,7 @@ class BoardViewModelTest {
         FakeSessionRepository.Timing(dropAfterMillis = 1_000_000_000),
     )
     private val navigator = Navigator()
+    private val autosave = CountingAutosave()
     private val stroke = listOf(Point(0f, 0f), Point(10f, 10f))
 
     /** Clearing the store cancels viewModelScope, which stops the session simulation loops. */
@@ -83,6 +85,7 @@ class BoardViewModelTest {
             applyEdit = ApplyEditUseCase(boards),
             setPeerDrawingPermission = SetPeerDrawingPermissionUseCase(sessions),
             leaveSession = LeaveSessionUseCase(sessions),
+            flushBoards = FlushBoardsUseCase(autosave),
         )
         val viewModel = ViewModelProvider.create(store, viewModelFactory { initializer { BoardViewModel(route, useCases, navigator) } })[BoardViewModel::class]
         backgroundScope.launch { viewModel.state.collect {} }
@@ -91,6 +94,16 @@ class BoardViewModelTest {
     }
 
     private fun BoardViewModel.act(vararg actions: BoardAction) = actions.forEach(::onAction)
+
+    @Test
+    fun `leaving the board saves before navigating back`() = runTest {
+        navigator.navigate(Route.Board(BoardId("t"), null))
+        val viewModel = viewModel()
+        viewModel.act(BoardAction.StrokeDrawn(stroke), BoardAction.RequestLeave)
+        runCurrent()
+        assertEquals(1, autosave.flushes)
+        assertEquals(listOf<Route>(Route.Home), navigator.backStack.value)
+    }
 
     @Test
     fun `a stroke uses the current ink and width`() = runTest {

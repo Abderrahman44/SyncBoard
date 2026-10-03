@@ -63,7 +63,7 @@ class ApplyEditUseCaseTest {
     }
 
     @Test
-    fun `undo keeps a version someone else made since, then moves on`() = runTest {
+    fun `undo keeps a version someone else made since and then moves on`() = runTest {
         val item = add(0f)
         val recolored = change(item, item.recolor(InkColor.Red))
         val theirs = recolored.translate(0f, 30f)

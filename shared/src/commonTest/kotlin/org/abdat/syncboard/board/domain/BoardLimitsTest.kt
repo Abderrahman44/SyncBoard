@@ -95,7 +95,7 @@ class BoardLimitsTest {
     }
 
     @Test
-    fun `text, file and session limit defaults`() {
+    fun `text and file and session limit defaults`() {
         assertEquals(TextLimits(sessionName = 40, displayName = 32, boardTitle = 80), TextLimits())
         assertEquals(32L * 1024 * 1024, FileLimits().maxBytes)
         with(SessionLimits()) {

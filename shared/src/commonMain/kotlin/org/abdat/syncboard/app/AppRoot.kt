@@ -38,6 +38,7 @@ class AppShellViewModel(val graph: AppGraph) : ViewModel() {
     override fun onCleared() {
         stores.values.forEach { it.viewModelStore.clear() }
         stores.clear()
+        graph.close()
     }
 }
 

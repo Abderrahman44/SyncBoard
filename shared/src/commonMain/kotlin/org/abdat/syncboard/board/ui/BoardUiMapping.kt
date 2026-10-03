@@ -9,6 +9,7 @@ import org.abdat.syncboard.board.domain.PenKind
 import org.abdat.syncboard.board.domain.ShapeKind
 import org.abdat.syncboard.board.presentation.Tool
 import org.abdat.syncboard.board.presentation.ToolOptions
+import org.abdat.syncboard.board.presentation.ViewOnlyReason
 import org.abdat.syncboard.designsystem.components.AvatarData
 import org.abdat.syncboard.designsystem.components.ConnectionChipState
 import org.abdat.syncboard.designsystem.components.initialsOf
@@ -67,9 +68,16 @@ internal fun SyncBoardColors.inkSwatches() = InkColor.entries.map { ink[it] }.to
 /** Visual thickness of each `StrokeWidth` in the width picker. */
 internal val StrokeWidthPreview: ImmutableList<Dp> = persistentListOf(1.5.dp, 3.dp, 5.dp, 7.dp, 10.dp)
 
-internal fun connectionChipState(connection: ConnectionStatus?, role: SessionRole?, canEdit: Boolean): ConnectionChipState = when {
+internal fun connectionChipState(
+    connection: ConnectionStatus?,
+    role: SessionRole?,
+    canEdit: Boolean,
+    viewOnly: ViewOnlyReason? = null,
+): ConnectionChipState = when {
     role == null -> ConnectionChipState.LocalOnly
-    !canEdit && connection is ConnectionStatus.Live -> ConnectionChipState.ViewOnly
+    viewOnly == ViewOnlyReason.SessionEnded -> ConnectionChipState.ViewOnly("Session ended")
+    viewOnly == ViewOnlyReason.OutboxFull -> ConnectionChipState.ViewOnly("View only · syncing")
+    !canEdit && connection is ConnectionStatus.Live -> ConnectionChipState.ViewOnly()
     else -> when (connection) {
         null, ConnectionStatus.Connecting -> ConnectionChipState.Connecting
         is ConnectionStatus.Hosting -> ConnectionChipState.Hosting(connection.peerCount)

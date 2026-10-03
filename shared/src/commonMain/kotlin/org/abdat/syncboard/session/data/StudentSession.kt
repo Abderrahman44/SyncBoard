@@ -1,0 +1,324 @@
+package org.abdat.syncboard.session.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.abdat.syncboard.board.domain.BoardChange
+import org.abdat.syncboard.board.domain.FreehandStroke
+import org.abdat.syncboard.kernel.HostAddress
+import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.session.application.CloseCode
+import org.abdat.syncboard.session.application.SyncClientTransport
+import org.abdat.syncboard.session.application.SyncLink
+import org.abdat.syncboard.session.data.SessionBoardRepository.Outcome
+import org.abdat.syncboard.session.domain.ConnectionStatus
+import org.abdat.syncboard.session.domain.DisplayName
+import org.abdat.syncboard.session.domain.ErrorCode
+import org.abdat.syncboard.session.domain.FloodGuard
+import org.abdat.syncboard.session.domain.LiveEvent
+import org.abdat.syncboard.session.domain.LivePreviews
+import org.abdat.syncboard.session.domain.LiveStroke
+import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
+import org.abdat.syncboard.session.domain.Peer
+import org.abdat.syncboard.session.domain.PeerCursor
+import org.abdat.syncboard.session.domain.ReadOnlyReason
+import org.abdat.syncboard.session.domain.ReconnectPolicy
+import org.abdat.syncboard.session.domain.RejectReason
+import org.abdat.syncboard.session.domain.SessionLimits
+import org.abdat.syncboard.session.domain.SessionNotice
+import org.abdat.syncboard.session.domain.SyncMessage
+import org.abdat.syncboard.session.domain.SyncMessage.ControlAction
+import org.abdat.syncboard.session.domain.TaggedLiveEvent
+
+/**
+ * The student side of one session (system_design §6.5): connect, `hello`, `welcome`, resend the
+ * outbox, then exchange changes until the link drops; reconnect with [policy] until the host
+ * rejects us or ends the session. Drawing never waits for the network: edits go through [boards].
+ */
+class StudentSession(
+    private val transport: SyncClientTransport,
+    private val address: HostAddress,
+    private val me: PeerId,
+    private val name: DisplayName,
+    private val pin: String?,
+    private val boards: SessionBoardRepository,
+    private val policy: ReconnectPolicy,
+    private val scope: CoroutineScope,
+    private val now: () -> Long,
+    private val limits: SessionLimits = SessionLimits(),
+    private val connectTimeoutMillis: Long = 5_000,
+) {
+    /** How one connection ended. */
+    private enum class End { Dropped, Rejected, Ended, Removed }
+
+    private val _status = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Connecting)
+    val status: StateFlow<ConnectionStatus> = _status.asStateFlow()
+
+    private val _peers = MutableStateFlow<List<Peer>>(emptyList())
+
+    /** Connected peers, as the host last announced them; ours is marked `isLocal`. */
+    val peers: StateFlow<List<Peer>> = _peers.asStateFlow()
+
+    private val hostGone = MutableStateFlow(false)
+
+    /** Why the board is read-only although permission may allow drawing (design D13). */
+    val readOnlyReason: StateFlow<ReadOnlyReason?> = combine(hostGone, boards.outboxFull) { gone, full ->
+        when {
+            gone -> ReadOnlyReason.HostGone
+            full -> ReadOnlyReason.OutboxFull
+            else -> null
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    private val _rejectReason = MutableStateFlow<RejectReason?>(null)
+    val rejectReason: StateFlow<RejectReason?> = _rejectReason.asStateFlow()
+
+    private val _notices = MutableSharedFlow<SessionNotice>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * One-shot events for the board (live-canvas spec): a refused edit worth explaining, the session
+     * ending, being removed. `NOT_APPLICABLE` stays silent: it is the normal end of a lost race.
+     */
+    val notices: SharedFlow<SessionNotice> = _notices.asSharedFlow()
+
+    private val previewLock = Mutex()
+    private val previews = LivePreviews(limits.livePreviewStaleMillis)
+    private val _liveStrokes = MutableStateFlow<List<LiveStroke>>(emptyList())
+    private val _cursors = MutableStateFlow<List<PeerCursor>>(emptyList())
+
+    /** Other peers' strokes in progress (live-relay spec). */
+    val liveStrokes: StateFlow<List<LiveStroke>> = _liveStrokes.asStateFlow()
+
+    /** Other peers' cursors. */
+    val cursors: StateFlow<List<PeerCursor>> = _cursors.asStateFlow()
+
+    @kotlin.concurrent.Volatile private var link: SyncLink? = null
+    private val outgoingLive = mutableListOf<LiveEvent>()
+    private val liveLock = Mutex()
+    private var job: Job? = null
+
+    fun start() {
+        if (job != null) return
+        job = scope.launch {
+            boards.open()
+            run()
+        }
+    }
+
+    /** Leaves for good: the link closes and the board stays as it is. */
+    suspend fun leave() {
+        job?.cancel()
+        link?.close(CloseCode.NORMAL)
+        link = null
+        _status.value = ConnectionStatus.Offline
+    }
+
+    /** Queues one of our live events; it leaves with the next tick, and only while `Live`. */
+    suspend fun sendLive(event: LiveEvent) = liveLock.withLock {
+        if (_status.value is ConnectionStatus.Live) outgoingLive += event
+    }
+
+    // ---- connection loop ----
+
+    private suspend fun run() {
+        var attempt = 0
+        var offlineSince: Long? = null
+        while (true) {
+            if (offlineSince != null) {
+                _status.value = ConnectionStatus.Reconnecting(now() - offlineSince)
+                delay(policy.delayMillis(attempt++))
+            }
+            val connected = transport.connect(address, connectTimeoutMillis).getOrNull()
+            if (connected == null) {
+                if (offlineSince == null) offlineSince = now()
+                continue
+            }
+            link = connected
+            val end = connection(connected)
+            link = null
+            when (end) {
+                End.Dropped -> {
+                    offlineSince = offlineSince ?: now()
+                    if (_status.value is ConnectionStatus.Live) {
+                        offlineSince = now()
+                        attempt = 0
+                    }
+                }
+                End.Rejected, End.Ended, End.Removed -> {
+                    hostGone.value = true
+                    _status.value = ConnectionStatus.Offline
+                    return
+                }
+            }
+        }
+    }
+
+    /** One link, from `hello` until it ends. */
+    private suspend fun connection(link: SyncLink): End = coroutineScope {
+        var end = End.Dropped
+        var welcomed = false
+        var lastHeard = now()
+        link.send(SyncMessage.Hello(PROTOCOL_VERSION, me, name, pin, boards.lastSeq))
+
+        // Heartbeat and silence watchdog (session-admission: liveness by heartbeat).
+        launch {
+            var lastBeat = now()
+            while (true) {
+                delay(WATCH_TICK_MILLIS)
+                if (now() - lastHeard >= limits.silenceTimeoutMillis) {
+                    link.close(CloseCode.GOING_AWAY)
+                    return@launch
+                }
+                if (now() - lastBeat >= limits.heartbeatMillis) {
+                    lastBeat = now()
+                    link.send(SyncMessage.Heartbeat)
+                }
+                if (pruneLive()) publishLive()
+            }
+        }
+
+        link.incoming.takeWhile { message ->
+            lastHeard = now()
+            val keepGoing = when (message) {
+                is SyncMessage.Welcome -> {
+                    if (boards.applyWelcome(message) == Outcome.Ok) {
+                        welcomed = true
+                        _peers.value = message.peers.map { it.copy(isLocal = it.id == me) }
+                        _status.value = ConnectionStatus.Live(message.peers.size)
+                        launch { sendChanges(link) }
+                        launch { sendLiveTicks(link) }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                is SyncMessage.Reject -> {
+                    _rejectReason.value = message.reason
+                    end = End.Rejected
+                    false
+                }
+                is SyncMessage.Control -> when (val action = message.action) {
+                    is ControlAction.Permission -> {
+                        _peers.value = _peers.value.map { if (it.id == me) it.copy(canDraw = action.canDraw) else it }
+                        true
+                    }
+                    ControlAction.Ended -> { end = End.Ended; _notices.tryEmit(SessionNotice.Ended); false }
+                    ControlAction.Removed -> { end = End.Removed; _notices.tryEmit(SessionNotice.Removed); false }
+                }
+                else -> !welcomed || answer(message)
+            }
+            keepGoing
+        }.collect {}
+
+        if (end == End.Dropped) link.close(CloseCode.NORMAL)
+        coroutineContext.cancelChildren()
+        end
+    }
+
+    /** Handles one message after the welcome; false when the link must resync. */
+    private suspend fun answer(message: SyncMessage): Boolean = when (message) {
+        is SyncMessage.Op -> {
+            val change = message.change
+            if (change is BoardChange.Add && change.item is FreehandStroke) {
+                previewLock.withLock { previews.onCommitted(change.id.peer) }
+                publishLive()
+            }
+            boards.applyRemote(message) == Outcome.Ok
+        }
+        is SyncMessage.Ack -> boards.applyAck(message.id, message.seq) == Outcome.Ok
+        is SyncMessage.Error -> when {
+            message.id != null -> {
+                boards.applyRefusal(message.id, message.itemId, message.current)
+                if (message.code == ErrorCode.LOCKED || message.code == ErrorCode.TOO_LARGE) _notices.tryEmit(SessionNotice.EditRefused(message.code))
+                true
+            }
+            // The host dropped messages it didn't answer; reconnecting resends everything unacknowledged.
+            message.code == ErrorCode.RATE_LIMITED -> false
+            else -> true
+        }
+        is SyncMessage.Presence -> {
+            _peers.value = message.peers.map { it.copy(isLocal = it.id == me) }
+            _status.value = ConnectionStatus.Live(message.peers.size)
+            val connected = message.peers.map { it.id }.toSet()
+            previewLock.withLock { (previews.cursors.map { it.peerId } + previews.strokes.map { it.from }).filterNot { it in connected }.forEach(previews::forget) }
+            publishLive()
+            true
+        }
+        is SyncMessage.LiveBatch -> {
+            val t = now()
+            previewLock.withLock { message.events.filter { it.from != me }.forEach { previews.onEvent(it, t) } }
+            publishLive()
+            true
+        }
+        else -> true
+    }
+
+    /**
+     * Sends the outbox in order. Anything but drag updates leaves at once; updates only leave at
+     * most every `coalesceMillis`, so a drag sends about 30 updates a second (design D7).
+     */
+    private suspend fun sendChanges(link: SyncLink) {
+        var lastFlush = Long.MIN_VALUE / 2
+        val pace = FloodGuard(limits.studentChangesPerSecond, now)
+        boards.unsentSignal.trySend(Unit)
+        for (signal in boards.unsentSignal) {
+            if (boards.unsentAreOnlyUpdates()) {
+                val wait = lastFlush + limits.coalesceMillis - now()
+                if (wait > 0) delay(wait)
+            }
+            boards.takeUnsent().forEach { change ->
+                // Stay under the host's flood limit, or the host drops changes (session-policies).
+                while (!pace.tryAcquire()) delay(PACE_STEP_MILLIS)
+                link.send(SyncMessage.Op(change, null))
+            }
+            lastFlush = now()
+        }
+    }
+
+    /** Our live events, at most one stroke-progress per stroke and one cursor per tick. */
+    private suspend fun sendLiveTicks(link: SyncLink) {
+        while (true) {
+            delay(limits.liveTickMillis)
+            val events = liveLock.withLock { outgoingLive.toList().also { outgoingLive.clear() } }
+            merge(events).forEach { link.send(SyncMessage.Live(it)) }
+        }
+    }
+
+    private suspend fun pruneLive(): Boolean = previewLock.withLock { previews.prune(now()) }
+
+    private suspend fun publishLive() = previewLock.withLock {
+        _liveStrokes.value = previews.strokes
+        _cursors.value = previews.cursors
+    }
+
+    private companion object {
+        const val WATCH_TICK_MILLIS = 500L
+        const val PACE_STEP_MILLIS = 5L
+
+        /** Joins the points of each stroke and keeps only the latest cursor. */
+        fun merge(events: List<LiveEvent>): List<LiveEvent> {
+            if (events.isEmpty()) return events
+            val strokes = events.filterIsInstance<LiveEvent.StrokeProgress>()
+                .groupBy { it.strokeKey }
+                .map { (_, parts) -> parts.last().copy(newPoints = parts.flatMap { it.newPoints }) }
+            val cursor = events.filterIsInstance<LiveEvent.Cursor>().lastOrNull()
+            return strokes + listOfNotNull(cursor)
+        }
+    }
+}

@@ -8,6 +8,9 @@ data class HostAddress(val host: String, val port: Int) {
     companion object {
         const val DEFAULT_PORT = 8080
 
+        /** Where a device with no LAN address reaches itself. */
+        const val LOOPBACK = "127.0.0.1"
+
         /** Returns `null` unless [input] is exactly `a.b.c.d:port` with valid octets and port. */
         fun parse(input: String): HostAddress? {
             val parts = input.trim().split(':')

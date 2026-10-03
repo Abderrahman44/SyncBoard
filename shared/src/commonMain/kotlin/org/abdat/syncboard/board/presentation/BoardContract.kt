@@ -74,6 +74,17 @@ data class RemoteCursorUi(
     val position: Point,
 )
 
+/** Another peer's stroke in progress, drawn on the live-ink layer in its own ink (live-canvas spec). */
+data class LiveStrokeUi(
+    val key: String,
+    val points: List<Point>,
+    val ink: InkColor,
+    val width: StrokeWidth,
+)
+
+/** Why a session board is read-only, shown on the "View only" chip. */
+enum class ViewOnlyReason { DrawingOff, SessionEnded, OutboxFull }
+
 data class BoardUiState(
     val boardId: BoardId,
     val title: String = "",
@@ -84,6 +95,8 @@ data class BoardUiState(
     val showOfflineBanner: Boolean = false,
     val peers: ImmutableList<Peer> = persistentListOf(),
     val sessionAddress: HostAddress? = null,
+    /** The host's other candidate addresses, for networks where [sessionAddress] is not the reachable one. */
+    val otherAddresses: ImmutableList<HostAddress> = persistentListOf(),
     val items: ImmutableList<CanvasItem> = persistentListOf(),
     val toolbar: ToolbarState = ToolbarState(),
     val options: ToolOptions = ToolOptions(),
@@ -94,13 +107,15 @@ data class BoardUiState(
     val isLeaveConfirmationOpen: Boolean = false,
     /** Short-lived notice, e.g. "The host turned off drawing". */
     val notice: BoardNotice? = null,
+    /** Set while a session board is read-only; null on local boards and while drawing is allowed. */
+    val viewOnlyReason: ViewOnlyReason? = null,
 ) {
     val canEdit: Boolean get() = toolbar.canEdit
     val editContext: EditContext get() = EditContext(boardId, canEdit)
     val isHost: Boolean get() = role == SessionRole.Host
 }
 
-enum class BoardNotice { DrawingDisabledByHost, DrawingEnabledByHost }
+enum class BoardNotice { DrawingDisabledByHost, DrawingEnabledByHost, ItemTooLargeToShare, SessionEnded, RemovedByHost }
 
 /** A live transform of the selection, applied while the user drags the gizmo. */
 sealed interface ItemTransform {
@@ -119,6 +134,12 @@ sealed interface BoardAction {
     data object Redo : BoardAction
 
     data class StrokeDrawn(val points: List<Point>) : BoardAction
+
+    /** Points added to the pen stroke in progress; [isStart] on the first report of a stroke. */
+    data class StrokeProgress(val newPoints: List<Point>, val isStart: Boolean) : BoardAction
+
+    /** The pointer moved over the board (hover or drag), in world units. Shared as our live cursor. */
+    data class PointerMoved(val point: Point) : BoardAction
     data class ShapeDrawn(val start: Point, val end: Point) : BoardAction
     data class Erase(val path: List<Point>, val radius: Float) : BoardAction
     data class TapCanvas(val point: Point, val slop: Float) : BoardAction

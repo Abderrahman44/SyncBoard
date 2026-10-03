@@ -73,6 +73,14 @@ class BoardUseCasesTest {
     }
 
     @Test
+    fun `updating an item that is gone does not bring it back`() = runTest {
+        val item = add(0f)
+        boards.remove(board, item.id) // someone else deleted it mid-drag
+        UpdateItemUseCase(boards)(editable, item.translate(5f, 0f)).getOrThrow()
+        assertTrue(items().isEmpty())
+    }
+
+    @Test
     fun `a graph with seven curves is refused`() = runTest {
         val error = addItem(editable) { id ->
             FunctionGraph(id, List(7) { GraphCurve("x", InkColor.Blue) }, GraphViewport(), Bounds(0f, 0f, 100f, 100f))

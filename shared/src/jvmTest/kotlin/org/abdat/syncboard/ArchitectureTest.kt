@@ -18,7 +18,7 @@ import kotlin.test.fail
  * never an outer one, and feature domains never depend on each other in a cycle. `kernel` is
  * the shared kernel, `designsystem` knows no feature, and only `app` (the composition root)
  * wires `data` adapters in. `storage` (the generated SQLDelight database) is infrastructure that
- * only `data` adapters and `app` may touch.
+ * only `data` adapters and `app` may touch, and so is Ktor (`io.ktor`).
  */
 class ArchitectureTest {
 
@@ -111,7 +111,13 @@ class ArchitectureTest {
     }
 
     @Test
-    fun `features contain only the known layers`() = features.forEach { feature ->
+    fun `only data adapters and the composition root use Ktor`() {
+        val dirs = listOf("kernel", "designsystem", "storage") + features.flatMap { f -> (layers - "data").map { "$f/$it" } }
+        dirs.forEach { dir -> assertPackage(dir = dir, forbidden = listOf("io.ktor")) }
+    }
+
+    @Test
+    fun `features contain only the known layers`()= features.forEach { feature ->
         val dir = File(root, feature)
         assertTrue(dir.isDirectory, "Missing feature folder $dir")
         val unknown = dir.listFiles().orEmpty().filter { it.isFile || it.name !in layers }

@@ -226,7 +226,7 @@ private fun Sidebar(state: HomeUiState, onAction: (HomeAction) -> Unit, modifier
             Column {
                 Text("This device", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
                 Text(state.device.name.value, style = SyncBoardTheme.typography.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(state.device.address.host, style = SyncBoardTheme.typography.caption.copy(fontFamily = SyncBoardTheme.typography.mono.fontFamily), color = colors.onSurfaceMuted)
+                Text(if (state.device.isOnNetwork) state.device.address.host else "No network", style = SyncBoardTheme.typography.caption.copy(fontFamily = SyncBoardTheme.typography.mono.fontFamily), color = colors.onSurfaceMuted)
             }
         }
     }
@@ -358,7 +358,11 @@ private fun ManualJoin(state: HomeUiState, onAction: (HomeAction) -> Unit) {
         }
         when (join.error) {
             ManualJoinError.InvalidFormat -> FieldError("Use the format 192.168.1.24:8080")
-            ManualJoinError.Unreachable -> FieldError("Couldn't reach a host at that address")
+            ManualJoinError.Unreachable -> FieldError("Couldn't reach a host at that address. Check that both devices are on the same Wi-Fi and that the host's firewall allows the port.")
+            ManualJoinError.NotSyncBoard -> FieldError("Something answered, but it is not a SyncBoard session. Check the port.")
+            ManualJoinError.VersionMismatch -> FieldError("The host runs a different version of SyncBoard. Update both apps.")
+            ManualJoinError.Full -> FieldError("This session is full.")
+            ManualJoinError.Rejected -> FieldError("The host didn't let you join.")
             null -> Unit
         }
     }

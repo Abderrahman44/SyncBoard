@@ -99,7 +99,8 @@ sealed interface ConnectionChipState {
     data class Live(val peers: Int) : ConnectionChipState
     data object Reconnecting : ConnectionChipState
     data object Offline : ConnectionChipState
-    data object ViewOnly : ConnectionChipState
+    /** [label] says why, for example "Session ended"; the default is the plain permission case. */
+    data class ViewOnly(val label: String = "View only") : ConnectionChipState
 }
 
 /** @param small the Compact variant that sits under the board title. */
@@ -112,7 +113,7 @@ fun ConnectionChip(state: ConnectionChipState, modifier: Modifier = Modifier, sm
         is ConnectionChipState.Live -> StatusChip("Live · ${state.peers}", ChipTone.Success, modifier, dot = true, small = small)
         ConnectionChipState.Reconnecting -> StatusChip("Reconnecting…", ChipTone.Warning, modifier, dot = true, pulsing = true, small = small)
         ConnectionChipState.Offline -> StatusChip("Offline", ChipTone.Error, modifier, icon = SbIcons.WifiOff, small = small)
-        ConnectionChipState.ViewOnly -> StatusChip("View only", ChipTone.Neutral, modifier, icon = SbIcons.Visibility, small = small)
+        is ConnectionChipState.ViewOnly -> StatusChip(state.label, ChipTone.Neutral, modifier, icon = SbIcons.Visibility, small = small)
     }
 }
 
@@ -204,7 +205,7 @@ private fun StatusPreviewContent() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ConnectionChip(ConnectionChipState.Offline)
             ConnectionChip(ConnectionChipState.LocalOnly)
-            ConnectionChip(ConnectionChipState.ViewOnly)
+            ConnectionChip(ConnectionChipState.ViewOnly())
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusChip("Success", ChipTone.Success, dot = true)

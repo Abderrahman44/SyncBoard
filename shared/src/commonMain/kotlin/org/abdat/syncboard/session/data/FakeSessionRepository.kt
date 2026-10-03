@@ -4,10 +4,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -21,11 +25,15 @@ import org.abdat.syncboard.session.application.SessionRepository
 import org.abdat.syncboard.session.domain.BoardSession
 import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.DisplayName
+import org.abdat.syncboard.session.domain.LiveEvent
+import org.abdat.syncboard.session.domain.LiveStroke
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.PeerCursor
+import org.abdat.syncboard.session.domain.ReadOnlyReason
 import org.abdat.syncboard.session.domain.Session
 import org.abdat.syncboard.session.domain.SessionError
 import org.abdat.syncboard.session.domain.SessionName
+import org.abdat.syncboard.session.domain.SessionNotice
 import org.abdat.syncboard.session.domain.SessionRole
 
 /**
@@ -55,6 +63,7 @@ class FakeSessionRepository(
         val connection: ConnectionStatus,
         val cursors: List<PeerCursor> = emptyList(),
         val studentPool: List<DisplayName> = emptyList(),
+        val readOnlyReason: ReadOnlyReason? = null,
     )
 
     private val active = MutableStateFlow<Map<SessionId, ActiveSession>>(emptyMap())
@@ -118,7 +127,7 @@ class FakeSessionRepository(
         }
         active.map { it[sessionId] }
             .filterNotNull()
-            .map { BoardSession(it.session, it.role, localPeerId, it.connection, it.peers, it.cursors) }
+            .map { BoardSession(it.session, it.role, localPeerId, it.connection, it.peers, it.cursors, it.readOnlyReason) }
             .distinctUntilChanged()
             .collect { send(it) }
     }
@@ -128,6 +137,30 @@ class FakeSessionRepository(
     }
 
     override suspend fun leave(sessionId: SessionId) = active.update { it - sessionId }
+
+    /** The fake LAN has no remote strokes in progress; its peers only move cursors. */
+    override fun observeLiveStrokes(sessionId: SessionId): Flow<List<LiveStroke>> = flowOf(emptyList())
+
+    private val _sentLive = MutableStateFlow<List<LiveEvent>>(emptyList())
+
+    /** Every live event sent, in order, so tests can check what the board shares. */
+    val sentLive: StateFlow<List<LiveEvent>> = _sentLive.asStateFlow()
+
+    override suspend fun sendLive(sessionId: SessionId, event: LiveEvent) {
+        if (sessionId in active.value) _sentLive.update { it + event }
+    }
+
+    private val notices = MutableSharedFlow<SessionNotice>(extraBufferCapacity = 16)
+
+    override fun observeNotices(sessionId: SessionId): Flow<SessionNotice> = notices
+
+    /** Makes a joined board read-only for [reason], as a real student session does when the host is gone. */
+    fun setReadOnlyReason(sessionId: SessionId, reason: ReadOnlyReason?) = mutate(sessionId) { it.copy(readOnlyReason = reason) }
+
+    /** Shows [notice] on the boards observing this fake, as the real session would. */
+    fun emitNotice(notice: SessionNotice) {
+        notices.tryEmit(notice)
+    }
 
     private suspend fun simulateStudentsJoining(sessionId: SessionId) {
         while (true) {

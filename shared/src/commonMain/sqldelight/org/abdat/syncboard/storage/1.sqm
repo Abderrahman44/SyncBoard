@@ -1,0 +1,18 @@
+-- Version 1 → 2: the student outbox (add-host-ordered-sync).
+CREATE TABLE outbox (
+  boardId TEXT NOT NULL,
+  peer    TEXT NOT NULL,
+  n       INTEGER NOT NULL,
+  kind    TEXT NOT NULL,
+  itemId  TEXT,
+  layer   INTEGER,
+  toFront INTEGER,
+  type    TEXT,
+  json    TEXT,
+  PRIMARY KEY (boardId, n)
+);
+
+CREATE TABLE outbox_mark (
+  boardId TEXT NOT NULL PRIMARY KEY,
+  highest INTEGER NOT NULL
+);

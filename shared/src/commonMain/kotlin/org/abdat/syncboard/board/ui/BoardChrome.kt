@@ -198,7 +198,7 @@ private fun TitleCluster(
     modifier: Modifier = Modifier,
     stacked: Boolean = false,
 ) {
-    val chip = connectionChipState(state.connection, state.role, state.canEdit)
+    val chip = connectionChipState(state.connection, state.role, state.canEdit, state.viewOnlyReason)
     val title = @Composable {
         Text(
             state.title,

@@ -1,0 +1,40 @@
+-- A student's changes the host has not acknowledged yet (OutboxStore), one row per change.
+-- kind is add|update|remove|reorder|clear. Items are stored as in item.sq (type + ItemDto JSON).
+-- Session boards are not in the board table, so there is no foreign key.
+CREATE TABLE outbox (
+  boardId TEXT NOT NULL,
+  peer    TEXT NOT NULL,
+  n       INTEGER NOT NULL,
+  kind    TEXT NOT NULL,
+  itemId  TEXT,
+  layer   INTEGER,
+  toFront INTEGER,
+  type    TEXT,
+  json    TEXT,
+  PRIMARY KEY (boardId, n)
+);
+
+-- The highest change number ever queued per board, kept after its rows are removed (design D9).
+CREATE TABLE outbox_mark (
+  boardId TEXT NOT NULL PRIMARY KEY,
+  highest INTEGER NOT NULL
+);
+
+forBoard:
+SELECT * FROM outbox WHERE boardId = ? ORDER BY n;
+
+insert:
+INSERT OR REPLACE INTO outbox(boardId, peer, n, kind, itemId, layer, toFront, type, json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+delete:
+DELETE FROM outbox WHERE boardId = ? AND peer = ? AND n = ?;
+
+-- Two statements, not an upsert: Android's SQLite on API 24 predates ON CONFLICT DO UPDATE.
+ensureMark:
+INSERT OR IGNORE INTO outbox_mark(boardId, highest) VALUES (?, 0);
+
+raiseMark:
+UPDATE outbox_mark SET highest = max(highest, :n) WHERE boardId = :boardId;
+
+mark:
+SELECT highest FROM outbox_mark WHERE boardId = ?;

@@ -71,6 +71,10 @@ class CanvasCallbacks(
     val onSecondaryClick: (screen: Offset) -> Unit,
     val onGestureStart: () -> Unit,
     val onGestureEnd: () -> Unit,
+    /** Points added to the pen stroke in progress since the last call; [isStart] on its first call. */
+    val onStrokeProgress: (newPoints: List<Point>, isStart: Boolean) -> Unit = { _, _ -> },
+    /** The pointer moved over the board (hover or drag), in world units. */
+    val onPointerMoved: (world: Point) -> Unit = {},
 )
 
 /**
@@ -113,6 +117,9 @@ fun BoardCanvas(
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
+                        if (event.type == PointerEventType.Move) {
+                            event.changes.firstOrNull()?.let { currentCallbacks.onPointerMoved(viewport.toWorld(it.position)) }
+                        }
                         if (event.type != PointerEventType.Scroll) continue
                         val change = event.changes.first()
                         val delta = change.scrollDelta
@@ -150,6 +157,7 @@ fun BoardCanvas(
                     var travelled = 0f
                     var drawing = false
                     var pinching = false
+                    var reported = 0 // points of the pen stroke already shared live
 
                     while (true) {
                         val event = awaitPointerEvent()
@@ -203,6 +211,10 @@ fun BoardCanvas(
                                     val world = viewport.toWorld(change.position)
                                     if (tool == Tool.Shapes && preview.points.size > 1) preview.points[1] = world
                                     else preview.points.add(world)
+                                    if (tool == Tool.Pen && preview.points.size > reported) {
+                                        cb.onStrokeProgress(preview.points.subList(reported, preview.points.size).toList(), reported == 0)
+                                        reported = preview.points.size
+                                    }
                                     change.consume()
                                 }
                             }

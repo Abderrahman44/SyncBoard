@@ -42,6 +42,12 @@ import org.abdat.syncboard.session.application.JoinByAddressUseCase
 import org.abdat.syncboard.session.application.JoinSessionUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
+import kotlin.test.assertTrue
+import org.abdat.syncboard.session.domain.SessionError
+import org.abdat.syncboard.session.domain.Session
+import org.abdat.syncboard.session.domain.RejectReason
+import org.abdat.syncboard.session.application.SessionRepository
+import org.abdat.syncboard.kernel.HostAddress
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
@@ -56,9 +62,13 @@ class HomeViewModelTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(): HomeViewModel {
+    /** [joinFailure], when set, is what every join by address fails with (the fake only knows "unreachable"). */
+    private fun TestScope.viewModel(joinFailure: Throwable? = null): HomeViewModel {
         val devices = FakeDeviceRepository("Test device")
-        val sessions = FakeSessionRepository(devices, now = { 0L }, FakeSessionRepository.Timing(dropAfterMillis = 1_000_000_000))
+        val fake = FakeSessionRepository(devices, now = { 0L }, FakeSessionRepository.Timing(dropAfterMillis = 1_000_000_000))
+        val sessions: SessionRepository = if (joinFailure == null) fake else object : SessionRepository by fake {
+            override suspend fun joinByAddress(address: HostAddress): Result<Session> = Result.failure(joinFailure)
+        }
         val viewModel = HomeViewModel(
             observeNearbySessions = ObserveNearbySessionsUseCase(FakeDiscoveryRepository(stepMillis = 10)),
             observeBoards = ObserveBoardsUseCase(boards),
@@ -267,4 +277,26 @@ class HomeViewModelTest {
 
     private fun status(viewModel: HomeViewModel, id: String) =
         viewModel.state.value.sessions.first { it.session.id == SessionId(id) }.status
+
+    @Test
+    fun `each manual join failure has its own reason`() = runTest {
+        val address = HostAddress("192.168.1.20", 8080)
+        val cases = listOf(
+            SessionError.HostUnreachable(address) to ManualJoinError.Unreachable,
+            SessionError.NotSyncBoard(address) to ManualJoinError.NotSyncBoard,
+            SessionError.Rejected(RejectReason.VERSION_MISMATCH) to ManualJoinError.VersionMismatch,
+            SessionError.Rejected(RejectReason.SESSION_FULL) to ManualJoinError.Full,
+            SessionError.Rejected(RejectReason.REMOVED) to ManualJoinError.Rejected,
+        )
+        cases.forEach { (failure, reason) ->
+            val viewModel = viewModel(joinFailure = failure)
+            viewModel.onAction(HomeAction.OpenManualJoin)
+            viewModel.onAction(HomeAction.ManualAddressChanged("192.168.1.20:8080"))
+            viewModel.onAction(HomeAction.SubmitManualAddress)
+            runCurrent()
+            assertEquals(reason, viewModel.state.value.manualJoin.error, "$failure")
+            assertTrue(viewModel.state.value.isManualJoinOpen)
+            assertEquals(listOf<Route>(Route.Home), navigator.backStack.value)
+        }
+    }
 }

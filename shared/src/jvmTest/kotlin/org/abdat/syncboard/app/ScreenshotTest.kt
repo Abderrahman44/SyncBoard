@@ -67,6 +67,9 @@ import org.abdat.syncboard.session.application.HostSessionUseCase
 import org.abdat.syncboard.session.application.JoinByAddressUseCase
 import org.abdat.syncboard.session.application.JoinSessionUseCase
 import org.abdat.syncboard.session.application.LeaveSessionUseCase
+import org.abdat.syncboard.session.application.SendLiveEventUseCase
+import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
+import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
 import org.abdat.syncboard.session.application.ObserveBoardSessionUseCase
 import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
@@ -264,7 +267,8 @@ class ScreenshotTest {
                 ObserveBoardUseCase(boards), ObserveBoardSessionUseCase(sessions), addItem, UpdateItemUseCase(boards),
                 DeleteItemUseCase(boards), DuplicateItemUseCase(addItem), ReorderItemUseCase(boards), EraseItemsUseCase(boards),
                 ApplyEditUseCase(boards), SetPeerDrawingPermissionUseCase(sessions), LeaveSessionUseCase(sessions),
-                FlushBoardsUseCase(NoAutosave),
+                FlushBoardsUseCase(NoAutosave), ObserveLiveStrokesUseCase(sessions), SendLiveEventUseCase(sessions),
+                ObserveSessionNoticesUseCase(sessions),
             ),
             navigator,
         )

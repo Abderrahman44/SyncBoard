@@ -34,6 +34,7 @@ import org.abdat.syncboard.session.application.GetLocalDeviceUseCase
 import org.abdat.syncboard.session.application.HostSessionUseCase
 import org.abdat.syncboard.session.application.JoinByAddressUseCase
 import org.abdat.syncboard.session.application.JoinSessionUseCase
+import org.abdat.syncboard.session.domain.RejectReason
 import org.abdat.syncboard.session.domain.SessionError
 
 /** The board library actions on Home (REQ-3.9.2, REQ-3.9.4). */
@@ -215,10 +216,21 @@ class HomeViewModel(
                     navigator.navigate(Route.Board(session.boardId, session.id))
                 }
                 .onFailure { error ->
-                    val reason = if (error is SessionError.InvalidAddress) ManualJoinError.InvalidFormat else ManualJoinError.Unreachable
+                    val reason = manualJoinError(error)
                     local.update { it.copy(manualJoin = it.manualJoin.copy(error = reason, isConnecting = false)) }
                 }
         }
+    }
+
+    private fun manualJoinError(error: Throwable): ManualJoinError = when (error) {
+        is SessionError.InvalidAddress -> ManualJoinError.InvalidFormat
+        is SessionError.NotSyncBoard -> ManualJoinError.NotSyncBoard
+        is SessionError.Rejected -> when (error.reason) {
+            RejectReason.VERSION_MISMATCH -> ManualJoinError.VersionMismatch
+            RejectReason.SESSION_FULL -> ManualJoinError.Full
+            else -> ManualJoinError.Rejected
+        }
+        else -> ManualJoinError.Unreachable
     }
 
     private fun startHosting() {

@@ -48,6 +48,10 @@ class AddItemUseCase(
     }
 }
 
+/**
+ * Replaces an item that is on the board. An item that is gone (someone else deleted it, for
+ * example mid-drag) is left gone: the update is skipped, so a drag never brings it back.
+ */
 class UpdateItemUseCase(
     private val boards: BoardRepository,
     private val limits: BoardLimits = BoardLimits(),
@@ -55,6 +59,7 @@ class UpdateItemUseCase(
     suspend operator fun invoke(context: EditContext, item: CanvasItem): Result<Unit> {
         if (!context.canEdit) return readOnly()
         limits.check(item)?.let { return Result.failure(it) }
+        if (boards.observeBoard(context.boardId).first().items.none { it.id == item.id }) return Result.success(Unit)
         boards.upsert(context.boardId, item)
         return Result.success(Unit)
     }

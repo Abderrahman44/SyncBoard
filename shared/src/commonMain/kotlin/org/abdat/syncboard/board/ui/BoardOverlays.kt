@@ -200,10 +200,24 @@ private fun ParticipantsContent(
             ) {
                 SbIcon(SbIcons.Wifi, null, tint = colors.onSurfaceMuted, size = 18.dp)
                 Column(Modifier.weight(1f)) {
-                    Text("Address for manual join", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
-                    Text(address.toString(), style = SyncBoardTheme.typography.mono)
+                    if (address.host == HostAddress.LOOPBACK) {
+                        Text("No network found", style = SyncBoardTheme.typography.label)
+                        Text("Connect to Wi-Fi so others can join.", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
+                    } else {
+                        Text("Address for manual join", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
+                        Text(address.toString(), style = SyncBoardTheme.typography.mono)
+                        if (state.otherAddresses.isNotEmpty()) {
+                            Text(
+                                "If that fails: " + state.otherAddresses.joinToString(", "),
+                                style = SyncBoardTheme.typography.caption,
+                                color = colors.onSurfaceMuted,
+                            )
+                        }
+                    }
                 }
-                SbIconButton(SbIcons.Copy, "Copy address", { onCopy(address.toString()) }, size = 36.dp)
+                if (address.host != HostAddress.LOOPBACK) {
+                    SbIconButton(SbIcons.Copy, "Copy address", { onCopy(address.toString()) }, size = 36.dp)
+                }
             }
         }
         OptionLabel("Participants · ${state.peers.size}")
@@ -257,6 +271,9 @@ internal fun BoardNoticeToast(notice: BoardNotice?, onDismiss: () -> Unit, modif
     val text = when (notice) {
         BoardNotice.DrawingDisabledByHost -> "The host turned off drawing. You can still look around."
         BoardNotice.DrawingEnabledByHost -> "The host turned drawing back on."
+        BoardNotice.ItemTooLargeToShare -> "That item is too large to share, so it was removed."
+        BoardNotice.SessionEnded -> "The host ended the session. The board stays here, view only."
+        BoardNotice.RemovedByHost -> "The host removed you from the session."
     }
     FloatingSurface(modifier, shape = SyncBoardTheme.shapes.md, color = colors.onSurface) {
         Text(text, style = SyncBoardTheme.typography.bodySmall, color = colors.surface, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))

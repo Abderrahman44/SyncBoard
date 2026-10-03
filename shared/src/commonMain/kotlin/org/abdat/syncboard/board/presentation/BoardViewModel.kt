@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,9 +46,17 @@ import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.Point
 import org.abdat.syncboard.session.application.LeaveSessionUseCase
 import org.abdat.syncboard.session.application.ObserveBoardSessionUseCase
+import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
+import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
+import org.abdat.syncboard.session.application.SendLiveEventUseCase
 import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
 import org.abdat.syncboard.session.domain.BoardSession
 import org.abdat.syncboard.session.domain.ConnectionStatus
+import org.abdat.syncboard.session.domain.ErrorCode
+import org.abdat.syncboard.session.domain.LiveEvent
+import org.abdat.syncboard.session.domain.ReadOnlyReason
+import org.abdat.syncboard.session.domain.SessionLimits
+import org.abdat.syncboard.session.domain.SessionNotice
 import org.abdat.syncboard.session.domain.SessionRole
 
 /** The board feature's view of the domain, grouped so the ViewModel constructor stays readable. */
@@ -63,6 +73,9 @@ class BoardUseCases(
     val setPeerDrawingPermission: SetPeerDrawingPermissionUseCase,
     val leaveSession: LeaveSessionUseCase,
     val flushBoards: FlushBoardsUseCase,
+    val observeLiveStrokes: ObserveLiveStrokesUseCase,
+    val sendLiveEvent: SendLiveEventUseCase,
+    val observeNotices: ObserveSessionNoticesUseCase,
 )
 
 class BoardViewModel(
@@ -117,8 +130,21 @@ class BoardViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), persistentListOf())
 
+    /** Other peers' strokes in progress, apart from [state] so 30 Hz updates never recompose the board. */
+    val liveStrokes: StateFlow<ImmutableList<LiveStrokeUi>> = (route.sessionId?.let(useCases.observeLiveStrokes::invoke) ?: flowOf(emptyList()))
+        .map { strokes ->
+            strokes.map { LiveStrokeUi("${it.from.value}/${it.strokeKey}", it.points, it.ink, it.width) }.toImmutableList()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), persistentListOf())
+
+    /** Our live stroke: its key, and whether one is open. */
+    private var liveStrokeKey = 0
+    private var pendingCursor: Point? = null
+    private var cursorJob: Job? = null
+
     init {
         watchDrawingPermission()
+        watchNotices()
     }
 
     fun onAction(action: BoardAction) {
@@ -135,6 +161,8 @@ class BoardViewModel(
             BoardAction.Redo -> redo()
 
             is BoardAction.StrokeDrawn -> addStroke(action.points)
+            is BoardAction.StrokeProgress -> shareStrokeProgress(action)
+            is BoardAction.PointerMoved -> shareCursor(action.point)
             is BoardAction.ShapeDrawn -> addShape(action.start, action.end)
             is BoardAction.Erase -> erase(action.path, action.radius)
             is BoardAction.TapCanvas -> tap(action.point, action.slop)
@@ -185,6 +213,7 @@ class BoardViewModel(
             showOfflineBanner = session?.connection.isOfflineLongEnough(),
             peers = session?.peers.orEmpty().toImmutableList(),
             sessionAddress = session?.session?.address,
+            otherAddresses = session?.session?.otherAddresses.orEmpty().toImmutableList(),
             items = items.toImmutableList(),
             toolbar = ToolbarState(tool, local.canUndo && canEdit, local.canRedo && canEdit, canEdit),
             options = local.options,
@@ -194,7 +223,15 @@ class BoardViewModel(
             stemTool = local.stemTool,
             isLeaveConfirmationOpen = local.isLeaveConfirmationOpen,
             notice = local.notice,
+            viewOnlyReason = viewOnlyReason(session, canEdit),
         )
+    }
+
+    private fun viewOnlyReason(session: BoardSession?, canEdit: Boolean): ViewOnlyReason? = when {
+        session == null || canEdit -> null
+        session.readOnlyReason == ReadOnlyReason.HostGone -> ViewOnlyReason.SessionEnded
+        session.readOnlyReason == ReadOnlyReason.OutboxFull -> ViewOnlyReason.OutboxFull
+        else -> ViewOnlyReason.DrawingOff
     }
 
     private fun canEdit(session: BoardSession? = this.session.value): Boolean =
@@ -229,6 +266,54 @@ class BoardViewModel(
                         )
                     }
                 }
+        }
+    }
+
+    /** Session events shown once: a refused edit, the end of the session (design D7). */
+    private fun watchNotices() {
+        val sessionId = route.sessionId ?: return
+        viewModelScope.launch {
+            useCases.observeNotices(sessionId).collect { notice ->
+                val shown = when (notice) {
+                    is SessionNotice.EditRefused -> when (notice.code) {
+                        ErrorCode.LOCKED -> BoardNotice.DrawingDisabledByHost
+                        ErrorCode.TOO_LARGE -> BoardNotice.ItemTooLargeToShare
+                        else -> null
+                    }
+                    SessionNotice.Ended -> BoardNotice.SessionEnded
+                    SessionNotice.Removed -> BoardNotice.RemovedByHost
+                }
+                if (shown != null) local.update { it.copy(notice = shown) }
+            }
+        }
+    }
+
+    // endregion
+
+    // region Live
+
+    /** Shares the pen stroke in progress while this device may draw (live-canvas spec). */
+    private fun shareStrokeProgress(action: BoardAction.StrokeProgress) {
+        val sessionId = route.sessionId ?: return
+        if (!canEdit() || local.value.tool != Tool.Pen || action.newPoints.isEmpty()) return
+        if (action.isStart) liveStrokeKey++
+        val options = local.value.options
+        val event = LiveEvent.StrokeProgress(liveStrokeKey, action.newPoints, options.ink, options.width)
+        viewModelScope.launch { useCases.sendLiveEvent(sessionId, event) }
+    }
+
+    /** Shares the pointer at most once per live tick; the latest position wins. */
+    private fun shareCursor(point: Point) {
+        val sessionId = route.sessionId ?: return
+        pendingCursor = point
+        if (cursorJob?.isActive == true) return
+        cursorJob = viewModelScope.launch {
+            while (true) {
+                val position = pendingCursor ?: break
+                pendingCursor = null
+                useCases.sendLiveEvent(sessionId, LiveEvent.Cursor(position))
+                delay(LIVE_TICK_MILLIS)
+            }
         }
     }
 
@@ -428,5 +513,6 @@ class BoardViewModel(
 
     private companion object {
         const val OFFLINE_BANNER_DELAY_MILLIS = 2_000L
+        val LIVE_TICK_MILLIS = SessionLimits().liveTickMillis
     }
 }

@@ -8,10 +8,13 @@ import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.domain.BoardSession
+import org.abdat.syncboard.session.domain.LiveEvent
+import org.abdat.syncboard.session.domain.LiveStroke
 import org.abdat.syncboard.session.domain.LocalDevice
 import org.abdat.syncboard.session.domain.Session
 import org.abdat.syncboard.session.domain.SessionError
 import org.abdat.syncboard.session.domain.SessionName
+import org.abdat.syncboard.session.domain.SessionNotice
 import org.abdat.syncboard.session.domain.SessionRole
 
 class GetLocalDeviceUseCase(private val devices: DeviceRepository) {
@@ -62,4 +65,18 @@ class SetPeerDrawingPermissionUseCase(private val sessions: SessionRepository) {
 
 class LeaveSessionUseCase(private val sessions: SessionRepository) {
     suspend operator fun invoke(sessionId: SessionId) = sessions.leave(sessionId)
+}
+
+/** Other peers' strokes in progress, for the live-ink layer. */
+class ObserveLiveStrokesUseCase(private val sessions: SessionRepository) {
+    operator fun invoke(sessionId: SessionId): Flow<List<LiveStroke>> = sessions.observeLiveStrokes(sessionId)
+}
+
+/** Shares our stroke in progress or our cursor; never stored. */
+class SendLiveEventUseCase(private val sessions: SessionRepository) {
+    suspend operator fun invoke(sessionId: SessionId, event: LiveEvent) = sessions.sendLive(sessionId, event)
+}
+
+class ObserveSessionNoticesUseCase(private val sessions: SessionRepository) {
+    operator fun invoke(sessionId: SessionId): Flow<SessionNotice> = sessions.observeNotices(sessionId)
 }

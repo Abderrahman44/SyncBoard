@@ -17,6 +17,8 @@ data class Session(
     val address: HostAddress,
     val boardId: BoardId,
     val studentsCanDraw: Boolean = true,
+    /** Other addresses of the host, in ranked order, for networks where [address] is not the reachable one. */
+    val otherAddresses: List<HostAddress> = emptyList(),
 )
 
 /** Identity of this device on the LAN. */
@@ -24,7 +26,12 @@ data class LocalDevice(
     val name: DisplayName,
     val address: HostAddress,
     val networkName: String?,
-)
+    /** The device's other LAN addresses, ranked; [address] is the best candidate. */
+    val otherAddresses: List<HostAddress> = emptyList(),
+) {
+    /** False when no LAN address was found and [address] is only the loopback fallback. */
+    val isOnNetwork: Boolean get() = address.host != HostAddress.LOOPBACK
+}
 
 data class Peer(
     val id: PeerId,
@@ -56,8 +63,10 @@ data class BoardSession(
     val connection: ConnectionStatus,
     val peers: List<Peer>,
     val cursors: List<PeerCursor> = emptyList(),
+    /** Set while the board is read-only for a reason other than permission (design D13). */
+    val readOnlyReason: ReadOnlyReason? = null,
 ) {
     val localPeer: Peer? get() = peers.firstOrNull { it.id == localPeerId }
 
-    val canDraw: Boolean get() = role == SessionRole.Host || localPeer?.canDraw == true
+    val canDraw: Boolean get() = readOnlyReason == null && (role == SessionRole.Host || localPeer?.canDraw == true)
 }

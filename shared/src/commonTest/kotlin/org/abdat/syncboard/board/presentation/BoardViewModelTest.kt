@@ -41,10 +41,17 @@ import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.Point
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.application.LeaveSessionUseCase
+import org.abdat.syncboard.session.application.SendLiveEventUseCase
+import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
+import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
 import org.abdat.syncboard.session.application.ObserveBoardSessionUseCase
 import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
+import org.abdat.syncboard.session.domain.SessionNotice
+import org.abdat.syncboard.session.domain.ReadOnlyReason
+import org.abdat.syncboard.session.domain.LiveEvent
+import org.abdat.syncboard.session.domain.ErrorCode
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BoardViewModelTest {
@@ -86,6 +93,9 @@ class BoardViewModelTest {
             setPeerDrawingPermission = SetPeerDrawingPermissionUseCase(sessions),
             leaveSession = LeaveSessionUseCase(sessions),
             flushBoards = FlushBoardsUseCase(autosave),
+            observeLiveStrokes = ObserveLiveStrokesUseCase(sessions),
+            sendLiveEvent = SendLiveEventUseCase(sessions),
+            observeNotices = ObserveSessionNoticesUseCase(sessions),
         )
         val viewModel = ViewModelProvider.create(store, viewModelFactory { initializer { BoardViewModel(route, useCases, navigator) } })[BoardViewModel::class]
         backgroundScope.launch { viewModel.state.collect {} }
@@ -250,4 +260,116 @@ class BoardViewModelTest {
         assertEquals(Tool.Select, viewModel.state.value.toolbar.active)
         store.clear()
     }
+
+    // region Live session (task 7.5)
+
+    private suspend fun TestScope.joinedViewModel(id: String): Pair<BoardViewModel, SessionId> {
+        val session = sessions.join(SessionId(id)).getOrThrow()
+        val viewModel = viewModel(Route.Board(session.boardId, session.id))
+        advanceTimeBy(50)
+        runCurrent()
+        return viewModel to session.id
+    }
+
+    /**
+     * A test with a joined fake session. The fake simulates cursors forever on Main, so the store is
+     * always cleared, even when an assertion fails; otherwise runTest's final cleanup never ends.
+     */
+    private fun liveTest(block: suspend TestScope.() -> Unit) = runTest {
+        try {
+            block()
+        } finally {
+            store.clear()
+        }
+    }
+
+    @Test
+    fun `stroke progress is shared only while drawing is allowed`() = liveTest {
+        val (viewModel, _) = joinedViewModel("calculus-group")
+        viewModel.act(BoardAction.SetInk(InkColor.Blue))
+        viewModel.act(
+            BoardAction.StrokeProgress(listOf(Point(0f, 0f), Point(1f, 1f)), isStart = true),
+            BoardAction.StrokeProgress(listOf(Point(2f, 2f)), isStart = false),
+            BoardAction.StrokeDrawn(stroke),
+            BoardAction.StrokeProgress(listOf(Point(5f, 5f)), isStart = true),
+        )
+        runCurrent()
+        val sent = sessions.sentLive.value.filterIsInstance<LiveEvent.StrokeProgress>()
+        assertEquals(listOf(1, 1, 2), sent.map { it.strokeKey })
+        assertEquals(listOf(Point(0f, 0f), Point(1f, 1f)), sent.first().newPoints)
+        assertTrue(sent.all { it.ink == InkColor.Blue })
+        store.clear()
+
+        val (viewOnly, _) = joinedViewModel("linear-algebra")
+        viewOnly.act(BoardAction.StrokeProgress(listOf(Point(0f, 0f)), isStart = true))
+        runCurrent()
+        assertEquals(3, sessions.sentLive.value.filterIsInstance<LiveEvent.StrokeProgress>().size)
+        store.clear()
+    }
+
+    @Test
+    fun `a local board shares nothing`() = liveTest {
+        val viewModel = viewModel()
+        viewModel.act(BoardAction.StrokeProgress(stroke, isStart = true), BoardAction.PointerMoved(Point(1f, 1f)))
+        runCurrent()
+        assertTrue(sessions.sentLive.value.isEmpty())
+    }
+
+    @Test
+    fun `cursors are throttled to one per live tick and the latest wins`() = liveTest {
+        val (viewModel, _) = joinedViewModel("calculus-group")
+        fun sent() = sessions.sentLive.value.filterIsInstance<LiveEvent.Cursor>().map { it.position }
+        repeat(10) { viewModel.onAction(BoardAction.PointerMoved(Point(it.toFloat(), 0f))) }
+        runCurrent()
+        assertEquals(listOf(Point(9f, 0f)), sent()) // one send for the burst: the latest
+        repeat(3) { viewModel.onAction(BoardAction.PointerMoved(Point(10f + it, 0f))) }
+        advanceTimeBy(10)
+        runCurrent()
+        assertEquals(listOf(Point(9f, 0f)), sent()) // still inside the tick: nothing more
+        advanceTimeBy(100)
+        runCurrent()
+        assertEquals(listOf(Point(9f, 0f), Point(12f, 0f)), sent())
+        store.clear()
+    }
+
+    @Test
+    fun `session notices show once with their own text`() = liveTest {
+        val (viewModel, _) = joinedViewModel("calculus-group")
+        val expected = mapOf(
+            SessionNotice.EditRefused(ErrorCode.LOCKED) to BoardNotice.DrawingDisabledByHost,
+            SessionNotice.EditRefused(ErrorCode.TOO_LARGE) to BoardNotice.ItemTooLargeToShare,
+            SessionNotice.Ended to BoardNotice.SessionEnded,
+            SessionNotice.Removed to BoardNotice.RemovedByHost,
+        )
+        expected.forEach { (notice, shown) ->
+            sessions.emitNotice(notice)
+            runCurrent()
+            assertEquals(shown, viewModel.state.value.notice, "$notice")
+            viewModel.onAction(BoardAction.DismissNotice)
+        }
+        sessions.emitNotice(SessionNotice.EditRefused(ErrorCode.NOT_APPLICABLE))
+        runCurrent()
+        assertNull(viewModel.state.value.notice)
+        store.clear()
+    }
+
+    @Test
+    fun `each read-only reason is named`() = liveTest {
+        val (viewOnly, _) = joinedViewModel("linear-algebra")
+        assertEquals(ViewOnlyReason.DrawingOff, viewOnly.state.value.viewOnlyReason)
+        store.clear()
+
+        val (viewModel, id) = joinedViewModel("calculus-group")
+        assertNull(viewModel.state.value.viewOnlyReason)
+        sessions.setReadOnlyReason(id, ReadOnlyReason.OutboxFull)
+        runCurrent()
+        assertEquals(ViewOnlyReason.OutboxFull, viewModel.state.value.viewOnlyReason)
+        sessions.setReadOnlyReason(id, ReadOnlyReason.HostGone)
+        runCurrent()
+        assertEquals(ViewOnlyReason.SessionEnded, viewModel.state.value.viewOnlyReason)
+        assertFalse(viewModel.state.value.canEdit)
+        store.clear()
+    }
+
+    // endregion
 }

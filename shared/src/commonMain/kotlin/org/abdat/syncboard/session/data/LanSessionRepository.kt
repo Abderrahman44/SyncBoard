@@ -1,0 +1,284 @@
+package org.abdat.syncboard.session.data
+
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import org.abdat.syncboard.board.application.BoardRepository
+import org.abdat.syncboard.board.data.InMemoryBoardRepository
+import org.abdat.syncboard.kernel.BoardId
+import org.abdat.syncboard.kernel.HostAddress
+import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.kernel.SessionId
+import org.abdat.syncboard.session.application.DeviceRepository
+import org.abdat.syncboard.session.application.OutboxStore
+import org.abdat.syncboard.session.application.SessionRepository
+import org.abdat.syncboard.session.application.SettingsStore
+import org.abdat.syncboard.session.application.SyncClientTransport
+import org.abdat.syncboard.session.application.SyncHostTransport
+import org.abdat.syncboard.session.domain.BoardSession
+import org.abdat.syncboard.session.domain.ChangeLog
+import org.abdat.syncboard.session.domain.ConnectionStatus
+import org.abdat.syncboard.session.domain.DisplayName
+import org.abdat.syncboard.session.domain.LiveEvent
+import org.abdat.syncboard.session.domain.LiveStroke
+import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
+import org.abdat.syncboard.session.domain.Peer
+import org.abdat.syncboard.session.domain.ReconnectPolicy
+import org.abdat.syncboard.session.domain.RejectReason
+import org.abdat.syncboard.session.domain.Session
+import org.abdat.syncboard.session.domain.SessionError
+import org.abdat.syncboard.session.domain.SessionLimits
+import org.abdat.syncboard.session.domain.SessionName
+import org.abdat.syncboard.session.domain.SessionNotice
+import org.abdat.syncboard.session.domain.SessionRole
+
+/**
+ * Hosting and joining over the LAN (live-session spec): `HostSession` and `StudentSession` behind
+ * the `SessionRepository` port, with the board routed to their sync repositories (design D1–D5).
+ * At most one session is active; starting another leaves the first. Transports are injected, so
+ * tests run this class over the in-memory frame network and the app over Ktor.
+ */
+class LanSessionRepository(
+    private val devices: DeviceRepository,
+    private val settings: SettingsStore,
+    /** Where the host's board lives (the library store): its edits keep autosaving. */
+    private val local: BoardRepository,
+    private val outbox: OutboxStore,
+    private val hostTransport: (HealthInfo) -> SyncHostTransport,
+    private val clientTransport: SyncClientTransport,
+    private val probe: HostProbe,
+    private val router: SessionBoardRouter,
+    private val scope: CoroutineScope,
+    private val now: () -> Long,
+    private val limits: SessionLimits = SessionLimits(),
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val random: Random = Random.Default,
+    private val probeTimeoutMillis: Long = 3_000,
+    private val joinTimeoutMillis: Long = 10_000,
+    /** Runs once at the end of [shutdown], to release the transports' resources. */
+    private val onShutdown: () -> Unit = {},
+) : SessionRepository {
+
+    private sealed interface Active {
+        val session: Session
+        val me: PeerId
+        val scope: CoroutineScope
+    }
+
+    private class Hosting(
+        override val session: Session,
+        override val me: PeerId,
+        override val scope: CoroutineScope,
+        val host: HostSession,
+    ) : Active
+
+    private class Joined(
+        override val session: Session,
+        override val me: PeerId,
+        override val scope: CoroutineScope,
+        val student: StudentSession,
+    ) : Active
+
+    private val active = MutableStateFlow<Active?>(null)
+    private val lifecycle = Mutex()
+
+    // ---- hosting ----
+
+    @OptIn(ExperimentalUuidApi::class)
+    override suspend fun host(name: SessionName, studentsCanDraw: Boolean, boardId: BoardId): Result<Session> = lifecycle.withLock {
+        leaveActive()
+        val sessionId = SessionId(Uuid.random().toString())
+        val me = settings.peerId()
+        val device = devices.localDevice()
+        val sessionScope = childScope()
+        val writer = SessionWriter(dispatcher)
+        val boards = HostBoardRepository(local, boardId, me, ChangeLog(limits), writer, sessionScope, limits)
+        var host: HostSession? = null
+        val health = object : HealthInfo {
+            override val sessionId = sessionId.value
+            override val sessionName = name.value
+            override fun participants(): Int = host?.peers?.value?.size ?: 1
+        }
+        val server = try {
+            hostTransport(health).start(limits)
+        } catch (e: CancellationException) {
+            sessionScope.cancel()
+            throw e
+        } catch (e: Exception) {
+            sessionScope.cancel()
+            return@withLock Result.failure(e)
+        }
+        val hostPeer = Peer(me, device.name, SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = true)
+        host = HostSession(server, boards, hostPeer, studentsCanDraw, pin = null, writer, sessionScope, now, limits)
+        host.start()
+        router.activate(boardId, boards)
+        val session = Session(
+            id = sessionId,
+            name = name,
+            hostName = device.name,
+            participantCount = 0,
+            address = device.address.copy(port = server.port),
+            boardId = boardId,
+            studentsCanDraw = studentsCanDraw,
+            otherAddresses = device.otherAddresses.map { it.copy(port = server.port) },
+        )
+        active.value = Hosting(session, me, sessionScope, host)
+        Result.success(session)
+    }
+
+    // ---- joining ----
+
+    /** Sessions are found by mDNS from P6 on; until then nothing is discovered to join (design D4). */
+    override suspend fun join(sessionId: SessionId): Result<Session> = Result.failure(SessionError.SessionNotFound(sessionId))
+
+    override suspend fun joinByAddress(address: HostAddress): Result<Session> = lifecycle.withLock {
+        leaveActive()
+        val health = probe.probe(address, probeTimeoutMillis).getOrElse { return@withLock Result.failure(it) }
+        if (health.pv != PROTOCOL_VERSION) return@withLock Result.failure(SessionError.Rejected(RejectReason.VERSION_MISMATCH))
+
+        val me = settings.peerId()
+        val device = devices.localDevice()
+        val boardId = BoardId(InMemoryBoardRepository.SESSION_BOARD_PREFIX + health.sessionId)
+        val sessionScope = childScope()
+        // The joined board is a session cache in memory; the outbox is persisted under the same board id.
+        val boards = SessionBoardRepository(InMemoryBoardRepository(now, seed = false), boardId, me, outbox, SessionWriter(dispatcher), limits)
+        val student = StudentSession(
+            clientTransport, address, me, device.name, pin = null, boards,
+            ReconnectPolicy(random, limits), sessionScope, now, limits,
+        )
+        student.start()
+
+        val admitted = withTimeoutOrNull(joinTimeoutMillis) {
+            combine(student.status, student.rejectReason) { status, reject -> status to reject }
+                .first { (status, reject) -> status is ConnectionStatus.Live || reject != null }
+        }
+        val reject = admitted?.second
+        if (admitted == null || reject != null) {
+            student.leave()
+            sessionScope.cancel()
+            return@withLock Result.failure(if (reject != null) SessionError.Rejected(reject) else SessionError.HostUnreachable(address))
+        }
+        router.activate(boardId, boards)
+        val peers = student.peers.value
+        val session = Session(
+            id = SessionId(health.sessionId),
+            name = SessionName.parse(health.sessionName).getOrElse { FALLBACK_NAME },
+            hostName = peers.firstOrNull { it.role == SessionRole.Host }?.name ?: DisplayName.fromDevice(""),
+            participantCount = (peers.size - 1).coerceAtLeast(0),
+            address = address,
+            boardId = boardId,
+            studentsCanDraw = peers.firstOrNull { it.id == me }?.canDraw ?: true,
+        )
+        active.value = Joined(session, me, sessionScope, student)
+        Result.success(session)
+    }
+
+    // ---- observing ----
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeBoardSession(sessionId: SessionId): Flow<BoardSession> = active.flatMapLatest { current ->
+        when {
+            current == null || current.session.id != sessionId -> emptyFlow()
+            current is Hosting -> combine(current.host.peers, current.host.cursors) { peers, cursors ->
+                val students = peers.size - 1
+                BoardSession(
+                    session = current.session.copy(participantCount = students),
+                    role = SessionRole.Host,
+                    localPeerId = current.me,
+                    connection = ConnectionStatus.Hosting(students),
+                    peers = peers,
+                    cursors = cursors,
+                )
+            }
+            current is Joined -> combine(
+                current.student.status, current.student.peers, current.student.cursors, current.student.readOnlyReason,
+            ) { status, peers, cursors, readOnly ->
+                BoardSession(
+                    session = current.session.copy(participantCount = (peers.size - 1).coerceAtLeast(0)),
+                    role = SessionRole.Student,
+                    localPeerId = current.me,
+                    connection = status,
+                    peers = peers,
+                    cursors = cursors,
+                    readOnlyReason = readOnly,
+                )
+            }
+            else -> emptyFlow()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeLiveStrokes(sessionId: SessionId): Flow<List<LiveStroke>> = active.flatMapLatest { current ->
+        when {
+            current == null || current.session.id != sessionId -> flowOf(emptyList())
+            current is Hosting -> current.host.liveStrokes
+            current is Joined -> current.student.liveStrokes
+            else -> flowOf(emptyList())
+        }
+    }
+
+    override suspend fun sendLive(sessionId: SessionId, event: LiveEvent) {
+        when (val current = active.value?.takeIf { it.session.id == sessionId }) {
+            is Hosting -> current.host.sendLive(event)
+            is Joined -> current.student.sendLive(event)
+            null -> Unit
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeNotices(sessionId: SessionId): Flow<SessionNotice> = active.flatMapLatest { current ->
+        if (current is Joined && current.session.id == sessionId) current.student.notices else emptyFlow()
+    }
+
+    override suspend fun setPeerCanDraw(sessionId: SessionId, peerId: PeerId, canDraw: Boolean) {
+        (active.value as? Hosting)?.takeIf { it.session.id == sessionId }?.host?.setCanDraw(peerId, canDraw)
+    }
+
+    // ---- leaving ----
+
+    /** A host's leave ends the session for everyone; a student's closes its link and drops the cached board. */
+    override suspend fun leave(sessionId: SessionId) = lifecycle.withLock {
+        if (active.value?.session?.id == sessionId) leaveActive()
+    }
+
+    /** The app is closing: end or leave the active session, then release the transports (design D10). */
+    suspend fun shutdown() {
+        lifecycle.withLock { leaveActive() }
+        onShutdown()
+    }
+
+    private suspend fun leaveActive() {
+        val current = active.value ?: return
+        active.value = null
+        when (current) {
+            is Hosting -> current.host.end()
+            is Joined -> current.student.leave()
+        }
+        router.deactivate()
+        current.scope.cancel()
+    }
+
+    private fun childScope() = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+
+    private companion object {
+        val FALLBACK_NAME: SessionName = SessionName.parse("SyncBoard session").getOrThrow()
+    }
+}

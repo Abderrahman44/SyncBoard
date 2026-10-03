@@ -72,6 +72,7 @@ import org.abdat.syncboard.board.domain.StrokeWidth
 import org.abdat.syncboard.board.domain.TextItem
 import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.kernel.ItemId
+import org.abdat.syncboard.board.presentation.LiveStrokeUi
 import org.abdat.syncboard.board.presentation.RemoteCursorUi
 import org.abdat.syncboard.board.presentation.ToolOptions
 import org.abdat.syncboard.board.presentation.ToolbarState
@@ -101,6 +102,7 @@ fun BoardScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val cursors = viewModel.cursors.collectAsStateWithLifecycle()
+    val liveStrokes = viewModel.liveStrokes.collectAsStateWithLifecycle()
     val onAction: (BoardAction) -> Unit = viewModel::onAction
 
     val layoutMode = LocalLayoutMode.current
@@ -147,6 +149,7 @@ fun BoardScreen(
             chromeVisible = chromeVisible,
             viewport = viewport,
             cursors = cursors,
+            liveStrokes = liveStrokes,
             onAction = onAction,
             onGestureStart = { if (expanded) onAction(BoardAction.DismissToolOptions) else chrome.onGestureStart() },
             onGestureEnd = { if (!expanded) chrome.onGestureEnd() },
@@ -164,6 +167,7 @@ fun BoardScreenContent(
     chromeVisible: Boolean = true,
     viewport: ViewportState = rememberViewportState(),
     cursors: State<ImmutableList<RemoteCursorUi>> = remember { mutableStateOf(persistentListOf()) },
+    liveStrokes: State<ImmutableList<LiveStrokeUi>> = remember { mutableStateOf(persistentListOf()) },
     onAction: (BoardAction) -> Unit = {},
     onGestureStart: () -> Unit = {},
     onGestureEnd: () -> Unit = {},
@@ -197,6 +201,8 @@ fun BoardScreenContent(
             },
             onGestureStart = onGestureStart,
             onGestureEnd = onGestureEnd,
+            onStrokeProgress = { points, isStart -> onAction(BoardAction.StrokeProgress(points, isStart)) },
+            onPointerMoved = { onAction(BoardAction.PointerMoved(it)) },
         )
     }
 
@@ -216,6 +222,7 @@ fun BoardScreenContent(
             callbacks = callbacks,
             modifier = Modifier.fillMaxSize(),
         )
+        LiveInkLayer(liveStrokes, viewport)
         RemoteCursorLayer(cursors, viewport)
         SelectionOverlay(state.selection, viewport, pointerKind, state.canEdit, safeTop = 72.dp.value * density, onAction = onAction)
 

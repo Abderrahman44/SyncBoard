@@ -38,6 +38,7 @@ import org.abdat.syncboard.board.presentation.BoardUseCases
 import org.abdat.syncboard.board.presentation.BoardViewModel
 import org.abdat.syncboard.discovery.application.DiscoveryRepository
 import org.abdat.syncboard.discovery.application.ObserveNearbySessionsUseCase
+import org.abdat.syncboard.discovery.data.EmptyDiscoveryRepository
 import org.abdat.syncboard.discovery.data.FakeDiscoveryRepository
 import org.abdat.syncboard.grapher.application.InsertGraphUseCase
 import org.abdat.syncboard.grapher.application.ParseExpressionUseCase
@@ -53,20 +54,32 @@ import org.abdat.syncboard.session.application.HostSessionUseCase
 import org.abdat.syncboard.session.application.JoinByAddressUseCase
 import org.abdat.syncboard.session.application.JoinSessionUseCase
 import org.abdat.syncboard.session.application.LeaveSessionUseCase
+import org.abdat.syncboard.session.application.SendLiveEventUseCase
+import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
+import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
 import org.abdat.syncboard.session.application.ObserveBoardSessionUseCase
 import org.abdat.syncboard.session.application.SessionRepository
 import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
+import org.abdat.syncboard.session.data.LanDeviceRepository
+import org.abdat.syncboard.session.data.LanSessionRepository
+import org.abdat.syncboard.session.data.SessionBoardRouter
+import org.abdat.syncboard.session.data.SqlDelightOutboxStore
 import org.abdat.syncboard.session.data.SqlDelightSettingsStore
+import org.abdat.syncboard.session.data.ktor.KtorClientTransport
+import org.abdat.syncboard.session.data.ktor.KtorHostTransport
+import org.abdat.syncboard.session.data.wire.FramedSyncClientTransport
+import org.abdat.syncboard.session.data.wire.FramedSyncHostTransport
 import org.abdat.syncboard.storage.DatabaseDriverFactory
 import org.abdat.syncboard.storage.createDatabase
 
 /**
- * Composition root (manual DI). The only place that knows which adapter implements each port;
- * swapping the fakes for mDNS and Ktor later touches this file and each feature's `data` package only.
+ * Composition root (manual DI). The only place that knows which adapter implements each port.
+ * Sessions run on the real LAN (`LanSessionRepository` over Ktor); [useFakeLan] swaps in the
+ * simulated LAN for demos on a single device. mDNS discovery replaces the empty adapter in P6.
  */
-class AppGraph(deviceName: String, driverFactory: DatabaseDriverFactory) {
+class AppGraph(deviceName: String, driverFactory: DatabaseDriverFactory, useFakeLan: Boolean = false) {
 
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 
@@ -79,14 +92,39 @@ class AppGraph(deviceName: String, driverFactory: DatabaseDriverFactory) {
     private val driver = driverFactory.create()
     private val database = createDatabase(driver)
     private val settings = SqlDelightSettingsStore(database, appScope)
-    private val devices: DeviceRepository = FakeDeviceRepository(deviceName, settings)
+    private val devices: DeviceRepository =
+        if (useFakeLan) FakeDeviceRepository(deviceName, settings) else LanDeviceRepository(deviceName, settings)
     private val autosave: TimedAutosaveCoordinator = TimedAutosaveCoordinator(appScope) { boardStore.flushDirty() }
     private val boardStore: SqlDelightBoardRepository = SqlDelightBoardRepository(database, now, autosave, log = { println("SyncBoard: $it") })
-    private val boards: BoardRepository = boardStore
+    /** The live board goes to the session's sync repository, every other board to the store (design D2). */
+    private val router = SessionBoardRouter(boardStore)
+    private val boards: BoardRepository = router
     private val library: BoardLibrary = boardStore
     private val boardFiles = JsonBoardFileCodec()
-    private val sessions: SessionRepository = FakeSessionRepository(devices, now)
-    private val discovery: DiscoveryRepository = FakeDiscoveryRepository()
+    private val log: (String) -> Unit = { println("SyncBoard: $it") }
+    private val lan: LanSessionRepository? = if (useFakeLan) null else lanSessions()
+    private val sessions: SessionRepository = lan ?: FakeSessionRepository(devices, now)
+    private val discovery: DiscoveryRepository = if (useFakeLan) FakeDiscoveryRepository() else EmptyDiscoveryRepository()
+
+    private fun lanSessions(): LanSessionRepository {
+        val client = KtorClientTransport()
+        return LanSessionRepository(
+            devices = devices,
+            settings = settings,
+            local = boardStore,
+            outbox = SqlDelightOutboxStore(database, log = log),
+            hostTransport = { health ->
+                val server = KtorHostTransport(health, onEngineError = { log("HostEngineError(${it::class.simpleName})") })
+                FramedSyncHostTransport(server, decodeContext = Dispatchers.Default)
+            },
+            clientTransport = FramedSyncClientTransport(client, decodeContext = Dispatchers.Default),
+            probe = client,
+            router = router,
+            scope = appScope,
+            now = now,
+            onShutdown = client::close,
+        )
+    }
 
     init {
         appScope.launch { DemoSeeder(database, now).seedOnce() }
@@ -111,6 +149,9 @@ class AppGraph(deviceName: String, driverFactory: DatabaseDriverFactory) {
         setPeerDrawingPermission = SetPeerDrawingPermissionUseCase(sessions),
         leaveSession = LeaveSessionUseCase(sessions),
         flushBoards = flushBoards,
+        observeLiveStrokes = ObserveLiveStrokesUseCase(sessions),
+        sendLiveEvent = SendLiveEventUseCase(sessions),
+        observeNotices = ObserveSessionNoticesUseCase(sessions),
     )
 
     // Presentation layer factories
@@ -141,12 +182,18 @@ class AppGraph(deviceName: String, driverFactory: DatabaseDriverFactory) {
     /** Writes every unsaved edit now (REQ-3.9.1). */
     suspend fun flushAll() = flushBoards()
 
+    /** Ends a hosted session or leaves a joined one, then releases the network client. */
+    suspend fun shutdownSessions() {
+        lan?.shutdown()
+    }
+
     /** For lifecycle callbacks that can't suspend: the app went to the background. */
     fun flushInBackground() = flushInBackground(appScope) { flushAll() }
 
     /** The app is finishing: save what is left, then release the database. */
     fun close() {
         appScope.launch {
+            shutdownSessions()
             flushAll()
             driver.close()
             appScope.cancel()

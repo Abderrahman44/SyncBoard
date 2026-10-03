@@ -17,7 +17,7 @@ enum class JoinStatus { Idle, Connecting, Failed }
 
 data class NearbySessionUi(val session: Session, val status: JoinStatus)
 
-enum class ManualJoinError { InvalidFormat, Unreachable }
+enum class ManualJoinError { InvalidFormat, Unreachable, NotSyncBoard, VersionMismatch, Full, Rejected }
 
 data class ManualJoinUi(
     val input: String = "",

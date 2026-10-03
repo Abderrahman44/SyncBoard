@@ -19,8 +19,14 @@ fun main() = application {
     val graph = remember { AppGraph(getPlatform().deviceName, DatabaseDriverFactory()) }
     Window(
         onCloseRequest = {
-            // Save unsaved edits before quitting, but never hang the close (REQ-3.9.1).
-            runBlocking { withTimeoutOrNull(2.seconds) { graph.flushAll() } }
+            // End or leave the session so peers see it at once, then save unsaved edits (REQ-3.9.1).
+            // Never hang the close.
+            runBlocking {
+                withTimeoutOrNull(2.seconds) {
+                    graph.shutdownSessions()
+                    graph.flushAll()
+                }
+            }
             exitApplication()
         },
         state = windowState,

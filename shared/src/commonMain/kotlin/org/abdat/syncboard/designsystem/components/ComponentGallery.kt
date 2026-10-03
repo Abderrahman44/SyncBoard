@@ -71,7 +71,7 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ConnectionChip(ConnectionChipState.Offline)
-                ConnectionChip(ConnectionChipState.ViewOnly)
+                ConnectionChip(ConnectionChipState.ViewOnly())
                 ConnectionChip(ConnectionChipState.LocalOnly)
             }
         }

@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.drawText
@@ -21,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.min
 import kotlinx.collections.immutable.ImmutableList
 import org.abdat.syncboard.board.domain.CanvasItem
+import org.abdat.syncboard.board.presentation.LiveStrokeUi
 import org.abdat.syncboard.board.presentation.RemoteCursorUi
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 
@@ -54,6 +57,33 @@ fun RemoteCursorLayer(cursors: State<ImmutableList<RemoteCursorUi>>, viewport: V
         }
     }
 }
+
+/**
+ * Other peers' strokes in progress (live-canvas spec), in their own ink and slightly transparent
+ * until committed. Read in the draw phase only, so live updates never recompose the board.
+ */
+@Composable
+fun LiveInkLayer(strokes: State<ImmutableList<LiveStrokeUi>>, viewport: ViewportState, modifier: Modifier = Modifier) {
+    val colors = SyncBoardTheme.colors
+    Canvas(modifier.fillMaxSize()) {
+        strokes.value.forEach { stroke ->
+            val color = colors.ink[stroke.ink].copy(alpha = LIVE_INK_ALPHA)
+            val width = stroke.width.size * viewport.pxPerUnit
+            val points = stroke.points.map(viewport::toScreen)
+            if (points.size == 1) {
+                drawCircle(color, width / 2f, points[0])
+            } else if (points.size > 1) {
+                val path = Path().apply {
+                    moveTo(points[0].x, points[0].y)
+                    for (i in 1 until points.size) lineTo(points[i].x, points[i].y)
+                }
+                drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+    }
+}
+
+private const val LIVE_INK_ALPHA = 0.7f
 
 /** A miniature render of a board, fitted into the card thumbnail. */
 @Composable

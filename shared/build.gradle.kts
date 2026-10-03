@@ -48,12 +48,15 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
             implementation(libs.sqldelight.androidDriver)
+            implementation(libs.ktor.clientCio)
         }
         iosMain.dependencies {
             implementation(libs.sqldelight.nativeDriver)
+            implementation(libs.ktor.clientDarwin)
         }
         jvmMain.dependencies {
             implementation(libs.sqldelight.sqliteDriver)
+            implementation(libs.ktor.clientCio)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
@@ -71,6 +74,11 @@ kotlin {
             implementation(libs.sqldelight.runtime)
             implementation(libs.sqldelight.coroutines)
             implementation(libs.filekit.dialogsCompose)
+            // LAN transport (session/data/ktor): the host's server and the client, engines per platform above.
+            implementation(libs.ktor.serverCio)
+            implementation(libs.ktor.serverWebsockets)
+            implementation(libs.ktor.clientCore)
+            implementation(libs.ktor.clientWebsockets)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -112,4 +120,10 @@ composeCompiler {
 
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
+}
+
+// The framed sync suites put whole frames through the real codec, including a ten-million-point
+// stroke (about 150 MB of JSON) that the host must refuse by size; the 512 MB default is too small.
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "2g"
 }

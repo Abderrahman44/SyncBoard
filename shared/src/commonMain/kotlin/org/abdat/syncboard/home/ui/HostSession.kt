@@ -146,10 +146,22 @@ private fun HostForm(
         ) {
             SbIcon(SbIcons.Info, null, tint = colors.info, size = 20.dp)
             Column(Modifier.weight(1f)) {
-                Text("Others can also join manually at", style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted)
-                Text(device.address.toString(), style = SyncBoardTheme.typography.mono)
+                if (device.isOnNetwork) {
+                    Text("Others join by typing this address", style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted)
+                    Text(device.address.toString(), style = SyncBoardTheme.typography.mono)
+                    Text(
+                        "If port 8080 is busy, the board's Session info shows the port actually used.",
+                        style = SyncBoardTheme.typography.caption,
+                        color = colors.onSurfaceMuted,
+                    )
+                } else {
+                    Text("No network found", style = SyncBoardTheme.typography.label)
+                    Text("Connect to Wi-Fi so others can join.", style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted)
+                }
             }
-            SbIconButton(SbIcons.Copy, "Copy address", { scope.launch { clipboard.setClipEntry(plainTextClipEntry(device.address.toString())) } }, size = 36.dp)
+            if (device.isOnNetwork) {
+                SbIconButton(SbIcons.Copy, "Copy address", { scope.launch { clipboard.setClipEntry(plainTextClipEntry(device.address.toString())) } }, size = 36.dp)
+            }
         }
         actions()
     }
@@ -195,5 +207,13 @@ private fun HostSessionPreviewDesktopLight() = SyncBoardPreview(dark = false, La
 private fun HostSessionPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
         HostSessionDialogContent(sampleHostForm(), sampleHostDevice())
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun HostSessionPreviewNoNetwork() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    Box(Modifier.fillMaxWidth().background(SyncBoardTheme.colors.surface)) {
+        HostSessionSheetContent(sampleHostForm(), sampleHostDevice().copy(address = HostAddress(HostAddress.LOOPBACK, 8080)))
     }
 }

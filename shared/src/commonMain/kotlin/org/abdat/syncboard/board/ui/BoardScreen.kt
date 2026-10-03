@@ -78,11 +78,12 @@ import org.abdat.syncboard.board.presentation.ToolbarState
 import org.abdat.syncboard.designsystem.adaptive.PointerKind
 import org.abdat.syncboard.designsystem.preview.PreviewDims
 import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
-import org.abdat.syncboard.discovery.domain.HostAddress
+import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.session.domain.ConnectionStatus
+import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.SessionRole
 
@@ -319,8 +320,8 @@ private fun sampleBoardState(
         connection = if (showOffline) ConnectionStatus.Reconnecting(5000L) else ConnectionStatus.Hosting(2),
         showOfflineBanner = showOffline,
         peers = persistentListOf(
-            Peer(PeerId("p1"), "Marie", SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = true),
-            Peer(PeerId("p2"), "Chen", SessionRole.Student, canDraw = false, presenceSlot = 1, isLocal = false),
+            Peer(PeerId("p1"), previewName("Marie"), SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = true),
+            Peer(PeerId("p2"), previewName("Chen"), SessionRole.Student, canDraw = false, presenceSlot = 1, isLocal = false),
         ),
         sessionAddress = HostAddress("192.168.1.15", 8080),
         items = items,
@@ -374,3 +375,5 @@ private fun BoardScreenPreviewMobileDrawing() = SyncBoardPreview(dark = false, L
 private fun BoardScreenPreviewDesktopOptions() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
     BoardScreenContent(sampleBoardState(tool = Tool.Pen, isToolOptionsOpen = true))
 }
+
+private fun previewName(raw: String) = DisplayName.parse(raw).getOrThrow()

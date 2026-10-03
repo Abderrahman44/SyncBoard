@@ -9,6 +9,7 @@ sealed interface LatexIssue {
     data class UnexpectedClosingBrace(val position: Int) : LatexIssue
     data class IncompleteCommand(val position: Int) : LatexIssue
     data class MissingScript(val symbol: Char, val position: Int) : LatexIssue
+    data class TooLong(val max: Int) : LatexIssue
 }
 
 sealed class FormulaError : SyncBoardError() {

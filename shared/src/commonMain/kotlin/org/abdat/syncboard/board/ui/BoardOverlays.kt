@@ -74,10 +74,11 @@ import org.abdat.syncboard.board.presentation.ToolbarState
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.preview.PreviewDims
 import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
-import org.abdat.syncboard.discovery.domain.HostAddress
+import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.session.domain.ConnectionStatus
+import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.Peer
 
 /** Gizmo + ContextActionBar for the selected item. Screen positions come from the viewport. */
@@ -210,7 +211,7 @@ private fun ParticipantsContent(
             state.peers.forEach { peer ->
                 PersonRow(
                     avatar = peer.avatar(colors),
-                    name = if (peer.isLocal) "${peer.name} (you)" else peer.name,
+                    name = if (peer.isLocal) "${peer.name.value} (you)" else peer.name.value,
                     subtitle = peer.subtitle(),
                 ) {
                     when {
@@ -315,9 +316,9 @@ private fun sampleOverlayBoardState() = BoardUiState(
     connection = ConnectionStatus.Hosting(3),
     showOfflineBanner = false,
     peers = persistentListOf(
-        Peer(PeerId("p1"), "Marie Curie (Host)", SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = true),
-        Peer(PeerId("p2"), "Richard Feynman", SessionRole.Student, canDraw = true, presenceSlot = 1, isLocal = false),
-        Peer(PeerId("p3"), "Ada Lovelace", SessionRole.Student, canDraw = false, presenceSlot = 2, isLocal = false),
+        Peer(PeerId("p1"), previewName("Marie Curie (Host)"), SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = true),
+        Peer(PeerId("p2"), previewName("Richard Feynman"), SessionRole.Student, canDraw = true, presenceSlot = 1, isLocal = false),
+        Peer(PeerId("p3"), previewName("Ada Lovelace"), SessionRole.Student, canDraw = false, presenceSlot = 2, isLocal = false),
     ),
     sessionAddress = HostAddress("192.168.1.15", 8080),
     items = persistentListOf(),
@@ -358,3 +359,4 @@ private fun ParticipantsSheetMobilePreviewDark() = SyncBoardPreview(dark = true,
     }
 }
 
+private fun previewName(raw: String) = DisplayName.parse(raw).getOrThrow()

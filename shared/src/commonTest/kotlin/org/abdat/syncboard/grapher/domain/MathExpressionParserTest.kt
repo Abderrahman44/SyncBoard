@@ -85,4 +85,48 @@ class MathExpressionParserTest {
         assertTrue("Unknown name" in failure.message)
         assertEquals(1, failure.position)
     }
+
+    @Test
+    fun `a source at the length limit parses`() {
+        val source = "x" + "+x".repeat(499) + " "
+        assertEquals(1_000, source.length)
+        assertClose(500.0, eval(source, 1.0))
+    }
+
+    @Test
+    fun `a source over the length limit fails before parsing`() {
+        val source = "x" + "+x".repeat(499) + "  "
+        assertEquals(1_001, source.length)
+        val failure = assertIs<ParseResult.Failure>(MathExpressionParser.parse(source))
+        assertTrue("too long" in failure.message)
+        assertEquals(1, failure.position)
+    }
+
+    @Test
+    fun `64 nested parentheses parse and 65 fail`() {
+        assertClose(2.0, eval("(".repeat(64) + "x" + ")".repeat(64), 2.0))
+        val failure = assertIs<ParseResult.Failure>(MathExpressionParser.parse("(".repeat(65) + "x" + ")".repeat(65)))
+        assertTrue("too deeply nested" in failure.message)
+    }
+
+    @Test
+    fun `64 nested function calls parse and 65 fail`() {
+        assertClose(2.0, eval("abs(".repeat(64) + "x" + ")".repeat(64), -2.0))
+        val failure = assertIs<ParseResult.Failure>(MathExpressionParser.parse("sin(".repeat(65) + "x" + ")".repeat(65)))
+        assertTrue("too deeply nested" in failure.message)
+    }
+
+    @Test
+    fun `64 nested signs parse and 65 fail`() {
+        assertClose(2.0, eval("-".repeat(64) + "x", 2.0))
+        assertIs<ParseResult.Failure>(MathExpressionParser.parse("-".repeat(65) + "x"))
+    }
+
+    @Test
+    fun `hostile nesting fails without throwing`() {
+        assertIs<ParseResult.Failure>(MathExpressionParser.parse("(".repeat(1_000)))
+        assertIs<ParseResult.Failure>(MathExpressionParser.parse("|".repeat(1_000)))
+        // A long power tower is not nesting by groups; the length limit keeps it stack-safe.
+        assertIs<ParseResult.Success>(MathExpressionParser.parse("x^".repeat(499) + "x"))
+    }
 }

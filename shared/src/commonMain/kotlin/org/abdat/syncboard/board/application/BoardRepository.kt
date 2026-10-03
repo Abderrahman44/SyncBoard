@@ -3,6 +3,7 @@ package org.abdat.syncboard.board.application
 import kotlinx.coroutines.flow.Flow
 import org.abdat.syncboard.board.domain.BoardContent
 import org.abdat.syncboard.board.domain.BoardSummary
+import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.domain.CanvasItem
 import org.abdat.syncboard.board.domain.IndexedItem
 import org.abdat.syncboard.kernel.BoardId
@@ -12,7 +13,7 @@ import org.abdat.syncboard.kernel.ItemId
 interface BoardRepository {
     fun observeBoards(): Flow<List<BoardSummary>>
     fun observeBoard(boardId: BoardId): Flow<BoardContent>
-    suspend fun createBoard(title: String): BoardId
+    suspend fun createBoard(title: BoardTitle): BoardId
     fun newItemId(): ItemId
     suspend fun upsert(boardId: BoardId, item: CanvasItem)
     suspend fun insert(boardId: BoardId, item: CanvasItem, index: Int)

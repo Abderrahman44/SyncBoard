@@ -1,4 +1,4 @@
-package org.abdat.syncboard.discovery.domain
+package org.abdat.syncboard.kernel
 
 /** A LAN endpoint in `ipv4:port` form, used as the manual-join fallback when mDNS is blocked. */
 data class HostAddress(val host: String, val port: Int) {

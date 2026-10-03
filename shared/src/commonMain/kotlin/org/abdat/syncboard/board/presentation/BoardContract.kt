@@ -9,7 +9,7 @@ import org.abdat.syncboard.board.domain.CanvasItem
 import org.abdat.syncboard.board.domain.PenKind
 import org.abdat.syncboard.board.domain.ShapeKind
 import org.abdat.syncboard.board.domain.StrokeWidth
-import org.abdat.syncboard.discovery.domain.HostAddress
+import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.ItemId

@@ -1,6 +1,6 @@
 package org.abdat.syncboard.session.domain
 
-import org.abdat.syncboard.discovery.domain.HostAddress
+import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.Point
@@ -11,8 +11,8 @@ enum class SessionRole { Host, Student }
 /** A collaborative session advertised on the LAN. One session edits exactly one board. */
 data class Session(
     val id: SessionId,
-    val name: String,
-    val hostName: String,
+    val name: SessionName,
+    val hostName: DisplayName,
     val participantCount: Int,
     val address: HostAddress,
     val boardId: BoardId,
@@ -21,14 +21,14 @@ data class Session(
 
 /** Identity of this device on the LAN. */
 data class LocalDevice(
-    val name: String,
+    val name: DisplayName,
     val address: HostAddress,
     val networkName: String?,
 )
 
 data class Peer(
     val id: PeerId,
-    val name: String,
+    val name: DisplayName,
     val role: SessionRole,
     val canDraw: Boolean,
     /** Index into the presence palette; stable for the lifetime of the session. */

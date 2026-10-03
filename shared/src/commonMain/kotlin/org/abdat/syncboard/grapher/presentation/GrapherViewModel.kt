@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.abdat.syncboard.board.application.EditContext
 import org.abdat.syncboard.board.domain.BoardEdit
+import org.abdat.syncboard.board.domain.BoardLimits
 import org.abdat.syncboard.board.domain.GraphCurve
 import org.abdat.syncboard.board.domain.GraphViewport
 import org.abdat.syncboard.grapher.application.InsertGraphUseCase
@@ -37,13 +38,11 @@ data class GrapherUiState(
     val rows: ImmutableList<ExpressionRowUi> = persistentListOf(),
     val viewport: GraphViewport = GraphViewport(),
     val isInserting: Boolean = false,
+    /** One row per graph curve, so the row count follows [BoardLimits.maxGraphCurves]. */
+    val maxRows: Int = BoardLimits().maxGraphCurves,
 ) {
-    val canAddRow: Boolean get() = rows.size < MAX_ROWS
+    val canAddRow: Boolean get() = rows.size < maxRows
     val canInsert: Boolean get() = !isInserting && rows.any { it.expression != null }
-
-    companion object {
-        const val MAX_ROWS = 6
-    }
 }
 
 sealed interface GrapherEvent {
@@ -63,11 +62,14 @@ sealed interface GrapherAction {
 class GrapherViewModel(
     private val parse: ParseExpressionUseCase,
     private val insertGraph: InsertGraphUseCase,
+    limits: BoardLimits = BoardLimits(),
 ) : ViewModel() {
 
     private var nextId = 0
 
-    private val mutableState = MutableStateFlow(GrapherUiState(rows = persistentListOf(row("x^2 + 1", InkColor.Red))))
+    private val mutableState = MutableStateFlow(
+        GrapherUiState(rows = persistentListOf(row("x^2 + 1", InkColor.Red)), maxRows = limits.maxGraphCurves),
+    )
     val state: StateFlow<GrapherUiState> = mutableState.asStateFlow()
 
     private val eventChannel = Channel<GrapherEvent>(Channel.BUFFERED)

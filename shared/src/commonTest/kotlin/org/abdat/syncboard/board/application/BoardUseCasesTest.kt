@@ -10,7 +10,13 @@ import kotlinx.coroutines.test.runTest
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
 import org.abdat.syncboard.board.domain.BoardEdit
 import org.abdat.syncboard.board.domain.BoardError
+import org.abdat.syncboard.board.domain.BoardLimits
 import org.abdat.syncboard.board.domain.CanvasItem
+import org.abdat.syncboard.board.domain.FreehandStroke
+import org.abdat.syncboard.board.domain.FunctionGraph
+import org.abdat.syncboard.board.domain.GraphCurve
+import org.abdat.syncboard.board.domain.GraphViewport
+import org.abdat.syncboard.board.domain.StrokeWidth
 import org.abdat.syncboard.board.domain.TextItem
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.Bounds
@@ -37,6 +43,48 @@ class BoardUseCasesTest {
         val error = addItem(readOnly) { label(it, 0f) }.exceptionOrNull()
         assertIs<BoardError.ReadOnly>(error)
         assertTrue(items().isEmpty())
+    }
+
+    @Test
+    fun `a stroke with too many points is refused`() = runTest {
+        val error = addItem(editable) { id ->
+            FreehandStroke(id, List(20_001) { Point(it.toFloat(), 0f) }, InkColor.Black, StrokeWidth.Medium)
+        }.exceptionOrNull()
+        assertEquals(BoardError.TooLarge.Limit.StrokePoints, assertIs<BoardError.TooLarge>(error).limit)
+        assertTrue(items().isEmpty())
+    }
+
+    @Test
+    fun `a full board refuses new items`() = runTest {
+        val small = AddItemUseCase(boards, BoardLimits(maxItems = 3))
+        repeat(3) { i -> small(editable) { label(it, i * 20f) }.getOrThrow() }
+        val error = small(editable) { label(it, 100f) }.exceptionOrNull()
+        assertEquals(BoardError.TooLarge.Limit.Items, assertIs<BoardError.TooLarge>(error).limit)
+        assertEquals(3, items().size)
+    }
+
+    @Test
+    fun `updating an item to a non-finite position is refused`() = runTest {
+        val item = add(0f) as TextItem
+        val moved = item.copy(bounds = Bounds(Float.NaN, 0f, 10f, 10f))
+        val error = UpdateItemUseCase(boards)(editable, moved).exceptionOrNull()
+        assertEquals(BoardError.TooLarge.Limit.Coordinates, assertIs<BoardError.TooLarge>(error).limit)
+        assertEquals(listOf<CanvasItem>(item), items())
+    }
+
+    @Test
+    fun `a graph with seven curves is refused`() = runTest {
+        val error = addItem(editable) { id ->
+            FunctionGraph(id, List(7) { GraphCurve("x", InkColor.Blue) }, GraphViewport(), Bounds(0f, 0f, 100f, 100f))
+        }.exceptionOrNull()
+        assertEquals(BoardError.TooLarge.Limit.GraphCurves, assertIs<BoardError.TooLarge>(error).limit)
+        assertTrue(items().isEmpty())
+    }
+
+    @Test
+    fun `read-only wins over size limits`() = runTest {
+        val error = addItem(readOnly) { id -> TextItem(id, "a".repeat(10_001), Bounds(0f, 0f, 1f, 1f), InkColor.Black) }.exceptionOrNull()
+        assertIs<BoardError.ReadOnly>(error)
     }
 
     @Test

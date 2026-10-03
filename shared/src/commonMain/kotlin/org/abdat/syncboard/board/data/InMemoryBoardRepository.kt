@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.update
 import org.abdat.syncboard.board.application.BoardRepository
 import org.abdat.syncboard.board.domain.BoardContent
 import org.abdat.syncboard.board.domain.BoardSummary
+import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.domain.CanvasItem
 import org.abdat.syncboard.board.domain.IndexedItem
 import org.abdat.syncboard.kernel.BoardId
@@ -18,7 +19,7 @@ import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.session.data.FakeLan
 
 /**
- * Board storage kept in memory. It is replaced by a Room-backed repository in the persistence
+ * Board storage kept in memory. It is replaced by a SQLDelight-backed repository in the persistence
  * change, behind the same [BoardRepository] port.
  */
 class InMemoryBoardRepository(
@@ -28,7 +29,7 @@ class InMemoryBoardRepository(
 
     private data class StoredBoard(
         val id: BoardId,
-        val title: String,
+        val title: BoardTitle,
         val editedAt: Long,
         val isLive: Boolean,
         val items: List<CanvasItem>,
@@ -45,16 +46,18 @@ class InMemoryBoardRepository(
 
     override fun observeBoard(boardId: BoardId): Flow<BoardContent> = boards
         .onStart { ensureExists(boardId) }
-        .map { all -> all[boardId]?.let { BoardContent(it.id, it.title, it.items) } ?: BoardContent(boardId, "Untitled board", emptyList()) }
+        .map { all -> all[boardId]?.let { BoardContent(it.id, it.title, it.items) } ?: BoardContent(boardId, BoardTitle.UNTITLED, emptyList()) }
         .distinctUntilChanged()
 
-    override suspend fun createBoard(title: String): BoardId {
+    override suspend fun createBoard(title: BoardTitle): BoardId {
         val id = BoardId("board-${newToken()}")
         boards.update { it + (id to StoredBoard(id, title, now(), isLive = false, items = emptyList())) }
         return id
     }
 
-    override fun newItemId(): ItemId = ItemId(newToken())
+    /** A random UUID in canonical form, so ids made on different devices never collide. */
+    @OptIn(ExperimentalUuidApi::class)
+    override fun newItemId(): ItemId = ItemId(Uuid.random().toString())
 
     override suspend fun upsert(boardId: BoardId, item: CanvasItem) = edit(boardId) { items ->
         val index = items.indexOfFirst { it.id == item.id }
@@ -84,11 +87,11 @@ class InMemoryBoardRepository(
     }
 
     private fun ensureExists(boardId: BoardId) = boards.update { all ->
-        if (boardId in all) all else all + (boardId to StoredBoard(boardId, "Untitled board", now(), false, emptyList()))
+        if (boardId in all) all else all + (boardId to StoredBoard(boardId, BoardTitle.UNTITLED, now(), false, emptyList()))
     }
 
     private fun edit(boardId: BoardId, transform: (List<CanvasItem>) -> List<CanvasItem>) = boards.update { all ->
-        val board = all[boardId] ?: StoredBoard(boardId, "Untitled board", now(), false, emptyList())
+        val board = all[boardId] ?: StoredBoard(boardId, BoardTitle.UNTITLED, now(), false, emptyList())
         all + (boardId to board.copy(items = transform(board.items), editedAt = now()))
     }
 
@@ -102,16 +105,19 @@ class InMemoryBoardRepository(
         private const val HOUR = 3_600_000L
         private const val DAY = 24 * HOUR
 
+        /** Seed titles are constants, so a typo fails at startup (design D2). */
+        private fun title(raw: String) = BoardTitle.parse(raw).getOrThrow()
+
         private fun seedBoards(now: Long): Map<BoardId, StoredBoard> = listOf(
-            StoredBoard(BoardId("calculus"), "Calculus — Limits", now - 2 * HOUR, true, DemoContent.calculus("calculus")),
-            StoredBoard(BoardId("kinematics"), "Kinematics lab", now - DAY, false, DemoContent.kinematics("kinematics")),
-            StoredBoard(BoardId("vectors"), "Vectors revision", now - 3 * DAY, false, DemoContent.vectors("vectors")),
-            StoredBoard(BoardId("solids"), "Solids & volumes", now - 7 * DAY, false, DemoContent.solids("solids")),
-            StoredBoard(BoardId("quadratics"), "Quadratics", now - 14 * DAY, false, DemoContent.quadratics("quadratics")),
-            StoredBoard(BoardId("trig"), "Trigonometry", now - 21 * DAY, false, DemoContent.trigonometry("trig")),
+            StoredBoard(BoardId("calculus"), title("Calculus — Limits"), now - 2 * HOUR, true, DemoContent.calculus("calculus")),
+            StoredBoard(BoardId("kinematics"), title("Kinematics lab"), now - DAY, false, DemoContent.kinematics("kinematics")),
+            StoredBoard(BoardId("vectors"), title("Vectors revision"), now - 3 * DAY, false, DemoContent.vectors("vectors")),
+            StoredBoard(BoardId("solids"), title("Solids & volumes"), now - 7 * DAY, false, DemoContent.solids("solids")),
+            StoredBoard(BoardId("quadratics"), title("Quadratics"), now - 14 * DAY, false, DemoContent.quadratics("quadratics")),
+            StoredBoard(BoardId("trig"), title("Trigonometry"), now - 21 * DAY, false, DemoContent.trigonometry("trig")),
         ).plus(
             FakeLan.sessions.map { remote ->
-                StoredBoard(remote.session.boardId, remote.session.name, now, true, DemoContent.kinematics(remote.session.boardId.value))
+                StoredBoard(remote.session.boardId, title(remote.session.name.value), now, true, DemoContent.kinematics(remote.session.boardId.value))
             },
         ).associateBy { it.id }
     }

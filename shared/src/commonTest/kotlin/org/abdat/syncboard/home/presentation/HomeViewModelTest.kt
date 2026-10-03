@@ -25,6 +25,7 @@ import org.abdat.syncboard.board.data.InMemoryBoardRepository
 import org.abdat.syncboard.discovery.application.ObserveNearbySessionsUseCase
 import org.abdat.syncboard.discovery.data.FakeDiscoveryRepository
 import org.abdat.syncboard.kernel.BoardId
+import org.abdat.syncboard.kernel.InvalidText
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.application.GetLocalDeviceUseCase
 import org.abdat.syncboard.session.application.HostSessionUseCase
@@ -102,7 +103,18 @@ class HomeViewModelTest {
         viewModel.onAction(HomeAction.HostNameChanged(" "))
         viewModel.onAction(HomeAction.StartHosting)
         runCurrent()
-        assertEquals(HostNameError.Blank, viewModel.state.value.hostForm?.nameError)
+        assertEquals(InvalidText.Reason.Blank, viewModel.state.value.hostForm?.nameError)
+    }
+
+    @Test
+    fun `hosting with a line break in the name shows the bad character error`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenHostForm)
+        viewModel.onAction(HomeAction.HostNameChanged("Physics\n2B"))
+        viewModel.onAction(HomeAction.StartHosting)
+        runCurrent()
+        assertEquals(InvalidText.Reason.BadCharacter, viewModel.state.value.hostForm?.nameError)
+        assertEquals(Route.Home, navigator.current)
     }
 
     @Test

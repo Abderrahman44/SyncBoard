@@ -2,6 +2,8 @@ package org.abdat.syncboard
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -12,9 +14,10 @@ import kotlin.test.fail
  *
  *   ui ──▶ presentation ──▶ application ──▶ domain ◀── data
  *
- * Features may use each other's inner layers (the session domain uses the discovery domain),
- * never an outer one. `kernel` is the shared kernel, `designsystem` knows no feature, and only
- * `app` (the composition root) wires `data` adapters in.
+ * Features may use each other's inner layers (the discovery domain uses the session domain),
+ * never an outer one, and feature domains never depend on each other in a cycle. `kernel` is
+ * the shared kernel, `designsystem` knows no feature, and only `app` (the composition root)
+ * wires `data` adapters in.
  */
 class ArchitectureTest {
 
@@ -39,6 +42,21 @@ class ArchitectureTest {
             forbidden = anyFeature("application", "data", "presentation", "ui") +
                 listOf("$app.app", "$app.designsystem", "androidx.", "org.jetbrains.compose", "kotlinx.coroutines", "kotlinx.serialization"),
         )
+    }
+
+    @Test
+    fun `feature domains do not depend on each other cyclically`() {
+        val cycle = findCycle(domainDependencies())
+        if (cycle != null) fail("Feature domains form a cycle: ${cycle.joinToString(" → ")}")
+    }
+
+    @Test
+    fun `cycle check catches a two-feature cycle`() {
+        assertEquals(
+            listOf("session", "discovery", "session"),
+            findCycle(mapOf("session" to setOf("discovery"), "discovery" to setOf("session"))),
+        )
+        assertNull(findCycle(mapOf("session" to emptySet(), "discovery" to setOf("session"))))
     }
 
     @Test
@@ -88,14 +106,40 @@ class ArchitectureTest {
     }
 
     private fun assertPackage(dir: String, forbidden: List<String>, allowed: List<String> = emptyList()) {
-        val files = File(root, dir).walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
-        val violations = files.flatMap { file ->
-            file.readLines()
-                .filter { it.startsWith("import ") }
-                .map { it.removePrefix("import ").substringBefore(" as ").trim() }
+        val violations = imports(dir).flatMap { (file, imports) ->
+            imports
                 .filter { import -> forbidden.any { import.startsWith(it) } && allowed.none { import.startsWith(it) } }
                 .map { "${file.relativeTo(root)}: $it" }
         }
         if (violations.isNotEmpty()) fail("'$dir' breaks the dependency rule:\n" + violations.joinToString("\n"))
+    }
+
+    private fun imports(dir: String): List<Pair<File, List<String>>> =
+        File(root, dir).walkTopDown().filter { it.isFile && it.extension == "kt" }.map { file ->
+            file to file.readLines()
+                .filter { it.startsWith("import ") }
+                .map { it.removePrefix("import ").substringBefore(" as ").trim() }
+        }.toList()
+
+    /** Feature → the other features whose `domain` its own `domain` imports. */
+    private fun domainDependencies(): Map<String, Set<String>> = features.associateWith { feature ->
+        imports("$feature/domain").flatMap { it.second }
+            .mapNotNull { import -> features.firstOrNull { it != feature && import.startsWith("$app.$it.domain.") } }
+            .toSet()
+    }
+
+    /** Depth-first search; returns one cycle as a path that starts and ends on the same node. */
+    private fun findCycle(graph: Map<String, Set<String>>): List<String>? {
+        val done = mutableSetOf<String>()
+        val path = mutableListOf<String>()
+        fun visit(node: String): List<String>? {
+            if (node in path) return path.drop(path.indexOf(node)) + node
+            if (!done.add(node)) return null
+            path += node
+            graph[node].orEmpty().forEach { next -> visit(next)?.let { return it } }
+            path.removeAt(path.lastIndex)
+            return null
+        }
+        return graph.keys.firstNotNullOfOrNull(::visit)
     }
 }

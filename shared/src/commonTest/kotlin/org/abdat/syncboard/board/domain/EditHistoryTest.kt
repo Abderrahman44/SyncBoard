@@ -46,6 +46,14 @@ class EditHistoryTest {
     }
 
     @Test
+    fun `the default history keeps the last 100 of 101 edits`() {
+        val history = EditHistory()
+        (1..101).forEach { history.record(added(it)) }
+        (101 downTo 2).forEach { assertEquals(added(it), history.undo()) }
+        assertNull(history.undo())
+    }
+
+    @Test
     fun `flags reflect the stacks`() {
         val history = EditHistory()
         assertFalse(history.canUndo)

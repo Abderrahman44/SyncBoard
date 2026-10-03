@@ -10,7 +10,7 @@ sealed interface BoardEdit {
 }
 
 /** Local undo/redo stacks. Only the user's own edits are recorded, never remote ones. */
-class EditHistory(private val limit: Int = 100) {
+class EditHistory(private val limit: Int = BoardLimits().undoDepth) {
     private val undoStack = ArrayDeque<BoardEdit>()
     private val redoStack = ArrayDeque<BoardEdit>()
 

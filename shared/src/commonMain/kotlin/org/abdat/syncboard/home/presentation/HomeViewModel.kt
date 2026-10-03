@@ -17,6 +17,7 @@ import org.abdat.syncboard.app.navigation.Route
 import org.abdat.syncboard.board.application.CreateBoardUseCase
 import org.abdat.syncboard.board.application.ObserveBoardsUseCase
 import org.abdat.syncboard.discovery.application.ObserveNearbySessionsUseCase
+import org.abdat.syncboard.kernel.InvalidText
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.application.GetLocalDeviceUseCase
 import org.abdat.syncboard.session.application.HostSessionUseCase
@@ -133,10 +134,7 @@ class HomeViewModel(
                     navigator.navigate(Route.Board(session.boardId, session.id))
                 }
                 .onFailure { error ->
-                    val nameError = (error as? SessionError.InvalidSessionName)?.let {
-                        if (it.reason == SessionError.InvalidSessionName.Reason.Blank) HostNameError.Blank else HostNameError.TooLong
-                    }
-                    updateHostForm { it.copy(isStarting = false, nameError = nameError) }
+                    updateHostForm { it.copy(isStarting = false, nameError = (error as? InvalidText)?.reason) }
                 }
         }
     }

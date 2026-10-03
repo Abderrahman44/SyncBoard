@@ -1,4 +1,4 @@
-package org.abdat.syncboard.discovery.domain
+package org.abdat.syncboard.kernel
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

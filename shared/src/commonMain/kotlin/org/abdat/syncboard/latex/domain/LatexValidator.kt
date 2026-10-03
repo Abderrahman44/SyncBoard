@@ -1,12 +1,16 @@
 package org.abdat.syncboard.latex.domain
 
+import org.abdat.syncboard.board.domain.BoardLimits
+
 /**
  * Structural checks that decide whether a LaTeX source is complete enough to insert.
  * Full typesetting is the renderer's job; this only catches what the user must fix.
  */
 object LatexValidator {
 
-    fun validate(source: String): LatexIssue? {
+    /** Checks the length first, so an oversized source is never scanned. */
+    fun validate(source: String, limits: BoardLimits = BoardLimits()): LatexIssue? {
+        if (source.length > limits.maxLatexLength) return LatexIssue.TooLong(limits.maxLatexLength)
         if (source.isBlank()) return LatexIssue.Empty
         var depth = 0
         var i = 0

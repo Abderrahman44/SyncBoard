@@ -37,14 +37,15 @@ import org.abdat.syncboard.designsystem.theme.Elevation
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 import org.abdat.syncboard.home.presentation.HomeAction
 import org.abdat.syncboard.home.presentation.HostFormUi
-import org.abdat.syncboard.home.presentation.HostNameError
-import org.abdat.syncboard.session.application.HostSessionUseCase
 import org.abdat.syncboard.session.domain.LocalDevice
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.tooling.preview.Preview
 import org.abdat.syncboard.designsystem.preview.PreviewDims
 import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
-import org.abdat.syncboard.discovery.domain.HostAddress
+import org.abdat.syncboard.kernel.HostAddress
+import org.abdat.syncboard.kernel.InvalidText
+import org.abdat.syncboard.kernel.TextLimits
+import org.abdat.syncboard.session.domain.DisplayName
 
 /**
  * Hosting asks two questions only: a name and whether students can draw. The address is shown up
@@ -126,8 +127,9 @@ private fun HostForm(
                 keyboardActions = KeyboardActions(onDone = { onAction(HomeAction.StartHosting) }),
             )
             when (form.nameError) {
-                HostNameError.Blank -> FieldError("Give the session a name")
-                HostNameError.TooLong -> FieldError("Keep it under ${HostSessionUseCase.MAX_NAME_LENGTH} characters")
+                InvalidText.Reason.Blank -> FieldError("Give the session a name")
+                InvalidText.Reason.TooLong -> FieldError("Keep it under ${TextLimits().sessionName} characters")
+                InvalidText.Reason.BadCharacter -> FieldError("Use letters, numbers and punctuation only")
                 null -> Unit
             }
         }
@@ -159,7 +161,7 @@ private fun sampleHostForm() = HostFormUi(
 )
 
 private fun sampleHostDevice() = LocalDevice(
-    name = "Marie's iPad",
+    name = DisplayName.parse("Marie's iPad").getOrThrow(),
     address = HostAddress("192.168.1.42", 8080),
     networkName = "Classroom Wi-Fi",
 )

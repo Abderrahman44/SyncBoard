@@ -110,7 +110,7 @@ class BoardViewModel(
         .map { s ->
             s?.cursors.orEmpty().mapNotNull { cursor ->
                 val peer = s?.peers?.firstOrNull { it.id == cursor.peerId } ?: return@mapNotNull null
-                RemoteCursorUi(peer.id, peer.name, peer.presenceSlot, cursor.position)
+                RemoteCursorUi(peer.id, peer.name.value, peer.presenceSlot, cursor.position)
             }.toImmutableList()
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), persistentListOf())
@@ -176,7 +176,7 @@ class BoardViewModel(
         val tool = if (!canEdit && local.tool.editsBoard) Tool.Select else local.tool
         return BoardUiState(
             boardId = route.boardId,
-            title = session?.session?.name ?: board?.title.orEmpty(),
+            title = session?.session?.name?.value ?: board?.title?.value.orEmpty(),
             isLoading = board == null || (route.sessionId != null && session == null),
             role = session?.role,
             connection = session?.connection,

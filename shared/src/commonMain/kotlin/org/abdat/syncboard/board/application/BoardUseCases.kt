@@ -1,11 +1,15 @@
 package org.abdat.syncboard.board.application
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import org.abdat.syncboard.board.domain.BoardContent
 import org.abdat.syncboard.board.domain.BoardEdit
 import org.abdat.syncboard.board.domain.BoardError
+import org.abdat.syncboard.board.domain.BoardLimits
 import org.abdat.syncboard.board.domain.BoardSummary
+import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.domain.CanvasItem
+import org.abdat.syncboard.board.domain.check
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.Point
@@ -24,22 +28,33 @@ class ObserveBoardUseCase(private val boards: BoardRepository) {
 }
 
 class CreateBoardUseCase(private val boards: BoardRepository) {
-    suspend operator fun invoke(title: String = "Untitled board"): BoardId = boards.createBoard(title.ifBlank { "Untitled board" })
+    suspend operator fun invoke(title: BoardTitle = BoardTitle.UNTITLED): BoardId = boards.createBoard(title)
 }
 
 /** Adds a new item; the id is assigned here so callers never invent ids. */
-class AddItemUseCase(private val boards: BoardRepository) {
+class AddItemUseCase(
+    private val boards: BoardRepository,
+    private val limits: BoardLimits = BoardLimits(),
+) {
     suspend operator fun invoke(context: EditContext, build: (ItemId) -> CanvasItem): Result<BoardEdit.Added> {
         if (!context.canEdit) return readOnly()
         val item = build(boards.newItemId())
+        limits.check(item)?.let { return Result.failure(it) }
+        if (boards.observeBoard(context.boardId).first().items.size >= limits.maxItems) {
+            return Result.failure(BoardError.TooLarge(BoardError.TooLarge.Limit.Items))
+        }
         boards.upsert(context.boardId, item)
         return Result.success(BoardEdit.Added(item))
     }
 }
 
-class UpdateItemUseCase(private val boards: BoardRepository) {
+class UpdateItemUseCase(
+    private val boards: BoardRepository,
+    private val limits: BoardLimits = BoardLimits(),
+) {
     suspend operator fun invoke(context: EditContext, item: CanvasItem): Result<Unit> {
         if (!context.canEdit) return readOnly()
+        limits.check(item)?.let { return Result.failure(it) }
         boards.upsert(context.boardId, item)
         return Result.success(Unit)
     }
@@ -83,28 +98,64 @@ class EraseItemsUseCase(private val boards: BoardRepository) {
     }
 }
 
-/** Applies the inverse (undo) or the original (redo) of a recorded [BoardEdit]. */
+/**
+ * Applies the inverse (undo) or the original (redo) of a recorded [BoardEdit].
+ *
+ * Skip rule (domain_design §5.5): a part is applied only where the board still matches the state
+ * the edit (or the undo) left, so undo never overwrites a change someone else made since. Skipped
+ * parts are not errors.
+ */
 class ApplyEditUseCase(private val boards: BoardRepository) {
 
     suspend fun undo(context: EditContext, edit: BoardEdit): Result<Unit> {
         if (!context.canEdit) return readOnly()
-        when (edit) {
-            is BoardEdit.Added -> boards.remove(context.boardId, edit.item.id)
-            is BoardEdit.Removed -> boards.insert(context.boardId, edit.item, edit.index)
-            is BoardEdit.Changed -> boards.upsert(context.boardId, edit.before)
-            is BoardEdit.Batch -> edit.edits.asReversed().forEach { undo(context, it) }
-        }
+        undo(context.boardId, edit, snapshot(context.boardId))
         return Result.success(Unit)
     }
 
     suspend fun redo(context: EditContext, edit: BoardEdit): Result<Unit> {
         if (!context.canEdit) return readOnly()
-        when (edit) {
-            is BoardEdit.Added -> boards.upsert(context.boardId, edit.item)
-            is BoardEdit.Removed -> boards.remove(context.boardId, edit.item.id)
-            is BoardEdit.Changed -> boards.upsert(context.boardId, edit.after)
-            is BoardEdit.Batch -> edit.edits.forEach { redo(context, it) }
-        }
+        redo(context.boardId, edit, snapshot(context.boardId))
         return Result.success(Unit)
+    }
+
+    /** The board's items by id, read once and kept up to date as the parts of a batch apply. */
+    private suspend fun snapshot(boardId: BoardId): MutableMap<ItemId, CanvasItem> =
+        boards.observeBoard(boardId).first().items.associateByTo(mutableMapOf()) { it.id }
+
+    private suspend fun undo(boardId: BoardId, edit: BoardEdit, current: MutableMap<ItemId, CanvasItem>) {
+        when (edit) {
+            is BoardEdit.Added -> if (edit.item.id in current) {
+                boards.remove(boardId, edit.item.id)
+                current.remove(edit.item.id)
+            }
+            is BoardEdit.Removed -> if (edit.item.id !in current) {
+                boards.insert(boardId, edit.item, edit.index)
+                current[edit.item.id] = edit.item
+            }
+            is BoardEdit.Changed -> if (current[edit.after.id] == edit.after) {
+                boards.upsert(boardId, edit.before)
+                current[edit.before.id] = edit.before
+            }
+            is BoardEdit.Batch -> edit.edits.asReversed().forEach { undo(boardId, it, current) }
+        }
+    }
+
+    private suspend fun redo(boardId: BoardId, edit: BoardEdit, current: MutableMap<ItemId, CanvasItem>) {
+        when (edit) {
+            is BoardEdit.Added -> if (edit.item.id !in current) {
+                boards.upsert(boardId, edit.item)
+                current[edit.item.id] = edit.item
+            }
+            is BoardEdit.Removed -> if (edit.item.id in current) {
+                boards.remove(boardId, edit.item.id)
+                current.remove(edit.item.id)
+            }
+            is BoardEdit.Changed -> if (current[edit.before.id] == edit.before) {
+                boards.upsert(boardId, edit.after)
+                current[edit.after.id] = edit.after
+            }
+            is BoardEdit.Batch -> edit.edits.forEach { redo(boardId, it, current) }
+        }
     }
 }

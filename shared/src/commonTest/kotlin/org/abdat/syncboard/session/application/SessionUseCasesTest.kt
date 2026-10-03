@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
+import org.abdat.syncboard.kernel.InvalidText
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
@@ -32,23 +33,30 @@ class SessionUseCasesTest {
     @Test
     fun `hosting with a blank name fails`() = runTest {
         val error = HostSessionUseCase(sessions, boards)("   ", studentsCanDraw = true).exceptionOrNull()
-        assertEquals(SessionError.InvalidSessionName.Reason.Blank, assertIs<SessionError.InvalidSessionName>(error).reason)
+        assertEquals(InvalidText.Reason.Blank, assertIs<InvalidText>(error).reason)
     }
 
     @Test
     fun `hosting with a name over 40 characters fails`() = runTest {
         val error = HostSessionUseCase(sessions, boards)("x".repeat(41), studentsCanDraw = true).exceptionOrNull()
-        assertEquals(SessionError.InvalidSessionName.Reason.TooLong, assertIs<SessionError.InvalidSessionName>(error).reason)
+        assertEquals(InvalidText.Reason.TooLong, assertIs<InvalidText>(error).reason)
+    }
+
+    @Test
+    fun `hosting with a line break in the name fails`() = runTest {
+        val error = HostSessionUseCase(sessions, boards)("Physics\n2B", studentsCanDraw = true).exceptionOrNull()
+        assertEquals(InvalidText.Reason.BadCharacter, assertIs<InvalidText>(error).reason)
+        assertTrue(boards.observeBoards().first().isEmpty(), "no board is created for an invalid name")
     }
 
     @Test
     fun `hosting creates a board then starts the session`() = runTest {
         val session = HostSessionUseCase(sessions, boards)("  Physics 2B ", studentsCanDraw = false).getOrThrow()
-        assertEquals("Physics 2B", session.name)
+        assertEquals("Physics 2B", session.name.value)
         assertFalse(session.studentsCanDraw)
         val created = boards.observeBoards().first().single()
         assertEquals(session.boardId, created.id)
-        assertEquals("Physics 2B", created.title)
+        assertEquals("Physics 2B", created.title.value)
     }
 
     @Test

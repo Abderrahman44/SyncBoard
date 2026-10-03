@@ -11,6 +11,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
+import org.abdat.syncboard.board.domain.BoardLimits
 
 /** A compiled single-variable function y = f(x). */
 fun interface MathExpression {
@@ -35,6 +36,9 @@ sealed interface ParseResult {
  * primary := number | 'x' | constant | function '(' sum ')' | '(' sum ')' | '|' sum '|'
  * ```
  * Implicit multiplication covers `2x`, `3(x+1)` and `x sin(x)`.
+ *
+ * Sources over [BoardLimits.maxExpressionLength] fail before parsing. Groups (which include a
+ * function's parentheses) and signs may nest [BoardLimits.maxExpressionDepth] levels deep.
  */
 object MathExpressionParser {
 
@@ -45,10 +49,11 @@ object MathExpressionParser {
     private val constants = mapOf("pi" to PI, "e" to E)
     private val knownNames = (functions.keys + constants.keys + "x").sortedByDescending { it.length }
 
-    fun parse(source: String): ParseResult {
+    fun parse(source: String, limits: BoardLimits = BoardLimits()): ParseResult {
+        if (source.length > limits.maxExpressionLength) return ParseResult.Failure("Expression is too long", 1)
         if (source.isBlank()) return ParseResult.Failure("Enter a function of x", 1)
         return try {
-            val parser = Parser(source)
+            val parser = Parser(source, limits.maxExpressionDepth)
             val expression = parser.parseSum()
             parser.expectEnd()
             ParseResult.Success(expression)
@@ -59,8 +64,9 @@ object MathExpressionParser {
 
     private class SyntaxError(override val message: String, val position: Int) : Exception(message)
 
-    private class Parser(private val src: String) {
+    private class Parser(private val src: String, private val maxDepth: Int) {
         private var pos = 0
+        private var depth = 0
 
         fun expectEnd() {
             skipSpaces()
@@ -97,10 +103,10 @@ object MathExpressionParser {
             skipSpaces()
             if (peek() == '-') {
                 pos++
-                val inner = parseUnary()
+                val inner = nested { parseUnary() }
                 return MathExpression { -inner.evaluate(it) }
             }
-            if (peek() == '+') { pos++; return parseUnary() }
+            if (peek() == '+') { pos++; return nested { parseUnary() } }
             return parsePower()
         }
 
@@ -128,7 +134,7 @@ object MathExpressionParser {
         private fun group(close: Char): MathExpression {
             val open = pos
             pos++
-            val inner = parseSum()
+            val inner = nested { parseSum() }
             skipSpaces()
             if (peek() != close) throw SyntaxError("Missing closing “$close”", open)
             pos++
@@ -162,6 +168,17 @@ object MathExpressionParser {
             }
             constants[name]?.let { value -> return MathExpression { value } }
             return MathExpression { it }
+        }
+
+        /** Runs [parse] one level deeper; fails instead of overflowing the stack on hostile input. */
+        private inline fun <T> nested(parse: () -> T): T {
+            if (depth == maxDepth) throw SyntaxError("Expression is too deeply nested", pos)
+            depth++
+            try {
+                return parse()
+            } finally {
+                depth--
+            }
         }
 
         private fun startsPrimary(c: Char) = c.isDigit() || c == '.' || c == '(' || c.isLetter()

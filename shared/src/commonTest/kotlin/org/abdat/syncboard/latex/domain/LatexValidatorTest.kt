@@ -43,4 +43,15 @@ class LatexValidatorTest {
     fun `escaped braces do not count`() {
         assertNull(LatexValidator.validate("\\{ x \\}"))
     }
+
+    @Test
+    fun `a source at the length limit is checked normally`() {
+        assertNull(LatexValidator.validate("x".repeat(5_000)))
+    }
+
+    @Test
+    fun `a source over the length limit is TooLong before any other check`() {
+        assertEquals(LatexIssue.TooLong(5_000), LatexValidator.validate("x".repeat(5_001)))
+        assertEquals(LatexIssue.TooLong(5_000), LatexValidator.validate("{".repeat(5_001)))
+    }
 }

@@ -45,6 +45,7 @@ import kotlin.time.ExperimentalTime
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import org.abdat.syncboard.board.domain.BoardSummary
+import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.ui.BoardThumbnail
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.adaptive.LocalLayoutMode
@@ -75,11 +76,13 @@ import org.abdat.syncboard.home.presentation.NearbySessionUi
 import androidx.compose.ui.tooling.preview.Preview
 import org.abdat.syncboard.designsystem.preview.PreviewDims
 import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
-import org.abdat.syncboard.discovery.domain.HostAddress
+import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.SessionId
+import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.LocalDevice
 import org.abdat.syncboard.session.domain.Session
+import org.abdat.syncboard.session.domain.SessionName
 import org.jetbrains.compose.resources.DrawableResource
 
 /**
@@ -189,7 +192,7 @@ private fun Sidebar(state: HomeUiState, onAction: (HomeAction) -> Unit, modifier
             SbIcon(SbIcons.Monitor, null, tint = colors.onSurfaceMuted, size = 20.dp)
             Column {
                 Text("This device", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
-                Text(state.device.name, style = SyncBoardTheme.typography.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(state.device.name.value, style = SyncBoardTheme.typography.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(state.device.address.host, style = SyncBoardTheme.typography.caption.copy(fontFamily = SyncBoardTheme.typography.mono.fontFamily), color = colors.onSurfaceMuted)
             }
         }
@@ -262,9 +265,9 @@ private fun NearbySessionCard(item: NearbySessionUi, dense: Boolean, onAction: (
     val colors = SyncBoardTheme.colors
     val session = item.session
     SessionCard(
-        title = session.name,
-        subtitle = "${session.hostName} · ${session.participantCount} ${if (session.participantCount == 1) "person" else "people"}",
-        avatar = AvatarData(session.id.value, initialsOf(session.hostName), colors.presence(session.id.value.hashCode())),
+        title = session.name.value,
+        subtitle = "${session.hostName.value} · ${session.participantCount} ${if (session.participantCount == 1) "person" else "people"}",
+        avatar = AvatarData(session.id.value, initialsOf(session.hostName.value), colors.presence(session.id.value.hashCode())),
         status = when (item.status) {
             JoinStatus.Idle -> SessionCardStatus.Idle
             JoinStatus.Connecting -> SessionCardStatus.Connecting
@@ -354,7 +357,7 @@ private fun BoardGrid(
         }
         items(boards, key = { it.id.value }) { board ->
             BoardCard(
-                title = board.title,
+                title = board.title.value,
                 subtitle = editedLabel(board.editedAtEpochMillis),
                 live = board.isLive,
                 onClick = { onAction(HomeAction.OpenBoard(board.id)) },
@@ -405,7 +408,7 @@ private fun editedLabel(editedAtEpochMillis: Long): String {
 }
 
 private fun sampleHomeDevice() = LocalDevice(
-    name = "Amina's Device",
+    name = DisplayName.parse("Amina's Device").getOrThrow(),
     address = HostAddress("192.168.1.15", 8080),
     networkName = "Campus Wi-Fi",
 )
@@ -418,8 +421,8 @@ private fun sampleHomeStatePopulated() = HomeUiState(
         NearbySessionUi(
             Session(
                 id = SessionId("sess-1"),
-                name = "Linear Algebra 101",
-                hostName = "Marie",
+                name = SessionName.parse("Linear Algebra 101").getOrThrow(),
+                hostName = DisplayName.parse("Marie").getOrThrow(),
                 participantCount = 12,
                 address = HostAddress("192.168.1.42", 8080),
                 boardId = BoardId("b1"),
@@ -430,8 +433,8 @@ private fun sampleHomeStatePopulated() = HomeUiState(
         NearbySessionUi(
             Session(
                 id = SessionId("sess-2"),
-                name = "Physics Lab - Mechanics",
-                hostName = "Prof. Chen",
+                name = SessionName.parse("Physics Lab - Mechanics").getOrThrow(),
+                hostName = DisplayName.parse("Prof. Chen").getOrThrow(),
                 participantCount = 6,
                 address = HostAddress("192.168.1.55", 8080),
                 boardId = BoardId("b2"),
@@ -441,8 +444,8 @@ private fun sampleHomeStatePopulated() = HomeUiState(
         ),
     ),
     boards = persistentListOf(
-        BoardSummary(BoardId("b1"), "Vectors & Planes", 1727788800000L, false, persistentListOf()),
-        BoardSummary(BoardId("b2"), "Complex Analysis", 1727702400000L, false, persistentListOf()),
+        BoardSummary(BoardId("b1"), BoardTitle.parse("Vectors & Planes").getOrThrow(), 1727788800000L, false, persistentListOf()),
+        BoardSummary(BoardId("b2"), BoardTitle.parse("Complex Analysis").getOrThrow(), 1727702400000L, false, persistentListOf()),
     ),
 )
 

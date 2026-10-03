@@ -285,7 +285,11 @@ internal fun LatexIssue.message(): String = when (this) {
     is LatexIssue.UnexpectedClosingBrace -> "Unexpected } at position $position"
     is LatexIssue.IncompleteCommand -> "Incomplete command after \\ at position $position"
     is LatexIssue.MissingScript -> if (symbol == '^') "Missing exponent after ^" else "Missing subscript after _"
+    is LatexIssue.TooLong -> "Formula is too long (max ${max.withThousands()} characters)"
 }
+
+/** 5000 → "5,000". */
+private fun Int.withThousands(): String = toString().reversed().chunked(3).joinToString(",").reversed()
 
 private fun sampleLatexState() = LatexEditorUiState(
     text = "\\int_{0}^{\\infty} e^{-x^2} dx = \\frac{\\sqrt{\\pi}}{2}",

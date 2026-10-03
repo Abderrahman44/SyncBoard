@@ -79,7 +79,7 @@ internal fun connectionChipState(connection: ConnectionStatus?, role: SessionRol
     }
 }
 
-internal fun Peer.avatar(colors: SyncBoardColors) = AvatarData(id.value, initialsOf(name), colors.presence(presenceSlot))
+internal fun Peer.avatar(colors: SyncBoardColors) = AvatarData(id.value, initialsOf(name.value), colors.presence(presenceSlot))
 
 internal fun Peer.subtitle(): String = when {
     role == SessionRole.Host -> "Host"

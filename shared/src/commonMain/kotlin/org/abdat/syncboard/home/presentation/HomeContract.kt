@@ -4,6 +4,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import org.abdat.syncboard.board.domain.BoardSummary
 import org.abdat.syncboard.kernel.BoardId
+import org.abdat.syncboard.kernel.InvalidText
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.domain.LocalDevice
 import org.abdat.syncboard.session.domain.Session
@@ -22,12 +23,10 @@ data class ManualJoinUi(
     val isConnecting: Boolean = false,
 )
 
-enum class HostNameError { Blank, TooLong }
-
 data class HostFormUi(
     val name: String,
     val studentsCanDraw: Boolean = true,
-    val nameError: HostNameError? = null,
+    val nameError: InvalidText.Reason? = null,
     val isStarting: Boolean = false,
 )
 

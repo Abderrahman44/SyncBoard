@@ -2,7 +2,8 @@ package org.abdat.syncboard.session.application
 
 import kotlinx.coroutines.flow.Flow
 import org.abdat.syncboard.board.application.BoardRepository
-import org.abdat.syncboard.discovery.domain.HostAddress
+import org.abdat.syncboard.board.domain.BoardTitle
+import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.SessionId
@@ -10,28 +11,26 @@ import org.abdat.syncboard.session.domain.BoardSession
 import org.abdat.syncboard.session.domain.LocalDevice
 import org.abdat.syncboard.session.domain.Session
 import org.abdat.syncboard.session.domain.SessionError
+import org.abdat.syncboard.session.domain.SessionName
 import org.abdat.syncboard.session.domain.SessionRole
 
 class GetLocalDeviceUseCase(private val devices: DeviceRepository) {
     operator fun invoke(): LocalDevice = devices.localDevice()
 }
 
-/** Validates the name, creates a board when hosting from scratch, then starts the host. */
+/**
+ * Validates the name, creates a board when hosting from scratch, then starts the host.
+ * An invalid name fails with [org.abdat.syncboard.kernel.InvalidText].
+ */
 class HostSessionUseCase(
     private val sessions: SessionRepository,
     private val boards: BoardRepository,
 ) {
     suspend operator fun invoke(name: String, studentsCanDraw: Boolean, boardId: BoardId? = null): Result<Session> {
-        val trimmed = name.trim()
-        return when {
-            trimmed.isEmpty() -> Result.failure(SessionError.InvalidSessionName(SessionError.InvalidSessionName.Reason.Blank))
-            trimmed.length > MAX_NAME_LENGTH -> Result.failure(SessionError.InvalidSessionName(SessionError.InvalidSessionName.Reason.TooLong))
-            else -> sessions.host(trimmed, studentsCanDraw, boardId ?: boards.createBoard(trimmed))
-        }
-    }
-
-    companion object {
-        const val MAX_NAME_LENGTH = 40
+        val sessionName = SessionName.parse(name).getOrElse { return Result.failure(it) }
+        // A valid session name is always a valid board title (40 ≤ 80, same rules).
+        val board = boardId ?: boards.createBoard(BoardTitle.parse(sessionName.value).getOrDefault(BoardTitle.UNTITLED))
+        return sessions.host(sessionName, studentsCanDraw, board)
     }
 }
 

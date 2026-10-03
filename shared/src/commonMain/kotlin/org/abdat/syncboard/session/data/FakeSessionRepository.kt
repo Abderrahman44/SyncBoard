@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.abdat.syncboard.discovery.domain.HostAddress
+import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.Point
@@ -20,10 +20,12 @@ import org.abdat.syncboard.session.application.DeviceRepository
 import org.abdat.syncboard.session.application.SessionRepository
 import org.abdat.syncboard.session.domain.BoardSession
 import org.abdat.syncboard.session.domain.ConnectionStatus
+import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.PeerCursor
 import org.abdat.syncboard.session.domain.Session
 import org.abdat.syncboard.session.domain.SessionError
+import org.abdat.syncboard.session.domain.SessionName
 import org.abdat.syncboard.session.domain.SessionRole
 
 /**
@@ -52,13 +54,13 @@ class FakeSessionRepository(
         val peers: List<Peer>,
         val connection: ConnectionStatus,
         val cursors: List<PeerCursor> = emptyList(),
-        val studentPool: List<String> = emptyList(),
+        val studentPool: List<DisplayName> = emptyList(),
     )
 
     private val active = MutableStateFlow<Map<SessionId, ActiveSession>>(emptyMap())
     private val localPeerId = PeerId("local")
 
-    override suspend fun host(name: String, studentsCanDraw: Boolean, boardId: BoardId): Result<Session> {
+    override suspend fun host(name: SessionName, studentsCanDraw: Boolean, boardId: BoardId): Result<Session> {
         delay(timing.hostStartMillis)
         val device = devices.localDevice()
         val session = Session(
@@ -74,7 +76,7 @@ class FakeSessionRepository(
         active.update {
             it + (session.id to ActiveSession(
                 session, SessionRole.Host, listOf(me), ConnectionStatus.Hosting(0),
-                studentPool = listOf("Amina", "Yacine", "Lina", "Karim", "Sara"),
+                studentPool = FakeLan.displayNames("Amina", "Yacine", "Lina", "Karim", "Sara"),
             ))
         }
         return Result.success(session)
@@ -90,7 +92,7 @@ class FakeSessionRepository(
             Peer(PeerId("peer-$i"), name, SessionRole.Student, canDraw = session.studentsCanDraw, presenceSlot = i + 1)
         }
         val me = Peer(
-            localPeerId, "You", SessionRole.Student, canDraw = session.studentsCanDraw,
+            localPeerId, FakeLan.displayName("You"), SessionRole.Student, canDraw = session.studentsCanDraw,
             presenceSlot = students.size + 1, isLocal = true,
         )
         val peers = listOf(host) + students + me

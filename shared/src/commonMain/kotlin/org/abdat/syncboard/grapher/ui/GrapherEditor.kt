@@ -159,7 +159,7 @@ private fun ExpressionList(state: GrapherUiState, onAction: (GrapherAction) -> U
             }
         }
         Text(
-            "Up to ${GrapherUiState.MAX_ROWS} functions of x, e.g. sqrt(x), 2sin(x), |x| - 1.",
+            "Up to ${state.maxRows} functions of x, e.g. sqrt(x), 2sin(x), |x| - 1.",
             style = SyncBoardTheme.typography.bodySmall,
             color = colors.onSurfaceMuted,
         )

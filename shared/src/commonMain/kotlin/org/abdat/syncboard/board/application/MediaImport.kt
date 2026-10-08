@@ -57,6 +57,9 @@ class ImportMediaUseCase(
     private val limits: AssetLimits = AssetLimits(),
     private val files: FileLimits = FileLimits(),
     private val boardLimits: BoardLimits = BoardLimits(),
+    /** Measures each clip once, so its card shows its length before anyone plays it. */
+    private val sounds: SoundProbe = SoundProbe.None,
+    private val cpu: CoroutineDispatcher = Dispatchers.Default,
 ) {
     /**
      * [visible] is the board area on screen, in world units. The item is centred on [at] (a drop
@@ -103,9 +106,11 @@ class ImportMediaUseCase(
         ink: InkColor,
     ): Result<BoardEdit.Added> {
         if (bytes.size > limits.maxSoundBytes) return Result.failure(MediaError.SoundTooLarge())
+        // A length the platform cannot read, or one out of range, leaves the card without one.
+        val duration = withContext(cpu) { sounds.durationMillis(bytes, type) }?.takeIf { it in 0..boardLimits.maxSoundMillis }
         val asset = assets.put(bytes, type)
         val bounds = Bounds.of(center, SoundItem.DEFAULT_WIDTH, SoundItem.DEFAULT_HEIGHT)
-        return addItem(context) { id -> SoundItem(id, asset, soundTitle(fileName), bounds, ink) }
+        return addItem(context) { id -> SoundItem(id, asset, soundTitle(fileName), bounds, ink, duration) }
     }
 
     /** The file name without its folder and extension, as one clean line of at most the title limit. */
@@ -118,6 +123,17 @@ class ImportMediaUseCase(
     private companion object {
         const val FIT = 0.5f
         const val DEFAULT_TITLE = "Sound"
+    }
+}
+
+/** Reads how long a clip lasts (media-items spec: sound cards know their length). A platform adapter. */
+fun interface SoundProbe {
+    /** Milliseconds, or null when the platform cannot tell. */
+    suspend fun durationMillis(bytes: ByteArray, type: MediaType): Long?
+
+    companion object {
+        /** Measures nothing: previews, and tests that don't care. */
+        val None = SoundProbe { _, _ -> null }
     }
 }
 
@@ -134,6 +150,9 @@ interface SoundPlayer {
     fun pause()
     fun resume()
     fun stop()
+
+    /** Moves the current clip to [millis], clamped to its length; playing or paused stays as it was. */
+    fun seekTo(millis: Long)
 
     /** How far the current clip has played. */
     val positionMillis: Long

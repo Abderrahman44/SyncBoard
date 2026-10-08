@@ -221,6 +221,9 @@ sealed interface BoardAction {
     /** Ctrl/Cmd+Enter in the editor. Taps outside it, Esc and switching tools commit too. */
     data object CommitTextEdit : BoardAction
 
+    /** The seek bar of the loaded sound card was released or tapped at [millis] (sound-seeking spec). */
+    data class SeekSound(val itemId: ItemId, val millis: Long) : BoardAction
+
     data object OpenParticipants : BoardAction
     data object ClosePanel : BoardAction
     data class SetPeerCanDraw(val peerId: PeerId, val canDraw: Boolean) : BoardAction

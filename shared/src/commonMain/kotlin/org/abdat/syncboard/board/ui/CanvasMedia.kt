@@ -7,8 +7,11 @@ import org.abdat.syncboard.kernel.ItemId
 /** Where a media item's asset is on this device (media-items spec: placeholders). */
 enum class AssetStatus { Ready, Loading, Failed }
 
-/** One sound card's playback, as drawn on its card. */
-data class PlaybackUi(val playing: Boolean, val positionMillis: Long, val durationMillis: Long? = null)
+/**
+ * One sound card's playback, as drawn on its card. [dragMillis] is where the seek bar's thumb is
+ * being dragged; the card shows it instead of the position until the drag ends.
+ */
+data class PlaybackUi(val playing: Boolean, val positionMillis: Long, val durationMillis: Long? = null, val dragMillis: Long? = null)
 
 /**
  * What the canvas needs to draw media, read in the draw phase. Implementations back these with

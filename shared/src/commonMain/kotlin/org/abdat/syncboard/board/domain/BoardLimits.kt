@@ -20,6 +20,8 @@ data class BoardLimits(
     val undoDepth: Int = 100,
     /** Characters in a sound card's title. */
     val maxSoundTitle: Int = 60,
+    /** A sound card's stored duration: one hour. */
+    val maxSoundMillis: Long = 3_600_000,
     /** Font size of a text item, in world units. */
     val minFontSize: Float = 4f,
     val maxFontSize: Float = 2_000f,
@@ -73,6 +75,7 @@ fun BoardLimits.check(item: CanvasItem): BoardError.TooLarge? {
         is SoundItem -> when {
             item.title.length > maxSoundTitle -> Limit.TextLength
             !fits(item.bounds) -> Limit.Coordinates
+            item.durationMillis != null && item.durationMillis !in 0..maxSoundMillis -> Limit.Coordinates
             else -> null
         }
         is FunctionGraph -> when {

@@ -79,7 +79,7 @@ class BoardViewModelTest {
     private val autosave = CountingAutosave()
     private val stroke = listOf(Point(0f, 0f), Point(10f, 10f))
     private val assets = InMemoryAssetStore()
-    private val player = FakeSoundPlayer().apply { durationMillis = CLIP_MILLIS }
+    private val player = FakeSoundPlayer()
 
     /** Every image decodes as a 200 × 100 picture. */
     private object FakeImages : ImageProcessor {
@@ -117,7 +117,7 @@ class BoardViewModelTest {
             observeLiveStrokes = ObserveLiveStrokesUseCase(sessions),
             sendLiveEvent = SendLiveEventUseCase(sessions),
             observeNotices = ObserveSessionNoticesUseCase(sessions),
-            importMedia = ImportMediaUseCase(assets, FakeImages, AddItemUseCase(boards, assets = assets)),
+            importMedia = ImportMediaUseCase(assets, FakeImages, AddItemUseCase(boards, assets = assets), sounds = { _, _ -> CLIP_MILLIS }, cpu = Dispatchers.Main),
             assets = assets,
             soundPlayer = player,
         )
@@ -696,11 +696,40 @@ class BoardViewModelTest {
     // endregion
 
     @Test
-    fun `a view-only student can play a clip`() = liveTest {
+    fun `an imported clip carries its length`() = liveTest {
+        val viewModel = viewModel()
+        assertEquals(CLIP_MILLIS, boardWithClip(viewModel).durationMillis)
+        store.clear()
+    }
+
+    @Test
+    fun `seeking moves the playing clip`() = liveTest {
+        val viewModel = viewModel()
+        val card = boardWithClip(viewModel)
+        viewModel.act(BoardAction.TapCanvas(card.playControl.center, 4f))
+        runCurrent()
+        viewModel.onAction(BoardAction.SeekSound(card.id, 60_000))
+        assertEquals(PlaybackState(card.id, playing = true, positionMillis = 60_000, durationMillis = CLIP_MILLIS), viewModel.playback.value)
+        store.clear()
+    }
+
+    @Test
+    fun `seeking a card that is not loaded does nothing`() = liveTest {
+        val viewModel = viewModel()
+        val card = boardWithClip(viewModel)
+        viewModel.onAction(BoardAction.SeekSound(card.id, 60_000))
+        runCurrent()
+        assertNull(viewModel.playback.value)
+        assertTrue(player.calls.isEmpty())
+        store.clear()
+    }
+
+    @Test
+    fun `a view-only student can play and seek a clip`() = liveTest {
         val session = sessions.join(SessionId("linear-algebra")).getOrThrow()
         // The card is already on the session board, as if the host had added it.
         val asset = assets.put(wavBytes, MediaType.Wav)
-        val card = SoundItem(ItemId("clip"), asset, "intro", Bounds(0f, 0f, 260f, 64f), InkColor.Blue)
+        val card = SoundItem(ItemId("clip"), asset, "intro", Bounds(0f, 0f, 260f, 64f), InkColor.Blue, CLIP_MILLIS)
         boards.upsert(session.boardId, card)
         val viewModel = viewModel(Route.Board(session.boardId, session.id))
         advanceTimeBy(50)
@@ -708,8 +737,8 @@ class BoardViewModelTest {
         assertFalse(viewModel.state.value.canEdit)
         viewModel.act(BoardAction.TapCanvas(card.playControl.center, 4f))
         runCurrent()
-        assertEquals(card.id, viewModel.playback.value?.itemId)
-        assertTrue(viewModel.playback.value?.playing == true)
+        viewModel.onAction(BoardAction.SeekSound(card.id, 30_000))
+        assertEquals(30_000, viewModel.playback.value?.positionMillis)
         store.clear()
     }
 

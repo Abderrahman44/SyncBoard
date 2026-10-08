@@ -14,6 +14,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import org.abdat.syncboard.board.data.PlatformSoundProbe
 import org.abdat.syncboard.app.navigation.Navigator
 import org.abdat.syncboard.app.navigation.Route
 import org.abdat.syncboard.board.application.AddItemUseCase
@@ -310,7 +311,7 @@ class ScreenshotTest {
                 ApplyEditUseCase(boards), SetPeerDrawingPermissionUseCase(sessions), LeaveSessionUseCase(sessions),
                 FlushBoardsUseCase(NoAutosave), ObserveLiveStrokesUseCase(sessions), SendLiveEventUseCase(sessions),
                 ObserveSessionNoticesUseCase(sessions),
-                importMedia = ImportMediaUseCase(assets, PlatformImageProcessor(), addItem),
+                importMedia = ImportMediaUseCase(assets, PlatformImageProcessor(), addItem, sounds = PlatformSoundProbe()),
                 assets = assets,
                 // Silent: always 0:42 into a 3:10 clip.
                 soundPlayer = FakeSoundPlayer().apply { durationMillis = 190_000; positionMillis = 42_000 },
@@ -326,7 +327,7 @@ class ScreenshotTest {
             val items = listOf(
                 ImageItem(ItemId("photo"), photo, Bounds(40f, 60f, 340f, 260f)),
                 ImageItem(ItemId("pending"), absent, Bounds(380f, 60f, 580f, 200f)),
-                SoundItem(ItemId("clip"), clip, "Lecture intro", Bounds(40f, 300f, 300f, 364f), InkColor.Blue),
+                SoundItem(ItemId("clip"), clip, "Lecture intro", Bounds(40f, 300f, 300f, 364f), InkColor.Blue, durationMillis = 190_000),
             )
             val id = boards.importBoard(BoardTitle.parse("Media").getOrThrow(), items)
             boardViewModel(Route.Board(id, sessionId = null))

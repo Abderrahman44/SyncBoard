@@ -27,8 +27,11 @@ class SoundPlaybackController(
     val state: StateFlow<PlaybackState?> = _state.asStateFlow()
     private var ticker: Job? = null
 
-    /** Play, pause or resume [item]'s clip; [load] reads its bytes when it starts. */
-    fun toggle(item: ItemId, load: suspend () -> ByteArray?) {
+    /**
+     * Play, pause or resume [item]'s clip; [load] reads its bytes when it starts. [knownDuration] is
+     * the card's stored length, used when the player cannot tell.
+     */
+    fun toggle(item: ItemId, knownDuration: Long? = null, load: suspend () -> ByteArray?) {
         val current = _state.value
         when {
             current?.itemId == item && current.playing -> {
@@ -47,11 +50,22 @@ class SoundPlaybackController(
                 // The end arrives on whatever thread the platform uses; handle it here.
                 val started = player.start(bytes) { scope.launch { if (_state.value?.itemId == item) stop() } }
                 if (started) {
-                    _state.value = PlaybackState(item, playing = true, positionMillis = 0, durationMillis = player.durationMillis)
+                    _state.value = PlaybackState(item, playing = true, positionMillis = 0, durationMillis = player.durationMillis ?: knownDuration)
                     tick()
                 }
             }
         }
+    }
+
+    /**
+     * Moves [item]'s clip to [millis] (sound-seeking spec). Ignored unless that card is loaded;
+     * clamped to the clip; a playing clip keeps playing and a paused one stays paused.
+     */
+    fun seekTo(item: ItemId, millis: Long) {
+        val current = _state.value?.takeIf { it.itemId == item } ?: return
+        val target = millis.coerceIn(0, current.durationMillis ?: Long.MAX_VALUE)
+        player.seekTo(target)
+        _state.value = current.copy(positionMillis = target)
     }
 
     fun stop() {

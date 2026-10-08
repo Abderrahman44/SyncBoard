@@ -36,6 +36,10 @@ actual class PlatformSoundPlayer actual constructor() : SoundPlayer {
         playback = null
     }
 
+    override fun seekTo(millis: Long) {
+        playback?.seekTo(millis)
+    }
+
     override val positionMillis: Long get() = playback?.positionMillis ?: 0L
 
     override val durationMillis: Long? get() = playback?.clip?.durationMillis
@@ -83,6 +87,12 @@ actual class PlatformSoundPlayer actual constructor() : SoundPlayer {
         fun setPaused(value: Boolean) {
             paused = value
             if (value) line.stop() else line.start()
+        }
+
+        fun seekTo(millis: Long) = synchronized(lock) {
+            // Drop what is queued at the old position, then continue from the new one.
+            line.flush()
+            clip.seekTo(millis)
         }
 
         fun cancel() {

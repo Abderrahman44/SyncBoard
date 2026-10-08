@@ -41,6 +41,7 @@ class ItemMapperTest {
         add(TextItem(id, "sized", box, InkColor.Black, fontSize = 36f))
         add(ImageItem(id, asset, box))
         add(SoundItem(id, asset, "Lecture intro", box, InkColor.Blue))
+        add(SoundItem(id, asset, "Timed", box, InkColor.Red, durationMillis = 190_000))
         add(LatexFormula(id, "\\frac{a^2}{\\sqrt{b}}", box, InkColor.Purple))
         add(FunctionGraph(id, listOf(GraphCurve("sin(x)", InkColor.Amber), GraphCurve("x^2/4", InkColor.Black)), GraphViewport(-3.5, 3.5, -1.0, 2.0), box))
     }
@@ -152,6 +153,14 @@ class ItemMapperTest {
             """{"type":"image","id":"${id.value}","asset":"${asset.value}","bounds":{"left":10.0,"top":20.0,"right":110.0,"bottom":70.0}}""",
             json,
         )
+    }
+
+    @Test
+    fun `a sound card from before durations decodes without one and a negative one is refused`() {
+        fun sound(extra: String) = """{"type":"sound","id":"s-1","asset":"${asset.value}","title":"t","bounds":{"left":0,"top":0,"right":10,"bottom":10},"ink":"Blue"$extra}"""
+        assertEquals(null, assertIs<SoundItem>(mapper.decode("sound", sound("")).getOrThrow()).durationMillis)
+        assertEquals(1_500L, assertIs<SoundItem>(mapper.decode("sound", sound(",\"duration\":1500")).getOrThrow()).durationMillis)
+        assertIs<StorageError.TooLarge>(failure("sound", sound(",\"duration\":-5")))
     }
 
     @Test

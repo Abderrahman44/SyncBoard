@@ -14,11 +14,16 @@ internal class PcmClip(val format: AudioFormat, val data: ByteArray) {
     val frames: Long get() = data.size.toLong() / frameSize
     val durationMillis: Long get() = frames * 1_000 / format.frameRate.toLong().coerceAtLeast(1)
 
-    /** The next frame to play; only [read] moves it. */
+    /** The next frame to play; only [read] and [seekTo] move it. */
     var cursor: Long = 0
         private set
 
     val positionMillis: Long get() = cursor * 1_000 / format.frameRate.toLong().coerceAtLeast(1)
+
+    /** Moves the cursor to [millis], clamped to the clip. */
+    fun seekTo(millis: Long) {
+        cursor = (millis.coerceAtLeast(0) * format.frameRate.toLong() / 1_000).coerceIn(0, frames)
+    }
 
     /** Copies up to [maxBytes] whole frames from the cursor into [into]; 0 at the end. */
     fun read(into: ByteArray, maxBytes: Int): Int {

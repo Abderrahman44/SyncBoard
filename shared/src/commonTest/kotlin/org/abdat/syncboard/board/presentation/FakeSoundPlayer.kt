@@ -21,6 +21,10 @@ class FakeSoundPlayer(private val canPlay: Boolean = true) : SoundPlayer {
     override fun pause() { calls += "pause" }
     override fun resume() { calls += "resume" }
     override fun stop() { calls += "stop" }
+    override fun seekTo(millis: Long) {
+        calls += "seek $millis"
+        positionMillis = millis
+    }
 
     fun end() = onEnded?.invoke()
 }

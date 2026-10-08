@@ -155,6 +155,7 @@ data class ImageItem(
 
 /**
  * A playable audio clip, drawn as a card with a play button and [title]; [ink] is its accent.
+ * [durationMillis] is measured at import; null on cards made before that, or unmeasurable clips.
  */
 data class SoundItem(
     override val id: ItemId,
@@ -162,6 +163,7 @@ data class SoundItem(
     val title: String,
     override val bounds: Bounds,
     override val ink: InkColor,
+    val durationMillis: Long? = null,
 ) : CanvasItem {
     override fun translate(dx: Float, dy: Float) = copy(bounds = bounds.translate(dx, dy))
     override fun scale(anchor: Point, factor: Float) = copy(bounds = bounds.scale(anchor, factor))
@@ -170,6 +172,13 @@ data class SoundItem(
 
     /** The play/pause control: a square at the card's left, as tall as the card. */
     val playControl: Bounds get() = Bounds(bounds.left, bounds.top, bounds.left + bounds.height, bounds.bottom)
+
+    /** Where the seek bar lies while the clip is loaded: the lower strip right of the control. */
+    val seekArea: Bounds
+        get() {
+            val h = bounds.height
+            return Bounds(bounds.left + h, bounds.top + h * 0.55f, bounds.right - h * 0.15f, bounds.bottom - h * 0.1f)
+        }
 
     companion object {
         const val DEFAULT_WIDTH = 260f

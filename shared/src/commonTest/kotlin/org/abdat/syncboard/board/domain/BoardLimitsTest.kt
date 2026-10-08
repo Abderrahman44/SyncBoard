@@ -62,6 +62,17 @@ class BoardLimitsTest {
     }
 
     @Test
+    fun `a sound duration inside and outside its range`() {
+        val asset = AssetId.of(byteArrayOf(1))
+        fun sound(duration: Long?) = SoundItem(id, asset, "clip", box, InkColor.Blue, duration)
+        assertNull(limitOf(sound(null)))
+        assertNull(limitOf(sound(0)))
+        assertNull(limitOf(sound(3_600_000)))
+        assertEquals(Limit.Coordinates, limitOf(sound(-5)))
+        assertEquals(Limit.Coordinates, limitOf(sound(3_600_001)))
+    }
+
+    @Test
     fun `latex length at the limit and over it`() {
         assertNull(limitOf(latex(5_000)))
         assertEquals(Limit.TextLength, limitOf(latex(5_001)))

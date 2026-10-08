@@ -95,11 +95,57 @@ class SoundPlaybackControllerTest {
     }
 
     @Test
-    fun `the length comes from the player`() = runTest {
+    fun `the length comes from the player or else from the card`() = runTest {
         val player = FakeSoundPlayer().apply { durationMillis = 90_000 }
+        val sounds = controller(player)
+        sounds.toggle(a, knownDuration = 80_000) { clip }
+        runCurrent()
+        assertEquals(90_000, sounds.state.value?.durationMillis)
+
+        val silent = FakeSoundPlayer()
+        val fallback = controller(silent)
+        fallback.toggle(a, knownDuration = 80_000) { clip }
+        runCurrent()
+        assertEquals(80_000, fallback.state.value?.durationMillis)
+    }
+
+    @Test
+    fun `seeking moves a playing clip and it keeps playing`() = runTest {
+        val player = FakeSoundPlayer().apply { durationMillis = 180_000 }
         val sounds = controller(player)
         sounds.toggle(a) { clip }
         runCurrent()
-        assertEquals(90_000, sounds.state.value?.durationMillis)
+        sounds.seekTo(a, 120_000)
+        assertEquals(PlaybackState(a, playing = true, positionMillis = 120_000, durationMillis = 180_000), sounds.state.value)
+        assertEquals("seek 120000", player.calls.last())
+    }
+
+    @Test
+    fun `seeking a paused clip keeps it paused`() = runTest {
+        val player = FakeSoundPlayer().apply { durationMillis = 180_000 }
+        val sounds = controller(player)
+        sounds.toggle(a) { clip }
+        runCurrent()
+        sounds.toggle(a) { clip }
+        sounds.seekTo(a, 45_000)
+        assertEquals(false, sounds.state.value?.playing)
+        assertEquals(45_000, sounds.state.value?.positionMillis)
+        assertEquals(listOf("start", "pause", "seek 45000"), player.calls)
+    }
+
+    @Test
+    fun `a seek is clamped and ignored for a card that is not loaded`() = runTest {
+        val player = FakeSoundPlayer().apply { durationMillis = 10_000 }
+        val sounds = controller(player)
+        sounds.seekTo(a, 5_000)
+        assertNull(sounds.state.value)
+        sounds.toggle(a) { clip }
+        runCurrent()
+        sounds.seekTo(b, 5_000)
+        sounds.seekTo(a, 99_000)
+        assertEquals(10_000, sounds.state.value?.positionMillis)
+        sounds.seekTo(a, -3)
+        assertEquals(0, sounds.state.value?.positionMillis)
+        assertEquals(listOf("start", "seek 10000", "seek 0"), player.calls)
     }
 }

@@ -71,7 +71,7 @@ class ItemMapper(
             bounds = item.bounds.toDto(),
         )
         is ImageItem -> ImageDto(item.id.value, item.asset.value, item.bounds.toDto())
-        is SoundItem -> SoundDto(item.id.value, item.asset.value, item.title, item.bounds.toDto(), item.ink.name)
+        is SoundItem -> SoundDto(item.id.value, item.asset.value, item.title, item.bounds.toDto(), item.ink.name, item.durationMillis)
     }
 
     fun encode(item: CanvasItem): EncodedItem {
@@ -151,7 +151,7 @@ class ItemMapper(
                 val bounds = dto.bounds.toBounds() ?: return corrupt(StorageError.Corrupt.Reason.Geometry)
                 // A title is one clean line; its length is a BoardLimits check below.
                 if (TextRules.singleLine(dto.title, Int.MAX_VALUE).getOrNull() != dto.title) return corrupt(StorageError.Corrupt.Reason.Text)
-                Result.success(SoundItem(id, asset, dto.title, bounds, ink))
+                Result.success(SoundItem(id, asset, dto.title, bounds, ink, dto.duration))
             }
         }
     }

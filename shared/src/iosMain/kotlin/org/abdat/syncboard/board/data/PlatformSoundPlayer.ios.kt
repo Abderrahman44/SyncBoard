@@ -45,6 +45,11 @@ actual class PlatformSoundPlayer actual constructor() : SoundPlayer {
         delegate = null
     }
 
+    override fun seekTo(millis: Long) {
+        val current = player ?: return
+        current.currentTime = (millis / 1_000.0).coerceIn(0.0, current.duration)
+    }
+
     override val positionMillis: Long get() = player?.currentTime?.let { (it * 1_000).toLong() } ?: 0L
 
     override val durationMillis: Long? get() = player?.duration?.takeIf { it > 0 }?.let { (it * 1_000).toLong() }

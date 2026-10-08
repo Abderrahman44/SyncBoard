@@ -138,11 +138,20 @@ class CanvasPainter(
         val textLeft = control.right
         val textRight = b.right - h * 0.15f
         val clock = measurer.measure(cardTime(item, playback), textStyle.copy(color = colors.onSurfaceMuted, fontSize = (h * 0.2f).toSp()), softWrap = false)
-        val title = titleLayout(item.title, (textRight - textLeft).coerceAtLeast(1f), h)
-        val gap = h * 0.04f
-        val top = b.top + (h - title.size.height - gap - clock.size.height) / 2f
-        drawText(title, topLeft = Offset(textLeft, top))
-        drawText(clock, topLeft = Offset(textLeft, top + title.size.height + gap))
+        if (playback == null) {
+            // Idle: title, and the clip's length under it.
+            val title = titleLayout(item.title, (textRight - textLeft).coerceAtLeast(1f), h)
+            val gap = h * 0.04f
+            val top = b.top + (h - title.size.height - gap - clock.size.height) / 2f
+            drawText(title, topLeft = Offset(textLeft, top))
+            drawText(clock, topLeft = Offset(textLeft, top + title.size.height + gap))
+        } else {
+            // Loaded: title and time share the top row; the seek bar overlay takes the lower strip.
+            val title = titleLayout(item.title, (textRight - textLeft - clock.size.width - h * 0.1f).coerceAtLeast(1f), h)
+            val rowCenter = b.top + h * 0.3f
+            drawText(title, topLeft = Offset(textLeft, rowCenter - title.size.height / 2f))
+            drawText(clock, topLeft = Offset(textRight - clock.size.width, rowCenter - clock.size.height / 2f))
+        }
     }
 
     private fun DrawScope.titleLayout(title: String, width: Float, cardHeight: Float) = measurer.measure(
@@ -154,10 +163,11 @@ class CanvasPainter(
         constraints = Constraints(maxWidth = width.roundToInt()),
     )
 
+    /** `3:10` idle, `0:42 / 3:10` loaded, the elapsed time alone when the length is unknown (media-items spec). */
     private fun cardTime(item: SoundItem, playback: PlaybackUi?): String {
-        val total = playback?.durationMillis
+        val total = playback?.durationMillis ?: item.durationMillis
         if (playback == null) return formatElapsed(total ?: 0L)
-        val elapsed = formatElapsed(playback.positionMillis)
+        val elapsed = formatElapsed(playback.dragMillis ?: playback.positionMillis)
         return if (total == null) elapsed else "$elapsed / ${formatElapsed(total)}"
     }
 

@@ -87,6 +87,8 @@ data class SoundDto(
     val title: String,
     val bounds: BoundsDto,
     val ink: String,
+    /** Milliseconds, measured at import; absent on older cards (an optional field: no version bump). */
+    val duration: Long? = null,
 ) : ItemDto
 
 @Serializable

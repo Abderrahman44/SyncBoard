@@ -39,8 +39,8 @@ class ImportMediaUseCaseTest {
             if (fails) null else ProcessedImage(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1), MediaType.Jpeg, width, height)
     }
 
-    private fun import(images: ImageProcessor = FakeImages(), limits: AssetLimits = AssetLimits()) =
-        ImportMediaUseCase(assets, images, AddItemUseCase(boards, assets = assets, assetLimits = limits), limits)
+    private fun import(images: ImageProcessor = FakeImages(), limits: AssetLimits = AssetLimits(), sounds: SoundProbe = SoundProbe.None) =
+        ImportMediaUseCase(assets, images, AddItemUseCase(boards, assets = assets, assetLimits = limits), limits, sounds = sounds)
 
     private suspend fun items(): List<CanvasItem> = boards.observeBoard(board).first().items
 
@@ -123,5 +123,21 @@ class ImportMediaUseCaseTest {
         }
         assertIs<MediaError.FileTooLarge>(import()(editable, huge, null, visible, InkColor.Black).exceptionOrNull())
         assertFalse(huge.read)
+    }
+
+    @Test
+    fun `a sound's measured length is stored on its card`() = runTest {
+        val probe = SoundProbe { _, type -> if (type == MediaType.Wav) 190_000 else null }
+        val item = assertIs<SoundItem>(import(sounds = probe)(editable, InMemoryMediaSource("a.wav", wav), null, visible, InkColor.Blue).getOrThrow().item)
+        assertEquals(190_000L, item.durationMillis)
+    }
+
+    @Test
+    fun `a sound whose length cannot be read is still imported without one`() = runTest {
+        val unknown = assertIs<SoundItem>(import()(editable, InMemoryMediaSource("a.wav", wav), null, visible, InkColor.Blue).getOrThrow().item)
+        assertEquals(null, unknown.durationMillis)
+        val absurd = SoundProbe { _, _ -> Long.MAX_VALUE }
+        val clamped = assertIs<SoundItem>(import(sounds = absurd)(editable, InMemoryMediaSource("b.wav", wav + 1), null, visible, InkColor.Blue).getOrThrow().item)
+        assertEquals(null, clamped.durationMillis)
     }
 }

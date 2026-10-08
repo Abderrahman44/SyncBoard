@@ -70,7 +70,8 @@ class WireSamples(seed: Int) {
         2 -> TextItem(id, text(), bounds(), pick())
         3 -> LatexFormula(id, "\\frac{${random.nextInt()}}{2}", bounds(), pick())
         5 -> ImageItem(id, AssetId.of(random.nextBytes(8)), bounds())
-        6 -> SoundItem(id, AssetId.of(random.nextBytes(8)), "clip", bounds(), pick())
+        // Sound cards from before durations, and with one.
+        6 -> SoundItem(id, AssetId.of(random.nextBytes(8)), "clip", bounds(), pick(), if (random.nextBoolean()) null else random.nextLong(0, 3_600_001))
         else -> FunctionGraph(
             id,
             List(random.nextInt(1, 7)) { GraphCurve("sin(x)*${random.nextInt(9)}", pick()) },

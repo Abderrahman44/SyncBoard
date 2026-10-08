@@ -147,8 +147,10 @@ fun BoardScreen(
     val fetches by viewModel.assetFetches.collectAsStateWithLifecycle()
     val playback = viewModel.playback.collectAsStateWithLifecycle()
     // Read only while drawing, so the elapsed time redraws the canvas and recomposes nothing.
+    // Where the seek bar's thumb is being dragged; the card's time label follows it.
+    val seekDrag = remember { mutableStateOf<Long?>(null) }
     val media = rememberBoardMedia(viewModel::loadAsset, fetches) {
-        playback.value?.let { it.itemId to PlaybackUi(it.playing, it.positionMillis, it.durationMillis) }
+        playback.value?.let { it.itemId to PlaybackUi(it.playing, it.positionMillis, it.durationMillis, seekDrag.value) }
     }
 
     // System back closes the innermost overlay first; the ViewModel decides (design D7).
@@ -197,6 +199,7 @@ fun BoardScreen(
             onPickMedia = pickMedia,
             isDropTarget = dropHover,
             playback = playback.value,
+            seekDrag = seekDrag,
         )
     }
 }
@@ -217,8 +220,9 @@ fun BoardScreenContent(
     onPickMedia: (MediaKind) -> Unit = {},
     /** A file is being dragged over the board: show where it will land. */
     isDropTarget: Boolean = false,
-    /** The sound card loaded on this device. */
+    /** The sound card loaded on this device, which gets the seek bar. */
     playback: PlaybackState? = null,
+    seekDrag: MutableState<Long?> = remember { mutableStateOf(null) },
 ) {
     val expanded = layoutMode == LayoutMode.Expanded
     val pointerKind = if (expanded) PointerKind.Mouse else PointerKind.Touch
@@ -278,6 +282,10 @@ fun BoardScreenContent(
         LiveInkLayer(liveStrokes, viewport)
         RemoteCursorLayer(cursors, viewport)
         SelectionOverlay(state.selection, viewport, pointerKind, state.canEdit, safeTop = 72.dp.value * density, onAction = onAction)
+        val loadedCard = playback?.let { p -> state.items.firstOrNull { it.id == p.itemId } as? SoundItem }
+        if (loadedCard != null && state.textEdit == null) {
+            SoundSeekOverlay(loadedCard, playback, viewport, seekDrag, onAction)
+        }
         state.textEdit?.let { edit ->
             TextEditOverlay(edit, viewport, onAction)
             KeepAboveKeyboard(edit, viewport, boardSize)

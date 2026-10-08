@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.abdat.syncboard.board.data.PlatformSoundProbe
 import org.abdat.syncboard.app.DeepLinkInbox
 import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.app.flushInBackground
@@ -187,7 +188,7 @@ class AppGraph(
         observeLiveStrokes = ObserveLiveStrokesUseCase(sessions),
         sendLiveEvent = SendLiveEventUseCase(sessions),
         observeNotices = ObserveSessionNoticesUseCase(sessions),
-        importMedia = ImportMediaUseCase(assets, PlatformImageProcessor(), addItem),
+        importMedia = ImportMediaUseCase(assets, PlatformImageProcessor(), addItem, sounds = PlatformSoundProbe()),
         assets = assets,
         soundPlayer = PlatformSoundPlayer(),
         observeAssetFetches = ObserveAssetFetchesUseCase(sessions),

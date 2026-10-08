@@ -254,6 +254,8 @@ class BoardViewModel(
             }
             BoardAction.CommitTextEdit -> Unit
             is BoardAction.ImportMedia -> importMedia(action)
+            // Local playback, not an edit: allowed on read-only boards.
+            is BoardAction.SeekSound -> sounds?.seekTo(action.itemId, action.millis)
 
             BoardAction.OpenParticipants -> local.update { it.copy(panel = BoardPanel.Participants, isToolOptionsOpen = false) }
             BoardAction.ClosePanel -> local.update { it.copy(panel = null) }
@@ -484,7 +486,7 @@ class BoardViewModel(
         // A sound card's play button works with any tapping tool and on read-only boards.
         val hit = items().hitTest(point, slop)
         if (hit is SoundItem && point in hit.playControl.inflate(slop)) {
-            sounds?.toggle(hit.id) { loadAsset(hit.asset) }
+            sounds?.toggle(hit.id, hit.durationMillis) { loadAsset(hit.asset) }
             return
         }
         when (local.value.tool) {
@@ -616,7 +618,7 @@ class BoardViewModel(
 
     /** Everything except typing itself and passive events closes the editor first. */
     private fun commitsTextEdit(action: BoardAction): Boolean = when (action) {
-        is BoardAction.TextEditChanged, is BoardAction.PointerMoved, is BoardAction.StrokeProgress, is BoardAction.DoubleTapCanvas,
+        is BoardAction.TextEditChanged, is BoardAction.PointerMoved, is BoardAction.StrokeProgress, is BoardAction.DoubleTapCanvas, is BoardAction.SeekSound,
         BoardAction.DismissNotice, BoardAction.DismissToolOptions, BoardAction.EditSelectedText -> false
         else -> true
     }

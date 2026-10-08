@@ -6,6 +6,7 @@ import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.domain.BoardSession
+import org.abdat.syncboard.session.domain.HostPreview
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.LiveStroke
 import org.abdat.syncboard.session.domain.LocalDevice
@@ -22,6 +23,8 @@ interface SessionRepository {
     suspend fun host(name: SessionName, studentsCanDraw: Boolean, boardId: BoardId): Result<Session>
     suspend fun join(sessionId: SessionId): Result<Session>
     suspend fun joinByAddress(address: HostAddress): Result<Session>
+    /** What a host says about itself on `/health`, without joining (join-link spec). */
+    suspend fun previewHost(address: HostAddress): Result<HostPreview>
     fun observeBoardSession(sessionId: SessionId): Flow<BoardSession>
     suspend fun setPeerCanDraw(sessionId: SessionId, peerId: PeerId, canDraw: Boolean)
     suspend fun leave(sessionId: SessionId)

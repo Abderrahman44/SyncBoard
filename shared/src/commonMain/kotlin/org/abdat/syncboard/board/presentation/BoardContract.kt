@@ -97,6 +97,10 @@ data class BoardUiState(
     val sessionAddress: HostAddress? = null,
     /** The host's other candidate addresses, for networks where [sessionAddress] is not the reachable one. */
     val otherAddresses: ImmutableList<HostAddress> = persistentListOf(),
+    /** Host only, with a network address: the `syncboard://join` link its QR code encodes (join-link spec). */
+    val joinLink: String? = null,
+    /** No student has joined a minute after hosting started: suggest checking the Wi-Fi and firewall. */
+    val showFirewallHint: Boolean = false,
     val items: ImmutableList<CanvasItem> = persistentListOf(),
     val toolbar: ToolbarState = ToolbarState(),
     val options: ToolOptions = ToolOptions(),

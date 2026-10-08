@@ -26,7 +26,7 @@ class WireFuzzTest {
                 1 -> valid.take(random.nextInt(0, valid.length + 1))
                 2 -> swapType(valid, random)
                 3 -> deepNesting(valid, random.nextInt(20, 200), random)
-                4 -> String(CharArray(random.nextInt(0, 200)) { (random.nextInt(0, 128)).toChar() })
+                4 -> CharArray(random.nextInt(0, 200)) { (random.nextInt(0, 128)).toChar() }.concatToString()
                 else -> valid
             }
             val frame = if (random.nextInt(50) == 0) RawFrame.Binary(text.length) else RawFrame.Text(text, text.encodeToByteArray().size)

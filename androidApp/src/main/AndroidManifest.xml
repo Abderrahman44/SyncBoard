@@ -3,6 +3,16 @@
 
     <!-- LAN sessions: the host's WebSocket server and students' clients (lan-transport spec). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Discovery (session-discovery spec): network state, mDNS multicast, and the API 37 runtime permission. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
+    <!-- Hosting keep-alive (hosting-keep-alive spec): foreground service, Wi-Fi lock, its notification. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
     <application
             android:allowBackup="true"
@@ -14,13 +24,28 @@
             android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
                 android:exported="true"
+                android:launchMode="singleTask"
                 android:name=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
 
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Join links from the QR code (join-link spec); always confirmed in the app before connecting. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+
+                <data android:scheme="syncboard" android:host="join"/>
+            </intent-filter>
         </activity>
+
+        <service
+                android:name=".hosting.HostingService"
+                android:exported="false"
+                android:foregroundServiceType="connectedDevice"/>
     </application>
 
 </manifest>

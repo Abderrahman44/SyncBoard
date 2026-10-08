@@ -46,6 +46,16 @@ import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.InvalidText
 import org.abdat.syncboard.kernel.TextLimits
 import org.abdat.syncboard.session.domain.DisplayName
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import org.jetbrains.compose.resources.stringResource
+import syncboard.shared.generated.resources.Res
+import syncboard.shared.generated.resources.dismiss
+import syncboard.shared.generated.resources.host_permission_body
+import syncboard.shared.generated.resources.host_permission_title
+import syncboard.shared.generated.resources.open_settings
 
 /**
  * Hosting asks two questions only: a name and whether students can draw. The address is shown up
@@ -54,12 +64,36 @@ import org.abdat.syncboard.session.domain.DisplayName
 @Composable
 internal fun HostSession(form: HostFormUi, device: LocalDevice, layoutMode: LayoutMode, onAction: (HomeAction) -> Unit) {
     val dismiss = { onAction(HomeAction.DismissHostForm) }
+    // "Start session" asks for local-network access first (Android 17+) and for the hosting
+    // notification (Android 13+); a refused network permission starts nothing (hosting-keep-alive spec).
+    val access = rememberLocalNetworkAccess()
+    var denied by remember { mutableStateOf(false) }
+    val gated: (HomeAction) -> Unit = { action ->
+        if (action == HomeAction.StartHosting) {
+            access.request(forHosting = true) { granted -> if (granted) onAction(action) else denied = true }
+        } else {
+            onAction(action)
+        }
+    }
     when (layoutMode) {
         LayoutMode.Compact -> SbBottomSheet(dismiss) {
-            HostSessionSheetContent(form, device, onAction)
+            HostSessionSheetContent(form, device, gated)
         }
         LayoutMode.Expanded -> Dialog(onDismissRequest = dismiss) {
-            HostSessionDialogContent(form, device, onAction)
+            HostSessionDialogContent(form, device, gated)
+        }
+    }
+    if (denied) {
+        Dialog(onDismissRequest = { denied = false }) {
+            LibraryDialogFrame(stringResource(Res.string.host_permission_title), onClose = { denied = false }) {
+                Text(stringResource(Res.string.host_permission_body), style = SyncBoardTheme.typography.body, color = SyncBoardTheme.colors.onSurfaceMuted)
+                DialogActions {
+                    SbButton(stringResource(Res.string.dismiss), { denied = false }, style = ButtonStyle.Ghost)
+                    if (access.canOpenSettings) {
+                        SbButton(stringResource(Res.string.open_settings), { denied = false; access.openSettings() })
+                    }
+                }
+            }
         }
     }
 }

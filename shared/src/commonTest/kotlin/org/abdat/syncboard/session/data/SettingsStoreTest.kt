@@ -40,6 +40,14 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun `nearby is off until turned on and stays on in a new store`() = runTest {
+        val first = SqlDelightSettingsStore(db, backgroundScope)
+        assertEquals(false, first.nearbyEnabled.value)
+        first.setNearbyEnabled(true)
+        assertEquals(true, SqlDelightSettingsStore(db, backgroundScope).nearbyEnabled.first { it })
+    }
+
+    @Test
     fun `an invalid stored name reads as unset`() = runTest {
         db.settingQueries.put("session.displayName", "line\nbreak")
         val store = SqlDelightSettingsStore(db, backgroundScope)

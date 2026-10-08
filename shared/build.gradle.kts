@@ -45,6 +45,8 @@ kotlin {
 
     sourceSets {
         androidMain.dependencies {
+            // Runtime permission requests (home/ui LocalNetworkAccess).
+            implementation(libs.androidx.activity.compose)
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
             implementation(libs.sqldelight.androidDriver)
@@ -57,6 +59,8 @@ kotlin {
         jvmMain.dependencies {
             implementation(libs.sqldelight.sqliteDriver)
             implementation(libs.ktor.clientCio)
+            // mDNS on desktop (discovery/data, design D2).
+            implementation(libs.jmdns)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
@@ -79,6 +83,8 @@ kotlin {
             implementation(libs.ktor.serverWebsockets)
             implementation(libs.ktor.clientCore)
             implementation(libs.ktor.clientWebsockets)
+            // QR code of the join link (join-link spec, design D8).
+            implementation(libs.qrose)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

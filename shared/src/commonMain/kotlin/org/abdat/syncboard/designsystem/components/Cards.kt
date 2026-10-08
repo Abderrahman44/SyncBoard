@@ -45,6 +45,10 @@ fun SessionCard(
     modifier: Modifier = Modifier,
     live: Boolean = true,
     dense: Boolean = false,
+    /** Replaces the Live chip: why the session can't be joined right now, or not by this app. */
+    note: String? = null,
+    /** False hides Join, for a session this app cannot join (another protocol version). */
+    joinable: Boolean = true,
 ) {
     val colors = SyncBoardTheme.colors
     val type = SyncBoardTheme.typography
@@ -68,11 +72,15 @@ fun SessionCard(
                     Text("Connecting…", style = type.caption, color = colors.primary)
                 }
                 SessionCardStatus.Failed -> Text("Couldn't reach host", style = type.caption, color = colors.error)
-                SessionCardStatus.Idle -> if (live && !dense) StatusChip("Live", ChipTone.Success, dot = true, modifier = Modifier.padding(top = 4.dp))
+                SessionCardStatus.Idle -> when {
+                    note != null -> Text(note, style = type.caption, color = colors.onSurfaceMuted)
+                    live && !dense -> StatusChip("Live", ChipTone.Success, dot = true, modifier = Modifier.padding(top = 4.dp))
+                }
             }
         }
-        when (status) {
-            SessionCardStatus.Failed -> SbButton("Retry", onJoin, style = ButtonStyle.Secondary, icon = SbIcons.Refresh)
+        when {
+            !joinable -> Unit
+            status == SessionCardStatus.Failed -> SbButton("Retry", onJoin, style = ButtonStyle.Secondary, icon = SbIcons.Refresh)
             else -> SbButton("Join", onJoin, style = ButtonStyle.Tonal, enabled = status == SessionCardStatus.Idle)
         }
     }

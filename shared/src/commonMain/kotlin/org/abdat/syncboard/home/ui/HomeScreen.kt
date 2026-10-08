@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +51,8 @@ import kotlinx.collections.immutable.toImmutableList
 import org.abdat.syncboard.board.domain.BoardSummary
 import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.ui.BoardThumbnail
+import org.abdat.syncboard.discovery.domain.DiscoveryBlock
+import org.abdat.syncboard.discovery.domain.NearbySession
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.adaptive.LocalLayoutMode
 import org.abdat.syncboard.designsystem.components.AvatarData
@@ -80,6 +83,20 @@ import org.abdat.syncboard.home.presentation.NearbySessionUi
 import androidx.compose.ui.tooling.preview.Preview
 import org.abdat.syncboard.designsystem.preview.PreviewDims
 import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
+import org.jetbrains.compose.resources.stringResource
+import syncboard.shared.generated.resources.Res
+import syncboard.shared.generated.resources.nearby_blocked_permission_body
+import syncboard.shared.generated.resources.nearby_blocked_title
+import syncboard.shared.generated.resources.nearby_blocked_unavailable_body
+import syncboard.shared.generated.resources.nearby_hotspot_hint
+import syncboard.shared.generated.resources.nearby_opt_in_action
+import syncboard.shared.generated.resources.nearby_opt_in_body
+import syncboard.shared.generated.resources.nearby_opt_in_title
+import syncboard.shared.generated.resources.nearby_qr_hint
+import syncboard.shared.generated.resources.open_settings
+import syncboard.shared.generated.resources.session_needs_newer
+import syncboard.shared.generated.resources.session_needs_older
+import syncboard.shared.generated.resources.session_not_responding
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.SessionId
@@ -121,6 +138,7 @@ fun HomeScreenContent(state: HomeUiState, onAction: (HomeAction) -> Unit = {}, o
     }
     state.rename?.let { RenameBoardDialog(it, onAction) }
     state.deleteConfirmation?.let { DeleteBoardDialog(it, onAction) }
+    state.joinLink?.let { JoinLinkDialog(it, onAction) }
 }
 
 /** Phones: two tabs replace a bottom bar; Nearby is first because joining a class is the common task. */
@@ -267,9 +285,7 @@ private fun ScanningHeader(state: HomeUiState, modifier: Modifier = Modifier) {
 private fun NearbyList(state: HomeUiState, onAction: (HomeAction) -> Unit, modifier: Modifier, contentPadding: PaddingValues) {
     LazyColumn(modifier, contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "header") { ScanningHeader(state) }
-        if (state.scanFoundNothing) {
-            item(key = "empty") { NothingNearby(onAction) }
-        }
+        nearbyNotice(state)?.let { notice -> item(key = "notice") { NearbyNotice(notice, onAction) } }
         items(state.sessions, key = { it.session.id.value }) { item ->
             NearbySessionCard(item, dense = false, onAction)
         }
@@ -285,7 +301,7 @@ private fun NearbyColumn(state: HomeUiState, onAction: (HomeAction) -> Unit, mod
         Text("Nearby sessions", style = SyncBoardTheme.typography.titleSmall)
         ScanningHeader(state)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (state.scanFoundNothing) NothingNearby(onAction)
+            nearbyNotice(state)?.let { NearbyNotice(it, onAction) }
             state.sessions.forEach { NearbySessionCard(it, dense = true, onAction) }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
@@ -297,6 +313,12 @@ private fun NearbyColumn(state: HomeUiState, onAction: (HomeAction) -> Unit, mod
 private fun NearbySessionCard(item: NearbySessionUi, dense: Boolean, onAction: (HomeAction) -> Unit) {
     val colors = SyncBoardTheme.colors
     val session = item.session
+    val note = when {
+        item.compatibility == NearbySession.Compatibility.NeedsNewerApp -> stringResource(Res.string.session_needs_newer)
+        item.compatibility == NearbySession.Compatibility.NeedsOlderApp -> stringResource(Res.string.session_needs_older)
+        !item.reachable -> stringResource(Res.string.session_not_responding)
+        else -> null
+    }
     SessionCard(
         title = session.name.value,
         subtitle = "${session.hostName.value} · ${session.participantCount} ${if (session.participantCount == 1) "person" else "people"}",
@@ -308,19 +330,61 @@ private fun NearbySessionCard(item: NearbySessionUi, dense: Boolean, onAction: (
         },
         onJoin = { onAction(HomeAction.Join(session.id)) },
         dense = dense,
+        note = note,
+        joinable = item.compatibility == NearbySession.Compatibility.Compatible,
     )
 }
 
-/** Every empty state offers the next step. */
+/** What Nearby shows instead of (or before) session cards; at most one at a time. */
+private enum class NearbyNoticeKind { OptIn, PermissionDenied, Unavailable, NothingFound }
+
+private fun nearbyNotice(state: HomeUiState): NearbyNoticeKind? = when {
+    !state.nearbyEnabled -> NearbyNoticeKind.OptIn
+    state.discoveryBlocked == DiscoveryBlock.PermissionDenied -> NearbyNoticeKind.PermissionDenied
+    state.discoveryBlocked == DiscoveryBlock.Unavailable -> NearbyNoticeKind.Unavailable
+    state.scanFoundNothing -> NearbyNoticeKind.NothingFound
+    else -> null
+}
+
+/** Every empty state offers the next step; manual entry always stays below it. */
 @Composable
-private fun NothingNearby(onAction: (HomeAction) -> Unit) {
-    EmptyState(
-        icon = SbIcons.Wifi,
-        title = "No sessions on this Wi-Fi yet",
-        body = "Make sure both devices are on the same network. Guest networks often block devices from seeing each other.",
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        SbButton("Host a session", { onAction(HomeAction.OpenHostForm) }, style = ButtonStyle.Tonal, icon = SbIcons.Broadcast)
+private fun NearbyNotice(kind: NearbyNoticeKind, onAction: (HomeAction) -> Unit) {
+    val access = rememberLocalNetworkAccess()
+    val muted = SyncBoardTheme.colors.onSurfaceMuted
+    when (kind) {
+        NearbyNoticeKind.OptIn -> EmptyState(
+            icon = SbIcons.Wifi,
+            title = stringResource(Res.string.nearby_opt_in_title),
+            body = stringResource(Res.string.nearby_opt_in_body),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            // The permission prompt follows this tap, never app launch (design D9). A denial comes back as PermissionDenied.
+            SbButton(stringResource(Res.string.nearby_opt_in_action), {
+                access.request(forHosting = false) { onAction(HomeAction.EnableNearby) }
+            }, style = ButtonStyle.Tonal, icon = SbIcons.Wifi)
+        }
+        NearbyNoticeKind.PermissionDenied, NearbyNoticeKind.Unavailable -> EmptyState(
+            icon = SbIcons.Wifi,
+            title = stringResource(Res.string.nearby_blocked_title),
+            body = stringResource(
+                if (kind == NearbyNoticeKind.PermissionDenied) Res.string.nearby_blocked_permission_body else Res.string.nearby_blocked_unavailable_body,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (kind == NearbyNoticeKind.PermissionDenied && access.canOpenSettings) {
+                SbButton(stringResource(Res.string.open_settings), access::openSettings, style = ButtonStyle.Tonal)
+            }
+        }
+        NearbyNoticeKind.NothingFound -> EmptyState(
+            icon = SbIcons.Wifi,
+            title = "No sessions on this Wi-Fi yet",
+            body = "Make sure both devices are on the same network. Guest networks often block devices from seeing each other.",
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(Res.string.nearby_qr_hint), style = SyncBoardTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
+            Text(stringResource(Res.string.nearby_hotspot_hint), style = SyncBoardTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
+            SbButton("Host a session", { onAction(HomeAction.OpenHostForm) }, style = ButtonStyle.Tonal, icon = SbIcons.Broadcast)
+        }
     }
 }
 

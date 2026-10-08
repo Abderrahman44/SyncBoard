@@ -1,3 +1,10 @@
 <resources>
     <string name="app_name">SyncBoard</string>
+    <string name="hosting_channel_name">Hosting a session</string>
+    <string name="hosting_notification_title">SyncBoard session active</string>
+    <plurals name="hosting_notification_text">
+        <item quantity="one">%1$s · %2$d participant</item>
+        <item quantity="other">%1$s · %2$d participants</item>
+    </plurals>
+    <string name="hosting_notification_end">End session</string>
 </resources>

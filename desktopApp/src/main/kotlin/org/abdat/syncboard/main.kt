@@ -11,12 +11,18 @@ import java.awt.Dimension
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.app.di.AppGraph
+import org.abdat.syncboard.discovery.data.JmdnsMdnsPlatform
+import org.abdat.syncboard.session.application.HostingKeepAlive
 import org.abdat.syncboard.storage.DatabaseDriverFactory
 
 fun main() = application {
     val windowState = rememberWindowState(size = DpSize(1280.dp, 800.dp))
-    val graph = remember { AppGraph(getPlatform().deviceName, DatabaseDriverFactory()) }
+    val graph = remember {
+        // A desktop always hosts in the foreground, so it needs no keep-alive (SRS §4.3).
+        AppGraph(getPlatform().deviceName, DatabaseDriverFactory(), PlatformServices(JmdnsMdnsPlatform(), HostingKeepAlive.None))
+    }
     Window(
         onCloseRequest = {
             // End or leave the session so peers see it at once, then save unsaved edits (REQ-3.9.1).

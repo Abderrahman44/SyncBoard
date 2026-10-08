@@ -40,6 +40,7 @@ import org.abdat.syncboard.session.application.GetLocalDeviceUseCase
 import org.abdat.syncboard.session.application.HostSessionUseCase
 import org.abdat.syncboard.session.application.JoinByAddressUseCase
 import org.abdat.syncboard.session.application.JoinSessionUseCase
+import org.abdat.syncboard.session.application.PreviewHostUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
 import kotlin.test.assertTrue
@@ -76,6 +77,7 @@ class HomeViewModelTest {
             hostSession = HostSessionUseCase(sessions, boards),
             joinSession = JoinSessionUseCase(sessions),
             joinByAddress = JoinByAddressUseCase(sessions),
+            previewHost = PreviewHostUseCase(sessions),
             createBoard = CreateBoardUseCase(boards),
             library = LibraryUseCases(
                 rename = RenameBoardUseCase(boards),

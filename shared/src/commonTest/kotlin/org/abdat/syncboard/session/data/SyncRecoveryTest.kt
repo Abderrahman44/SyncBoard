@@ -147,7 +147,7 @@ open class SyncRecoveryTest {
     }
 
     @Test
-    fun `when the session ends the board stays, read-only`() = runTest {
+    fun `when the session ends the board stays read-only`() = runTest {
         val h = SyncHarness(this, seed = 5, framed = framed).apply { startHost() }
         val s = h.addStudent()
         h.hostDevice.add { text(it.value) }
@@ -179,7 +179,7 @@ open class SyncRecoveryTest {
     }
 
     @Test
-    fun `a resent change is acknowledged, never applied twice`() = runTest {
+    fun `a resent change is acknowledged and never applied twice`() = runTest {
         val h = SyncHarness(this, seed = 5, framed = framed).apply { startHost() }
         val raw = h.RawPeer("twice").connect().hello()
         val add = SyncMessage.Op(BoardChange.Add(org.abdat.syncboard.board.domain.ChangeId(org.abdat.syncboard.kernel.PeerId("twice"), 1), text("a"), null), null)

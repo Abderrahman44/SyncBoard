@@ -6,6 +6,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.abdat.syncboard.app.AppRoot
 import org.abdat.syncboard.app.AppShellViewModel
+import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.app.di.AppGraph
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.adaptive.ProvideAdaptive
@@ -14,7 +15,8 @@ import org.abdat.syncboard.storage.DatabaseDriverFactory
 
 /** App entry for Android and iOS: the graph is built once and survives configuration changes. */
 @Composable
-fun App(driverFactory: DatabaseDriverFactory) = App { AppGraph(getPlatform().deviceName, driverFactory) }
+fun App(driverFactory: DatabaseDriverFactory, platform: PlatformServices) =
+    App { AppGraph(getPlatform().deviceName, driverFactory, platform) }
 
 /**
  * App entry shared by Android, iOS and Desktop. [createGraph] runs once. The layout mode is

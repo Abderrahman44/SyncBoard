@@ -26,7 +26,7 @@ class AddressRankingTest {
     }
 
     @Test
-    fun `loopback, link-local and malformed addresses are dropped`() {
+    fun `loopback and link-local and malformed addresses are dropped`() {
         assertEquals(
             listOf("192.168.43.1"),
             rank("lo" to "127.0.0.1", "wlan0" to "169.254.10.2", "wlan1" to "300.1.1.1", "x" to "fe80::1", "ap0" to "192.168.43.1"),
@@ -36,5 +36,17 @@ class AddressRankingTest {
     @Test
     fun `no interfaces give no addresses`() {
         assertEquals(emptyList(), AddressRanking.rank(emptyList()))
+    }
+
+    @Test
+    fun `lan only drops virtual interfaces entirely`() {
+        val interfaces = listOf(
+            NetworkInterfaceInfo("docker0", "172.17.0.1"),
+            NetworkInterfaceInfo("wlp2s0", "192.168.1.20"),
+            NetworkInterfaceInfo("tailscale0", "100.64.0.3"),
+            NetworkInterfaceInfo("enp3s0", "10.0.0.20"),
+            NetworkInterfaceInfo("lo", "127.0.0.1"),
+        )
+        assertEquals(listOf("192.168.1.20", "10.0.0.20"), AddressRanking.lanOnly(interfaces))
     }
 }

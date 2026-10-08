@@ -1,5 +1,6 @@
 package org.abdat.syncboard.session.data
 
+import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -97,10 +98,11 @@ class LanSessionRepositoryTest {
         bed.notSyncBoard += web
         assertIs<SessionError.NotSyncBoard>(late.sessions.joinByAddress(web).exceptionOrNull())
 
-        bed.versions[hosted.address] = 2
+        bed.versions[hosted.address] = PROTOCOL_VERSION + 1
         assertEquals(RejectReason.VERSION_MISMATCH, (late.sessions.joinByAddress(hosted.address).exceptionOrNull() as SessionError.Rejected).reason)
 
-        assertIs<SessionError.SessionNotFound>(late.sessions.join(hosted.id).exceptionOrNull())
+        // This test bed's discovery has never seen the session.
+        assertIs<SessionError.SessionGone>(late.sessions.join(hosted.id).exceptionOrNull())
         // No failed attempt left a link open: the host still counts one student.
         bed.advance(2_000)
         assertEquals(ConnectionStatus.Hosting(1), host.sessions.observeBoardSession(hosted.id).first().connection)

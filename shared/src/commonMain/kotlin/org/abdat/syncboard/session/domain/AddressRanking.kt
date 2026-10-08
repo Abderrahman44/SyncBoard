@@ -22,6 +22,13 @@ object AddressRanking {
             .map { (info, _) -> info.ip }
             .distinct()
 
+    /**
+     * Like [rank], without virtual interfaces: where a desktop advertises over mDNS, so a session
+     * is never announced on Docker, VM or VPN networks (design D2).
+     */
+    fun lanOnly(interfaces: List<NetworkInterfaceInfo>): List<String> =
+        rank(interfaces.filterNot { group(it.name) == 2 })
+
     private fun group(name: String): Int {
         val n = name.lowercase()
         return when {

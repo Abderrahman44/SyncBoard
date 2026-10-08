@@ -12,16 +12,21 @@ import org.abdat.syncboard.board.data.InMemoryBoardRepository
 import org.abdat.syncboard.board.domain.BoardContent
 import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.domain.CanvasItem
+import org.abdat.syncboard.discovery.data.FakeMdnsPlatform
+import org.abdat.syncboard.discovery.data.MdnsSessionAdvertiser
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.ItemId
+import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.application.DeviceRepository
 import org.abdat.syncboard.session.application.OutboxStore
+import org.abdat.syncboard.session.application.SessionDirectory
 import org.abdat.syncboard.session.application.SettingsStore
 import org.abdat.syncboard.session.data.wire.FramedSyncClientTransport
 import org.abdat.syncboard.session.data.wire.FramedSyncHostTransport
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.LocalDevice
+import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
 import org.abdat.syncboard.session.domain.SessionError
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionName
@@ -40,12 +45,15 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
     /** Reported protocol version per address, to fake an older or newer host. */
     val versions = HashMap<HostAddress, Int>()
 
+    /** What "discovery" knows, shared by every device: the addresses of each session, best first. */
+    val directory = HashMap<SessionId, List<HostAddress>>()
+
     private val probe = HostProbe { address, _ ->
         val health = healths[address]
         when {
             address in notSyncBoard -> Result.failure(SessionError.NotSyncBoard(address))
             health == null -> Result.failure(SessionError.HostUnreachable(address))
-            else -> Result.success(HostHealth(versions[address] ?: 1, health.sessionId, health.sessionName, health.participants()))
+            else -> Result.success(HostHealth(versions[address] ?: PROTOCOL_VERSION, health.sessionId, health.sessionName, health.participants()))
         }
     }
 
@@ -55,7 +63,9 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
         val settings: SettingsStore = InMemorySettingsStore(DisplayName.parse("Device $label").getOrThrow()),
         val outbox: OutboxStore = InMemoryOutboxStore(),
     ) {
-        val address = HostAddress(ip, 8080)
+        var address = HostAddress(ip, 8080)
+        val mdns = FakeMdnsPlatform()
+        val keepAlive = RecordingKeepAlive()
         val local = InMemoryBoardRepository(now, seed = false)
         val router = SessionBoardRouter(local)
         private val devices = object : DeviceRepository {
@@ -67,8 +77,9 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
             local = local,
             outbox = outbox,
             hostTransport = { health ->
-                healths[address] = health
-                FramedSyncHostTransport(net.hostTransport(address), address.port)
+                val bound = address
+                healths[bound] = health
+                FramedSyncHostTransport(net.hostTransport(bound), bound.port)
             },
             clientTransport = FramedSyncClientTransport(net.clientTransport(label), limits),
             probe = probe,
@@ -78,6 +89,9 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
             limits = limits,
             dispatcher = StandardTestDispatcher(test.testScheduler),
             random = Random(label.hashCode()),
+            advertiser = MdnsSessionAdvertiser(mdns),
+            directory = SessionDirectory { directory[it].orEmpty() },
+            keepAlive = keepAlive,
         )
         private val addItem = AddItemUseCase(router)
 
@@ -95,6 +109,14 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
 
     fun device(label: String, ip: String, settings: SettingsStore? = null, outbox: OutboxStore? = null) =
         Device(label, ip, settings ?: InMemorySettingsStore(DisplayName.parse("Device $label").getOrThrow()), outbox ?: InMemoryOutboxStore())
+
+    /** [host] gets a new address, as after a new DHCP lease; its open links drop. */
+    fun moveHost(host: Device, to: HostAddress) {
+        val from = host.address
+        healths.remove(from)?.let { healths[to] = it }
+        net.moveServer(from, to)
+        host.address = to
+    }
 
     fun advance(millis: Long) {
         test.advanceTimeBy(millis)

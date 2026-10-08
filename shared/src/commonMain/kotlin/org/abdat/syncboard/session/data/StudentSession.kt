@@ -1,5 +1,6 @@
 package org.abdat.syncboard.session.data
 
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
@@ -63,6 +64,11 @@ class StudentSession(
     private val now: () -> Long,
     private val limits: SessionLimits = SessionLimits(),
     private val connectTimeoutMillis: Long = 5_000,
+    /**
+     * Where else the host may be, asked before each reconnect (design D7): discovery's current
+     * addresses for this session, so a host whose address changed is found again.
+     */
+    private val alternates: suspend () -> List<HostAddress> = { emptyList() },
 ) {
     /** How one connection ended. */
     private enum class End { Dropped, Rejected, Ended, Removed }
@@ -144,7 +150,7 @@ class StudentSession(
                 _status.value = ConnectionStatus.Reconnecting(now() - offlineSince)
                 delay(policy.delayMillis(attempt++))
             }
-            val connected = transport.connect(address, connectTimeoutMillis).getOrNull()
+            val connected = connectAny(reconnecting = offlineSince != null)
             if (connected == null) {
                 if (offlineSince == null) offlineSince = now()
                 continue
@@ -167,6 +173,28 @@ class StudentSession(
                 }
             }
         }
+    }
+
+    /** The address that last worked; reconnects try it first, then [alternates]. */
+    private var lastAddress: HostAddress = address
+
+    private suspend fun connectAny(reconnecting: Boolean): SyncLink? {
+        val candidates = if (!reconnecting) listOf(lastAddress) else {
+            val others = try {
+                alternates()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            (listOf(lastAddress) + others).distinct()
+        }
+        for (candidate in candidates) {
+            val link = transport.connect(candidate, connectTimeoutMillis).getOrNull() ?: continue
+            lastAddress = candidate
+            return link
+        }
+        return null
     }
 
     /** One link, from `hello` until it ends. */

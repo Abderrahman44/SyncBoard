@@ -8,6 +8,9 @@ sealed class SessionError : SyncBoardError() {
     class InvalidAddress(val input: String) : SessionError()
     class HostUnreachable(val address: HostAddress) : SessionError()
     class SessionNotFound(val id: SessionId) : SessionError()
+
+    /** Discovery no longer knows the session (it ended, or its host left the network). */
+    class SessionGone(val id: SessionId) : SessionError()
     class NotHost : SessionError()
 
     /** Something answered at [address], but it is not a SyncBoard host (for example a web server on 8080). */

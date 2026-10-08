@@ -87,7 +87,7 @@ class InMemorySyncNetworkTest {
     }
 
     @Test
-    fun `live messages may drop, reliable ones never do`() = runTest {
+    fun `live messages may drop but reliable ones never do`() = runTest {
         val net = network().apply { liveDropRate = 0.5 }
         val (hostEnd, clientEnd) = link(net)
         val received = mutableListOf<SyncMessage>()

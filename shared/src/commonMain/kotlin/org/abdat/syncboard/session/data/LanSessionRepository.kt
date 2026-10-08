@@ -13,11 +13,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -27,8 +31,14 @@ import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.SessionId
+import org.abdat.syncboard.session.application.Advertisement
 import org.abdat.syncboard.session.application.DeviceRepository
+import org.abdat.syncboard.session.application.EmptySessionDirectory
+import org.abdat.syncboard.session.application.HostingKeepAlive
+import org.abdat.syncboard.session.application.NoAdvertising
 import org.abdat.syncboard.session.application.OutboxStore
+import org.abdat.syncboard.session.application.SessionAdvertiser
+import org.abdat.syncboard.session.application.SessionDirectory
 import org.abdat.syncboard.session.application.SessionRepository
 import org.abdat.syncboard.session.application.SettingsStore
 import org.abdat.syncboard.session.application.SyncClientTransport
@@ -37,6 +47,7 @@ import org.abdat.syncboard.session.domain.BoardSession
 import org.abdat.syncboard.session.domain.ChangeLog
 import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.DisplayName
+import org.abdat.syncboard.session.domain.HostPreview
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.LiveStroke
 import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
@@ -75,6 +86,13 @@ class LanSessionRepository(
     private val joinTimeoutMillis: Long = 10_000,
     /** Runs once at the end of [shutdown], to release the transports' resources. */
     private val onShutdown: () -> Unit = {},
+    /** Advertises hosted sessions over mDNS (session-discovery spec). */
+    private val advertiser: SessionAdvertiser = NoAdvertising,
+    /** Where discovery sees sessions: joining by id and reconnecting (design D6, D7). */
+    private val directory: SessionDirectory = EmptySessionDirectory,
+    private val keepAlive: HostingKeepAlive = HostingKeepAlive.None,
+    /** Each discovered address gets this long to answer `/health` when joining by id. */
+    private val joinProbeTimeoutMillis: Long = 1_500,
 ) : SessionRepository {
 
     private sealed interface Active {
@@ -88,6 +106,7 @@ class LanSessionRepository(
         override val me: PeerId,
         override val scope: CoroutineScope,
         val host: HostSession,
+        val advertisement: Advertisement,
     ) : Active
 
     private class Joined(
@@ -140,19 +159,45 @@ class LanSessionRepository(
             studentsCanDraw = studentsCanDraw,
             otherAddresses = device.otherAddresses.map { it.copy(port = server.port) },
         )
-        active.value = Hosting(session, me, sessionScope, host)
+        val advertisement = advertiser.advertise(session, pinRequired = false)
+        val students = host.peers.map { (it.size - 1).coerceAtLeast(0) }.stateIn(sessionScope, SharingStarted.Eagerly, 0)
+        keepAlive.start(name, students) { scope.launch { leave(sessionId) } }
+        active.value = Hosting(session, me, sessionScope, host, advertisement)
         Result.success(session)
     }
 
     // ---- joining ----
 
-    /** Sessions are found by mDNS from P6 on; until then nothing is discovered to join (design D4). */
-    override suspend fun join(sessionId: SessionId): Result<Session> = Result.failure(SessionError.SessionNotFound(sessionId))
+    /**
+     * Joins a discovered session (design D6): each address discovery knows, best first, must
+     * answer `/health` with this session's id; the first that does is joined like an address.
+     */
+    override suspend fun join(sessionId: SessionId): Result<Session> = lifecycle.withLock {
+        leaveActive()
+        val addresses = directory.addresses(sessionId)
+        if (addresses.isEmpty()) return@withLock Result.failure(SessionError.SessionGone(sessionId))
+        for (address in addresses) {
+            val health = probe.probe(address, joinProbeTimeoutMillis).getOrNull() ?: continue
+            if (health.sessionId != sessionId.value) continue
+            return@withLock connect(address, health)
+        }
+        Result.failure(SessionError.HostUnreachable(addresses.first()))
+    }
 
     override suspend fun joinByAddress(address: HostAddress): Result<Session> = lifecycle.withLock {
         leaveActive()
         val health = probe.probe(address, probeTimeoutMillis).getOrElse { return@withLock Result.failure(it) }
-        if (health.pv != PROTOCOL_VERSION) return@withLock Result.failure(SessionError.Rejected(RejectReason.VERSION_MISMATCH))
+        connect(address, health)
+    }
+
+    override suspend fun previewHost(address: HostAddress): Result<HostPreview> =
+        probe.probe(address, probeTimeoutMillis).map { health ->
+            HostPreview(SessionId(health.sessionId), SessionName.parse(health.sessionName).getOrNull(), health.participants, health.pv)
+        }
+
+    /** The common end of both joins, under [lifecycle]: version check, `hello`, wait for `welcome`. */
+    private suspend fun connect(address: HostAddress, health: HostHealth): Result<Session> {
+        if (health.pv != PROTOCOL_VERSION) return Result.failure(SessionError.Rejected(RejectReason.VERSION_MISMATCH))
 
         val me = settings.peerId()
         val device = devices.localDevice()
@@ -160,9 +205,11 @@ class LanSessionRepository(
         val sessionScope = childScope()
         // The joined board is a session cache in memory; the outbox is persisted under the same board id.
         val boards = SessionBoardRepository(InMemoryBoardRepository(now, seed = false), boardId, me, outbox, SessionWriter(dispatcher), limits)
+        val sessionId = SessionId(health.sessionId)
         val student = StudentSession(
             clientTransport, address, me, device.name, pin = null, boards,
             ReconnectPolicy(random, limits), sessionScope, now, limits,
+            alternates = { directory.addresses(sessionId) },
         )
         student.start()
 
@@ -174,12 +221,12 @@ class LanSessionRepository(
         if (admitted == null || reject != null) {
             student.leave()
             sessionScope.cancel()
-            return@withLock Result.failure(if (reject != null) SessionError.Rejected(reject) else SessionError.HostUnreachable(address))
+            return Result.failure(if (reject != null) SessionError.Rejected(reject) else SessionError.HostUnreachable(address))
         }
         router.activate(boardId, boards)
         val peers = student.peers.value
         val session = Session(
-            id = SessionId(health.sessionId),
+            id = sessionId,
             name = SessionName.parse(health.sessionName).getOrElse { FALLBACK_NAME },
             hostName = peers.firstOrNull { it.role == SessionRole.Host }?.name ?: DisplayName.fromDevice(""),
             participantCount = (peers.size - 1).coerceAtLeast(0),
@@ -188,7 +235,7 @@ class LanSessionRepository(
             studentsCanDraw = peers.firstOrNull { it.id == me }?.canDraw ?: true,
         )
         active.value = Joined(session, me, sessionScope, student)
-        Result.success(session)
+        return Result.success(session)
     }
 
     // ---- observing ----
@@ -269,7 +316,12 @@ class LanSessionRepository(
         val current = active.value ?: return
         active.value = null
         when (current) {
-            is Hosting -> current.host.end()
+            is Hosting -> {
+                // Stop being discoverable first, so nobody new tries to join a session that is ending.
+                current.advertisement.stop()
+                keepAlive.stop()
+                current.host.end()
+            }
             is Joined -> current.student.leave()
         }
         router.deactivate()

@@ -3,12 +3,16 @@ package org.abdat.syncboard.home.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -25,7 +29,10 @@ import org.abdat.syncboard.board.domain.BoardFileError
 import org.abdat.syncboard.board.domain.BoardSummary
 import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.application.ObserveBoardsUseCase
+import org.abdat.syncboard.discovery.application.NearbyPreferenceUseCases
 import org.abdat.syncboard.discovery.application.ObserveNearbySessionsUseCase
+import org.abdat.syncboard.discovery.domain.JoinLink
+import org.abdat.syncboard.discovery.domain.NearbySessions
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.InvalidText
 import org.abdat.syncboard.kernel.SessionId
@@ -34,6 +41,8 @@ import org.abdat.syncboard.session.application.GetLocalDeviceUseCase
 import org.abdat.syncboard.session.application.HostSessionUseCase
 import org.abdat.syncboard.session.application.JoinByAddressUseCase
 import org.abdat.syncboard.session.application.JoinSessionUseCase
+import org.abdat.syncboard.session.application.PreviewHostUseCase
+import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
 import org.abdat.syncboard.session.domain.RejectReason
 import org.abdat.syncboard.session.domain.SessionError
 
@@ -53,10 +62,15 @@ class HomeViewModel(
     private val hostSession: HostSessionUseCase,
     private val joinSession: JoinSessionUseCase,
     private val joinByAddress: JoinByAddressUseCase,
+    private val previewHost: PreviewHostUseCase,
     private val createBoard: CreateBoardUseCase,
     private val library: LibraryUseCases,
     private val navigator: Navigator,
     private val scanTimeoutMillis: Long = 5_000,
+    private val nearby: NearbyPreferenceUseCases = NearbyPreferenceUseCases.AlwaysOn,
+    /** `syncboard://` links from the OS, untrusted (design D8); [onDeepLinkHandled] takes each one once. */
+    deepLinks: StateFlow<String?> = MutableStateFlow(null),
+    private val onDeepLinkHandled: (String) -> Unit = {},
 ) : ViewModel() {
 
     /** State owned by this screen; everything else is derived from the domain flows. */
@@ -71,27 +85,53 @@ class HomeViewModel(
         val pendingExport: ExportedBoard? = null,
         val isImporting: Boolean = false,
         val importError: ImportError? = null,
+        val joinLink: JoinLinkUi? = null,
+        /** The session board a join link took the user away from; Cancel goes back to it. */
+        val returnTo: Route.Board? = null,
     )
 
     private val local = MutableStateFlow(LocalState())
     private val device = getLocalDevice()
 
-    private val scanTimedOut = flow {
-        emit(false)
-        delay(scanTimeoutMillis)
-        emit(true)
+    /** Browsing runs only once Nearby is on (design D9). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val nearbySessions = nearby.enabled.flatMapLatest { enabled ->
+        if (enabled) observeNearbySessions() else flowOf(NearbySessions(networkName = null, isScanning = false, sessions = emptyList()))
+    }
+
+    /** The 5 s empty-state timer starts when browsing does. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val scanTimedOut = nearby.enabled.flatMapLatest { enabled ->
+        if (!enabled) {
+            flowOf(false)
+        } else {
+            flow {
+                emit(false)
+                delay(scanTimeoutMillis)
+                emit(true)
+            }
+        }
     }
 
     val state: StateFlow<HomeUiState> = combine(
-        observeNearbySessions(), observeBoards(), scanTimedOut, local,
-    ) { nearby, boards, timedOut, local ->
+        nearbySessions, observeBoards(), scanTimedOut, local, nearby.enabled,
+    ) { nearby, boards, timedOut, local, nearbyEnabled ->
         HomeUiState(
             device = device,
             tab = local.tab,
+            nearbyEnabled = nearbyEnabled,
+            discoveryBlocked = nearby.blocked,
             isScanning = nearby.isScanning,
-            scanFoundNothing = timedOut && nearby.sessions.isEmpty(),
+            scanFoundNothing = timedOut && nearby.sessions.isEmpty() && nearby.blocked == null,
             sessions = nearby.sessions
-                .map { NearbySessionUi(it, local.joinStatus[it.id] ?: JoinStatus.Idle) }
+                .map { found ->
+                    NearbySessionUi(
+                        session = found.session,
+                        status = local.joinStatus[found.session.id] ?: JoinStatus.Idle,
+                        reachable = found.reachable,
+                        compatibility = found.compatibility(PROTOCOL_VERSION),
+                    )
+                }
                 .toImmutableList(),
             boards = boards.toImmutableList(),
             isManualJoinOpen = local.isManualJoinOpen,
@@ -102,12 +142,25 @@ class HomeViewModel(
             pendingExport = local.pendingExport,
             isImporting = local.isImporting,
             importError = local.importError,
+            joinLink = local.joinLink,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(device = device))
+
+    init {
+        viewModelScope.launch {
+            deepLinks.filterNotNull().collect { uri ->
+                onDeepLinkHandled(uri)
+                openJoinLink(uri)
+            }
+        }
+    }
 
     fun onAction(action: HomeAction) {
         when (action) {
             is HomeAction.SelectTab -> local.update { it.copy(tab = action.tab) }
+            HomeAction.EnableNearby -> viewModelScope.launch { nearby.enable() }
+            HomeAction.ConfirmJoinLink -> confirmJoinLink()
+            HomeAction.CancelJoinLink -> cancelJoinLink()
             is HomeAction.Join -> join(action.sessionId)
             HomeAction.OpenManualJoin -> local.update { it.copy(isManualJoinOpen = true) }
             HomeAction.CloseManualJoin -> local.update { it.copy(isManualJoinOpen = false, manualJoin = ManualJoinUi()) }
@@ -247,6 +300,54 @@ class HomeViewModel(
                     updateHostForm { it.copy(isStarting = false, nameError = (error as? InvalidText)?.reason) }
                 }
         }
+    }
+
+    /**
+     * A join link never connects by itself (design D8): Home shows what the host reports about
+     * itself, and only Join connects. A malformed link is ignored.
+     */
+    private fun openJoinLink(uri: String) {
+        val link = JoinLink.parse(uri) ?: return
+        val current = navigator.current
+        val returnTo = (current as? Route.Board)?.takeIf { it.sessionId != null }
+        while (navigator.back()) Unit
+        val ui = JoinLinkUi(link.address, JoinLinkPhase.Checking, leavesCurrentSession = returnTo != null)
+        local.update { it.copy(joinLink = ui, returnTo = returnTo) }
+        viewModelScope.launch {
+            val phase = previewHost(link.address).fold(
+                onSuccess = { preview ->
+                    if (preview.protocolVersion != PROTOCOL_VERSION) {
+                        JoinLinkPhase.Failed(ManualJoinError.VersionMismatch)
+                    } else {
+                        JoinLinkPhase.Ready(preview.name?.value ?: link.sessionName?.value, (preview.participants - 1).coerceAtLeast(0))
+                    }
+                },
+                onFailure = { JoinLinkPhase.Failed(manualJoinError(it)) },
+            )
+            local.update { state -> state.copy(joinLink = state.joinLink?.takeIf { it.address == link.address }?.copy(phase = phase)) }
+        }
+    }
+
+    private fun confirmJoinLink() {
+        val link = local.value.joinLink ?: return
+        if (link.phase !is JoinLinkPhase.Ready || link.isConnecting) return
+        local.update { it.copy(joinLink = link.copy(isConnecting = true)) }
+        viewModelScope.launch {
+            joinByAddress(link.address.toString())
+                .onSuccess { session ->
+                    local.update { it.copy(joinLink = null, returnTo = null) }
+                    navigator.navigate(Route.Board(session.boardId, session.id))
+                }
+                .onFailure { error ->
+                    local.update { it.copy(joinLink = link.copy(phase = JoinLinkPhase.Failed(manualJoinError(error)), isConnecting = false)) }
+                }
+        }
+    }
+
+    private fun cancelJoinLink() {
+        val returnTo = local.value.returnTo
+        local.update { it.copy(joinLink = null, returnTo = null) }
+        returnTo?.let(navigator::navigate)
     }
 
     private fun defaultSessionName() = "My class"

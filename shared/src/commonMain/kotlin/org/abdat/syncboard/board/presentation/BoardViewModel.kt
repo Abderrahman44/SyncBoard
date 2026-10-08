@@ -15,11 +15,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.abdat.syncboard.discovery.domain.JoinLink
 import org.abdat.syncboard.app.navigation.Navigator
 import org.abdat.syncboard.app.navigation.Route
 import org.abdat.syncboard.board.application.AddItemUseCase
@@ -41,6 +44,7 @@ import org.abdat.syncboard.board.domain.ShapeItem
 import org.abdat.syncboard.board.domain.TextItem
 import org.abdat.syncboard.board.domain.hitTest
 import org.abdat.syncboard.kernel.Bounds
+import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.Point
@@ -96,6 +100,7 @@ class BoardViewModel(
         val canUndo: Boolean = false,
         val canRedo: Boolean = false,
         val notice: BoardNotice? = null,
+        val showFirewallHint: Boolean = false,
     )
 
     private val local = MutableStateFlow(LocalState())
@@ -145,6 +150,7 @@ class BoardViewModel(
     init {
         watchDrawingPermission()
         watchNotices()
+        watchHosting()
     }
 
     fun onAction(action: BoardAction) {
@@ -214,6 +220,9 @@ class BoardViewModel(
             peers = session?.peers.orEmpty().toImmutableList(),
             sessionAddress = session?.session?.address,
             otherAddresses = session?.session?.otherAddresses.orEmpty().toImmutableList(),
+            joinLink = session?.takeIf { it.role == SessionRole.Host && it.session.address.host != HostAddress.LOOPBACK }
+                ?.let { JoinLink(it.session.address, it.session.name).toUri() },
+            showFirewallHint = local.showFirewallHint,
             items = items.toImmutableList(),
             toolbar = ToolbarState(tool, local.canUndo && canEdit, local.canRedo && canEdit, canEdit),
             options = local.options,
@@ -509,10 +518,28 @@ class BoardViewModel(
         }
     }
 
-    // endregion
+    /**
+     * Hosts start with Session info open so the QR code and IP are visible right away, and see a
+     * firewall hint if nobody has joined after a minute (join-link spec, design D12).
+     */
+    private fun watchHosting() {
+        if (route.sessionId == null) return
+        viewModelScope.launch {
+            val first = session.filterNotNull().first()
+            if (first.role != SessionRole.Host) return@launch
+            if (first.peers.size <= 1) local.update { it.copy(panel = BoardPanel.Participants) }
+            val hasStudent: (BoardSession?) -> Boolean = { (it?.peers?.size ?: 0) > 1 }
+            if (withTimeoutOrNull(FIREWALL_HINT_MILLIS) { session.first(hasStudent) } == null) {
+                local.update { it.copy(showFirewallHint = true) }
+                session.first(hasStudent)
+                local.update { it.copy(showFirewallHint = false) }
+            }
+        }
+    }
 
     private companion object {
         const val OFFLINE_BANNER_DELAY_MILLIS = 2_000L
+        const val FIREWALL_HINT_MILLIS = 60_000L
         val LIVE_TICK_MILLIS = SessionLimits().liveTickMillis
     }
 }

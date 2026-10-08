@@ -82,7 +82,7 @@ open class LiveRelayTest {
     }
 
     @Test
-    fun `a stroke preview ends with the committed stroke, or after three seconds`() = runTest {
+    fun `a stroke preview ends with the committed stroke or after three seconds`() = runTest {
         val h = SyncHarness(this, seed = 2, framed = framed).apply { startHost() }
         val a = h.addStudent(); val b = h.addStudent()
         h.advance(1_000)

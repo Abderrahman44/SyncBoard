@@ -168,7 +168,7 @@ class FramedSyncLinkTest {
         """{"type":"snapshot_chunk","pv":1,"index":$index,"items":[{"type":"text","id":"t$index","text":"x","bounds":{"left":0,"top":0,"right":1,"bottom":1},"ink":"Red"}]}"""
 
     @Test
-    fun `a missing, repeated or out-of-order chunk is malformed`() {
+    fun `a missing or repeated or out-of-order chunk is malformed`() {
         val cases = mapOf(
             "out of order" to listOf(head(2), chunk(1)),
             "repeated" to listOf(head(2), chunk(0), chunk(0)),
@@ -244,7 +244,7 @@ class FramedSyncLinkTest {
     }
 
     @Test
-    fun `a live preview that cannot be encoded is dropped, not thrown`() = runTest {
+    fun `a live preview that cannot be encoded is dropped and not thrown`() = runTest {
         val p = pair()
         p.student.send(SyncMessage.Live(LiveEvent.Cursor(Point(Float.NaN, 0f))))
         p.student.send(SyncMessage.Heartbeat)

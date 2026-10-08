@@ -5,7 +5,10 @@ import kotlinx.collections.immutable.persistentListOf
 import org.abdat.syncboard.board.application.BoardFileSource
 import org.abdat.syncboard.board.application.ExportedBoard
 import org.abdat.syncboard.board.domain.BoardSummary
+import org.abdat.syncboard.discovery.domain.DiscoveryBlock
+import org.abdat.syncboard.discovery.domain.NearbySession
 import org.abdat.syncboard.kernel.BoardId
+import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.InvalidText
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.domain.LocalDevice
@@ -15,7 +18,14 @@ enum class HomeTab { Nearby, MyBoards }
 
 enum class JoinStatus { Idle, Connecting, Failed }
 
-data class NearbySessionUi(val session: Session, val status: JoinStatus)
+data class NearbySessionUi(
+    val session: Session,
+    val status: JoinStatus,
+    /** False while the host fails its `/health` probes ("Not responding"). */
+    val reachable: Boolean = true,
+    /** Anything but Compatible shows a version label and no Join action. */
+    val compatibility: NearbySession.Compatibility = NearbySession.Compatibility.Compatible,
+)
 
 enum class ManualJoinError { InvalidFormat, Unreachable, NotSyncBoard, VersionMismatch, Full, Rejected }
 
@@ -44,12 +54,34 @@ data class RenameBoardUi(
 /** The Delete confirmation; it names the board so the user knows what goes. */
 data class DeleteBoardUi(val boardId: BoardId, val title: String)
 
+/** The join-link confirmation (join-link spec): what the host says about itself, before connecting. */
+data class JoinLinkUi(
+    val address: HostAddress,
+    val phase: JoinLinkPhase,
+    val isConnecting: Boolean = false,
+    /** Joining leaves the session the user is in; Cancel returns to it. */
+    val leavesCurrentSession: Boolean = false,
+)
+
+sealed interface JoinLinkPhase {
+    data object Checking : JoinLinkPhase
+
+    /** [participants] counts students, like a session card; [sessionName] is what the host reports. */
+    data class Ready(val sessionName: String?, val participants: Int) : JoinLinkPhase
+
+    data class Failed(val reason: ManualJoinError) : JoinLinkPhase
+}
+
 /** Why an import failed, one message each (board-files spec). */
 enum class ImportError { TooLarge, Unreadable, NewerVersion, InvalidContent }
 
 data class HomeUiState(
     val device: LocalDevice,
     val tab: HomeTab = HomeTab.Nearby,
+    /** False until the user turns Nearby on once; nothing browses before that (design D9). */
+    val nearbyEnabled: Boolean = true,
+    /** Set when the platform refuses discovery, for example denied local-network access. */
+    val discoveryBlocked: DiscoveryBlock? = null,
     val isScanning: Boolean = true,
     /** True once discovery has run for 5 s without finding anything (spec: empty state). */
     val scanFoundNothing: Boolean = false,
@@ -65,12 +97,17 @@ data class HomeUiState(
     val pendingExport: ExportedBoard? = null,
     val isImporting: Boolean = false,
     val importError: ImportError? = null,
+    val joinLink: JoinLinkUi? = null,
 ) {
     val networkName: String? get() = device.networkName
 }
 
 sealed interface HomeAction {
     data class SelectTab(val tab: HomeTab) : HomeAction
+    /** "Find sessions on this Wi-Fi"; the UI asks for the platform permission first. */
+    data object EnableNearby : HomeAction
+    data object ConfirmJoinLink : HomeAction
+    data object CancelJoinLink : HomeAction
     data class Join(val sessionId: SessionId) : HomeAction
     data object OpenManualJoin : HomeAction
     data object CloseManualJoin : HomeAction

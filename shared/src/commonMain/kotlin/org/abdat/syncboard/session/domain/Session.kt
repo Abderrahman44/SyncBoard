@@ -70,3 +70,13 @@ data class BoardSession(
 
     val canDraw: Boolean get() = readOnlyReason == null && (role == SessionRole.Host || localPeer?.canDraw == true)
 }
+
+/** What a host says about itself on `/health`, shown before joining from a link (join-link spec). */
+data class HostPreview(
+    val sessionId: SessionId,
+    /** Null when the host reported a name that breaks the text rules. */
+    val name: SessionName?,
+    /** Everyone connected, the host included. */
+    val participants: Int,
+    val protocolVersion: Int,
+)

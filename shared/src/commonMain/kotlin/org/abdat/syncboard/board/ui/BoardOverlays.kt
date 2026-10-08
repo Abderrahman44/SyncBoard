@@ -192,6 +192,7 @@ private fun ParticipantsContent(
     val colors = SyncBoardTheme.colors
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(state.title, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted)
+        state.joinLink?.let { JoinQrCode(it, state.title, state.showFirewallHint) }
         state.sessionAddress?.let { address ->
             Row(
                 Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
@@ -338,6 +339,7 @@ private fun sampleOverlayBoardState() = BoardUiState(
         Peer(PeerId("p3"), previewName("Ada Lovelace"), SessionRole.Student, canDraw = false, presenceSlot = 2, isLocal = false),
     ),
     sessionAddress = HostAddress("192.168.1.15", 8080),
+    joinLink = "syncboard://join?h=192.168.1.15&p=8080&n=Vectors%20%26%20Calculus%20Seminar",
     items = persistentListOf(),
     toolbar = ToolbarState(),
     options = ToolOptions(),

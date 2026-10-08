@@ -6,6 +6,21 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>SyncBoard connects to classmates' devices on this Wi-Fi network to share a board.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_syncboard._tcp</string>
+	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>org.abdat.syncboard.join</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>syncboard</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

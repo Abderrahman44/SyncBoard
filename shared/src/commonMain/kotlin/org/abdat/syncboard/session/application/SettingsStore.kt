@@ -13,4 +13,12 @@ interface SettingsStore {
     val displayName: StateFlow<DisplayName?>
 
     suspend fun setDisplayName(name: DisplayName)
+
+    /**
+     * True once the user turned Nearby on (design D9). Until then Nearby does not browse, so no
+     * local-network prompt appears at launch.
+     */
+    val nearbyEnabled: StateFlow<Boolean>
+
+    suspend fun setNearbyEnabled(enabled: Boolean)
 }

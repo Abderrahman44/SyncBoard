@@ -86,6 +86,16 @@ open class InMemoryNetwork<M : Any>(
 
     fun heal() = partitioned.clear()
 
+    /**
+     * The host's address changes from [from] to [to], as after a new DHCP lease: its server now
+     * answers at [to] only, and every link to [from] drops.
+     */
+    fun moveServer(from: HostAddress, to: HostAddress) {
+        val server = servers.remove(from) ?: return
+        servers[to] = server
+        connections.filter { it.hostAddress == from.toString() && !it.closed }.forEach { it.fail() }
+    }
+
     private fun latency(): Long = random.nextLong(latencyMillis.first, latencyMillis.last + 1)
 
     protected inner class MemoryServer(address: HostAddress) {
@@ -142,7 +152,7 @@ open class InMemoryNetwork<M : Any>(
         }
     }
 
-    protected inner class Link(val clientAddress: String, hostAddress: String) {
+    protected inner class Link(val clientAddress: String, val hostAddress: String) {
         val toHost = Pipe()
         val toClient = Pipe()
         val hostEnd = End(clientAddress, toHost, toClient)

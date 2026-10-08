@@ -9,7 +9,7 @@ import org.abdat.syncboard.session.application.SettingsStore
 import org.abdat.syncboard.session.domain.DisplayName
 
 /** Settings for tests and previews; forgotten when the process ends. */
-class InMemorySettingsStore(initialName: DisplayName? = null) : SettingsStore {
+class InMemorySettingsStore(initialName: DisplayName? = null, nearbyEnabled: Boolean = false) : SettingsStore {
 
     @OptIn(ExperimentalUuidApi::class)
     private val peerId = PeerId(Uuid.random().toString())
@@ -22,5 +22,13 @@ class InMemorySettingsStore(initialName: DisplayName? = null) : SettingsStore {
 
     override suspend fun setDisplayName(name: DisplayName) {
         this.name.value = name
+    }
+
+    private val nearby = MutableStateFlow(nearbyEnabled)
+
+    override val nearbyEnabled: StateFlow<Boolean> = nearby
+
+    override suspend fun setNearbyEnabled(enabled: Boolean) {
+        nearby.value = enabled
     }
 }

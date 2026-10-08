@@ -54,7 +54,7 @@ class PoliciesTest {
     }
 
     @Test
-    fun `lowest free slot, then wrap`() {
+    fun `lowest free slot then wrap`() {
         assertEquals(0, PresenceSlots.next(emptySet()))
         assertEquals(2, PresenceSlots.next(setOf(0, 1, 3)))
         assertEquals(1, PresenceSlots.next((0 until 9).toSet()))

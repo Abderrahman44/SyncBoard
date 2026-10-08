@@ -1,0 +1,43 @@
+<resources>
+    <!-- Nearby (session-discovery and hosting-keep-alive specs) -->
+    <string name="nearby_opt_in_title">Find sessions on this Wi-Fi</string>
+    <string name="nearby_opt_in_body">SyncBoard looks for sessions hosted on your local network. Your device may ask for permission to find devices nearby.</string>
+    <string name="nearby_opt_in_action">Find sessions</string>
+    <string name="nearby_blocked_title">SyncBoard can't see nearby sessions</string>
+    <string name="nearby_blocked_permission_body">Local network access is turned off for SyncBoard. Turn it on in Settings, or scan the host's QR code or type its address.</string>
+    <string name="nearby_blocked_unavailable_body">This device can't search the network right now. Scan the host's QR code or type its address instead.</string>
+    <string name="open_settings">Open settings</string>
+    <string name="nearby_qr_hint">Can't see the session? Scan the host's QR code or type its address.</string>
+    <string name="nearby_hotspot_hint">On school Wi-Fi that blocks devices from seeing each other, join the teacher's phone hotspot.</string>
+    <string name="session_not_responding">Not responding</string>
+    <string name="session_needs_newer">Needs a newer version of SyncBoard</string>
+    <string name="session_needs_older">Needs an older version of SyncBoard</string>
+    <string name="host_permission_title">Other devices can't connect yet</string>
+    <string name="host_permission_body">SyncBoard needs local network access so that students on this Wi-Fi can find and join your session.</string>
+    <string name="dismiss">Not now</string>
+
+    <!-- Join link confirmation (join-link spec) -->
+    <string name="join_link_title">Join this session?</string>
+    <string name="join_link_checking">Checking %1$s…</string>
+    <string name="join_link_session">%1$s</string>
+    <string name="join_link_unnamed">SyncBoard session</string>
+    <plurals name="join_link_participants">
+        <item quantity="one">%1$d student · %2$s</item>
+        <item quantity="other">%1$d students · %2$s</item>
+    </plurals>
+    <string name="join_link_leaves_session">Joining leaves the session you are in now.</string>
+    <string name="join">Join</string>
+    <string name="cancel">Cancel</string>
+    <string name="join_error_unreachable">Couldn't reach this host. Check that you're on the same Wi-Fi.</string>
+    <string name="join_error_not_syncboard">This address isn't a SyncBoard session.</string>
+    <string name="join_error_version">This session runs a different version of SyncBoard.</string>
+    <string name="join_error_full">This session is full.</string>
+    <string name="join_error_rejected">The host didn't let this device join.</string>
+    <string name="join_error_invalid">This link isn't a valid SyncBoard address.</string>
+
+    <!-- Host join info (join-link spec, app-screens) -->
+    <string name="join_info_title">Students join here</string>
+    <string name="join_info_scan">Scan with a phone camera, or type the address:</string>
+    <string name="join_info_qr_description">QR code to join %1$s</string>
+    <string name="join_info_firewall_hint">No one has joined yet. Check that devices are on the same Wi-Fi, and that this device's firewall allows SyncBoard.</string>
+</resources>

@@ -66,6 +66,7 @@ import org.abdat.syncboard.session.application.GetLocalDeviceUseCase
 import org.abdat.syncboard.session.application.HostSessionUseCase
 import org.abdat.syncboard.session.application.JoinByAddressUseCase
 import org.abdat.syncboard.session.application.JoinSessionUseCase
+import org.abdat.syncboard.session.application.PreviewHostUseCase
 import org.abdat.syncboard.session.application.LeaveSessionUseCase
 import org.abdat.syncboard.session.application.SendLiveEventUseCase
 import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
@@ -253,6 +254,7 @@ class ScreenshotTest {
             HostSessionUseCase(sessions, boards),
             JoinSessionUseCase(sessions),
             JoinByAddressUseCase(sessions),
+            PreviewHostUseCase(sessions),
             CreateBoardUseCase(boards),
             LibraryUseCases(
                 RenameBoardUseCase(boards), DuplicateBoardUseCase(boards), DeleteBoardUseCase(boards),

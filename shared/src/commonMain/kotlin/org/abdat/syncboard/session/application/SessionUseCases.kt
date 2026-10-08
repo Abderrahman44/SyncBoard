@@ -49,6 +49,11 @@ class JoinByAddressUseCase(private val sessions: SessionRepository) {
     }
 }
 
+/** Looks up what a host reports about itself, without joining (join-link spec). */
+class PreviewHostUseCase(private val sessions: SessionRepository) {
+    suspend operator fun invoke(address: HostAddress) = sessions.previewHost(address)
+}
+
 class ObserveBoardSessionUseCase(private val sessions: SessionRepository) {
     operator fun invoke(sessionId: SessionId): Flow<BoardSession> = sessions.observeBoardSession(sessionId)
 }

@@ -34,12 +34,16 @@ import org.abdat.syncboard.board.data.DemoSeeder
 import org.abdat.syncboard.board.data.JsonBoardFileCodec
 import org.abdat.syncboard.board.data.SqlDelightBoardRepository
 import org.abdat.syncboard.board.data.TimedAutosaveCoordinator
+import org.abdat.syncboard.app.DeepLinkInbox
+import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.board.presentation.BoardUseCases
 import org.abdat.syncboard.board.presentation.BoardViewModel
 import org.abdat.syncboard.discovery.application.DiscoveryRepository
+import org.abdat.syncboard.discovery.application.NearbyPreferenceUseCases
 import org.abdat.syncboard.discovery.application.ObserveNearbySessionsUseCase
-import org.abdat.syncboard.discovery.data.EmptyDiscoveryRepository
 import org.abdat.syncboard.discovery.data.FakeDiscoveryRepository
+import org.abdat.syncboard.discovery.data.MdnsDiscoveryRepository
+import org.abdat.syncboard.discovery.data.MdnsSessionAdvertiser
 import org.abdat.syncboard.grapher.application.InsertGraphUseCase
 import org.abdat.syncboard.grapher.application.ParseExpressionUseCase
 import org.abdat.syncboard.grapher.presentation.GrapherViewModel
@@ -58,6 +62,7 @@ import org.abdat.syncboard.session.application.SendLiveEventUseCase
 import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
 import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
 import org.abdat.syncboard.session.application.ObserveBoardSessionUseCase
+import org.abdat.syncboard.session.application.PreviewHostUseCase
 import org.abdat.syncboard.session.application.SessionRepository
 import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
@@ -76,10 +81,16 @@ import org.abdat.syncboard.storage.createDatabase
 
 /**
  * Composition root (manual DI). The only place that knows which adapter implements each port.
- * Sessions run on the real LAN (`LanSessionRepository` over Ktor); [useFakeLan] swaps in the
- * simulated LAN for demos on a single device. mDNS discovery replaces the empty adapter in P6.
+ * Sessions run on the real LAN (`LanSessionRepository` over Ktor) and are discovered over mDNS
+ * through the platform's [PlatformServices]; [useFakeLan] swaps in the simulated LAN for demos on
+ * a single device.
  */
-class AppGraph(deviceName: String, driverFactory: DatabaseDriverFactory, useFakeLan: Boolean = false) {
+class AppGraph(
+    deviceName: String,
+    driverFactory: DatabaseDriverFactory,
+    platform: PlatformServices = PlatformServices.Fake,
+    useFakeLan: Boolean = false,
+) {
 
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 
@@ -102,12 +113,16 @@ class AppGraph(deviceName: String, driverFactory: DatabaseDriverFactory, useFake
     private val library: BoardLibrary = boardStore
     private val boardFiles = JsonBoardFileCodec()
     private val log: (String) -> Unit = { println("SyncBoard: $it") }
-    private val lan: LanSessionRepository? = if (useFakeLan) null else lanSessions()
-    private val sessions: SessionRepository = lan ?: FakeSessionRepository(devices, now)
-    private val discovery: DiscoveryRepository = if (useFakeLan) FakeDiscoveryRepository() else EmptyDiscoveryRepository()
+    private val client = KtorClientTransport()
 
-    private fun lanSessions(): LanSessionRepository {
-        val client = KtorClientTransport()
+    /** mDNS browsing, also the directory that joins and reconnects look sessions up in (design D11). */
+    private val mdnsDiscovery = MdnsDiscoveryRepository(platform.mdns, client, appScope, now, log = log)
+    private val lan: LanSessionRepository? = if (useFakeLan) null else lanSessions(platform)
+    private val sessions: SessionRepository = lan ?: FakeSessionRepository(devices, now)
+    private val discovery: DiscoveryRepository = if (useFakeLan) FakeDiscoveryRepository() else mdnsDiscovery
+    private val nearbyPreference = if (useFakeLan) NearbyPreferenceUseCases.AlwaysOn else NearbyPreferenceUseCases(settings)
+
+    private fun lanSessions(platform: PlatformServices): LanSessionRepository {
         return LanSessionRepository(
             devices = devices,
             settings = settings,
@@ -123,6 +138,9 @@ class AppGraph(deviceName: String, driverFactory: DatabaseDriverFactory, useFake
             scope = appScope,
             now = now,
             onShutdown = client::close,
+            advertiser = MdnsSessionAdvertiser(platform.mdns, log),
+            directory = mdnsDiscovery,
+            keepAlive = platform.keepAlive,
         )
     }
 
@@ -162,6 +180,7 @@ class AppGraph(deviceName: String, driverFactory: DatabaseDriverFactory, useFake
         hostSession = HostSessionUseCase(sessions, boards),
         joinSession = JoinSessionUseCase(sessions),
         joinByAddress = JoinByAddressUseCase(sessions),
+        previewHost = PreviewHostUseCase(sessions),
         createBoard = CreateBoardUseCase(boards),
         library = LibraryUseCases(
             rename = RenameBoardUseCase(library),
@@ -171,6 +190,9 @@ class AppGraph(deviceName: String, driverFactory: DatabaseDriverFactory, useFake
             import = ImportBoardUseCase(boardFiles, library),
         ),
         navigator = navigator,
+        nearby = nearbyPreference,
+        deepLinks = DeepLinkInbox.links,
+        onDeepLinkHandled = DeepLinkInbox::consume,
     )
 
     fun boardViewModel(route: Route.Board) = BoardViewModel(route, boardUseCases, navigator)

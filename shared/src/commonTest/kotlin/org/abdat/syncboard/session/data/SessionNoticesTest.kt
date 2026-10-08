@@ -13,7 +13,7 @@ import org.abdat.syncboard.session.domain.SessionNotice
 class SessionNoticesTest {
 
     @Test
-    fun `an edit refused as locked is explained, a lost race is not`() = runTest {
+    fun `an edit refused as locked is explained but a lost race is not`() = runTest {
         val h = SyncHarness(this, seed = 3).apply { startHost() }
         val a = h.addStudent()
         val b = h.addStudent()

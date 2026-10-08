@@ -48,8 +48,18 @@ class SqlDelightSettingsStore(
         withContext(io) { db.settingQueries.put(DISPLAY_NAME, name.value) }
     }
 
+    override val nearbyEnabled: StateFlow<Boolean> = db.settingQueries.get(NEARBY_ENABLED).asFlow()
+        .mapToOneOrNull(io)
+        .map { raw -> raw == "1" }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    override suspend fun setNearbyEnabled(enabled: Boolean) {
+        withContext(io) { db.settingQueries.put(NEARBY_ENABLED, if (enabled) "1" else "0") }
+    }
+
     private companion object {
         const val PEER_ID = "session.peerId"
         const val DISPLAY_NAME = "session.displayName"
+        const val NEARBY_ENABLED = "discovery.nearbyEnabled"
     }
 }

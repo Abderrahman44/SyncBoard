@@ -141,7 +141,7 @@ internal fun DeleteBoardDialogContent(confirm: DeleteBoardUi, onAction: (HomeAct
 }
 
 @Composable
-private fun LibraryDialogFrame(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
+internal fun LibraryDialogFrame(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
     FloatingSurface(Modifier.widthIn(max = 440.dp).fillMaxWidth(), shape = SyncBoardTheme.shapes.xl, level = Elevation.Modal) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -154,7 +154,7 @@ private fun LibraryDialogFrame(title: String, onClose: () -> Unit, content: @Com
 }
 
 @Composable
-private fun DialogActions(content: @Composable () -> Unit) {
+internal fun DialogActions(content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) { content() }
 }
 

@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.net.Inet4Address
-import java.util.concurrent.Executors
+import java.util.concurrent.Executor
 import org.abdat.syncboard.discovery.application.MdnsBrowseListener
 import org.abdat.syncboard.discovery.application.MdnsFailure
 import org.abdat.syncboard.discovery.application.MdnsHandle
@@ -20,7 +20,9 @@ import org.abdat.syncboard.discovery.application.ResolvedService
 /**
  * mDNS on Android with `NsdManager` (design D2).
  * - API 34+: each found service is followed with `registerServiceInfoCallback`, which reports
- *   every address and TXT update (`resolveService` is deprecated there).
+ *   every address and TXT update (`resolveService` is deprecated there). Its callbacks run on the
+ *   main looper: NsdManager still calls that executor after `unregisterServiceInfoCallback` returns,
+ *   so it must be one that is never shut down (a terminated pool crashes NsdManager's thread).
  * - Older: `resolveService`, one at a time, because the legacy backend fails a second concurrent
  *   resolve with `FAILURE_ALREADY_ACTIVE`.
  * Discovery restarts every [rebrowseMillis], since some OEM builds silently stop reporting. Below
@@ -83,7 +85,7 @@ class NsdMdnsPlatform(
     private inner class BrowseSession(private val type: String, private val listener: MdnsBrowseListener) {
         private var stopped = false
         private var discovery: NsdManager.DiscoveryListener? = null
-        private val executor = Executors.newSingleThreadExecutor()
+        private val onMain = Executor { main.post(it) }
         private val followers = HashMap<String, Any>() // API 34+: ServiceInfoCallback per service name
         private val resolveQueue = ArrayDeque<NsdServiceInfo>()
         private var resolving = false
@@ -150,18 +152,18 @@ class NsdMdnsPlatform(
             if (info.serviceName in followers) return
             val callback = object : NsdManager.ServiceInfoCallback {
                 override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
-                    main.post { followers.remove(info.serviceName, this) }
+                    followers.remove(info.serviceName, this)
                 }
                 override fun onServiceUpdated(updated: NsdServiceInfo) {
                     val hosts = updated.hostAddresses.filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress }
-                    main.post { report(updated, hosts) }
+                    report(updated, hosts)
                 }
                 override fun onServiceLost() = Unit // onServiceLost of the discovery listener reports it
                 override fun onServiceInfoCallbackUnregistered() = Unit
             }
             followers[info.serviceName] = callback
             try {
-                nsd.registerServiceInfoCallback(info, executor, callback)
+                nsd.registerServiceInfoCallback(info, onMain, callback)
             } catch (_: RuntimeException) {
                 followers.remove(info.serviceName)
             }
@@ -235,7 +237,6 @@ class NsdMdnsPlatform(
                 lock?.takeIf { it.isHeld }?.release()
             } catch (_: RuntimeException) {
             }
-            executor.shutdown()
         }
     }
 

@@ -1,5 +1,6 @@
 package org.abdat.syncboard.board.domain
 
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.ItemId
@@ -62,16 +63,35 @@ data class ShapeItem(
     override fun recolor(ink: InkColor) = copy(ink = ink)
 }
 
+/**
+ * Plain, possibly multi-line text. [fontSize] is in world units; `null` marks an item from a build
+ * before in-place editing, drawn as one line sized from its box ([effectiveFontSize]).
+ */
 data class TextItem(
     override val id: ItemId,
     val text: String,
     override val bounds: Bounds,
     override val ink: InkColor,
+    val fontSize: Float? = null,
 ) : CanvasItem {
+    val effectiveFontSize: Float get() = fontSize ?: (bounds.height * LEGACY_FONT_RATIO)
+
     override fun translate(dx: Float, dy: Float) = copy(bounds = bounds.translate(dx, dy))
-    override fun scale(anchor: Point, factor: Float) = copy(bounds = bounds.scale(anchor, factor))
+
+    /** The box may refuse to shrink below its minimum size, so the font follows the box's actual factor. */
+    override fun scale(anchor: Point, factor: Float): TextItem {
+        val scaled = bounds.scale(anchor, factor)
+        val actual = if (bounds.width > 0f) scaled.width / bounds.width else factor
+        return copy(bounds = scaled, fontSize = fontSize?.let { it * actual })
+    }
+
     override fun withId(id: ItemId) = copy(id = id)
     override fun recolor(ink: InkColor) = copy(ink = ink)
+
+    companion object {
+        const val DEFAULT_FONT_SIZE = 24f
+        private const val LEGACY_FONT_RATIO = 0.7f
+    }
 }
 
 data class LatexFormula(
@@ -116,6 +136,54 @@ data class FunctionGraph(
     /** Each curve keeps its own color, so a graph cannot be recolored as a whole. */
     override fun recolor(ink: InkColor) = this
 }
+
+/** A picture stored as an asset (media-items spec); the item itself never holds the bytes. */
+data class ImageItem(
+    override val id: ItemId,
+    val asset: AssetId,
+    override val bounds: Bounds,
+) : CanvasItem {
+    /** Pictures have no ink; selection shows no color for them. */
+    override val ink: InkColor get() = InkColor.Black
+    override fun translate(dx: Float, dy: Float) = copy(bounds = bounds.translate(dx, dy))
+    override fun scale(anchor: Point, factor: Float) = copy(bounds = bounds.scale(anchor, factor))
+    override fun withId(id: ItemId) = copy(id = id)
+
+    /** A picture keeps its own colors. */
+    override fun recolor(ink: InkColor) = this
+}
+
+/**
+ * A playable audio clip, drawn as a card with a play button and [title]; [ink] is its accent.
+ */
+data class SoundItem(
+    override val id: ItemId,
+    val asset: AssetId,
+    val title: String,
+    override val bounds: Bounds,
+    override val ink: InkColor,
+) : CanvasItem {
+    override fun translate(dx: Float, dy: Float) = copy(bounds = bounds.translate(dx, dy))
+    override fun scale(anchor: Point, factor: Float) = copy(bounds = bounds.scale(anchor, factor))
+    override fun withId(id: ItemId) = copy(id = id)
+    override fun recolor(ink: InkColor) = copy(ink = ink)
+
+    /** The play/pause control: a square at the card's left, as tall as the card. */
+    val playControl: Bounds get() = Bounds(bounds.left, bounds.top, bounds.left + bounds.height, bounds.bottom)
+
+    companion object {
+        const val DEFAULT_WIDTH = 260f
+        const val DEFAULT_HEIGHT = 64f
+    }
+}
+
+/** The asset an item shows or plays, if it is a media item. */
+val CanvasItem.assetId: AssetId?
+    get() = when (this) {
+        is ImageItem -> asset
+        is SoundItem -> asset
+        else -> null
+    }
 
 /** Returns the top-most item whose (slightly inflated) bounds contain [point]. */
 fun List<CanvasItem>.hitTest(point: Point, slop: Float): CanvasItem? =

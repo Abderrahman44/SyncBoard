@@ -7,6 +7,12 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.abdat.syncboard.kernel.AssetId
+import org.abdat.syncboard.board.domain.SoundItem
+import org.abdat.syncboard.board.domain.MediaType
+import org.abdat.syncboard.board.domain.ImageItem
+import org.abdat.syncboard.board.domain.AssetLimits
+import org.abdat.syncboard.board.data.InMemoryAssetStore
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
 import org.abdat.syncboard.board.domain.BoardEdit
 import org.abdat.syncboard.board.domain.BoardError
@@ -62,6 +68,44 @@ class BoardUseCasesTest {
         assertEquals(BoardError.TooLarge.Limit.Items, assertIs<BoardError.TooLarge>(error).limit)
         assertEquals(3, items().size)
     }
+
+    // region Media (domain-limits spec)
+
+    private val assets = InMemoryAssetStore()
+    private val mediaLimits = AssetLimits(maxBoardAssetBytes = 1_000)
+    private val addMedia = AddItemUseCase(boards, assets = assets, assetLimits = mediaLimits)
+    private val box = Bounds(0f, 0f, 100f, 100f)
+
+    private suspend fun stored(size: Int, seed: Byte) = assets.put(ByteArray(size) { seed }, MediaType.Png)
+
+    @Test
+    fun `a picture whose asset is stored is added`() = runTest {
+        val asset = stored(400, 1)
+        val added = addMedia(editable) { ImageItem(it, asset, box) }.getOrThrow()
+        assertEquals(listOf(added.item), items())
+    }
+
+    @Test
+    fun `a picture whose asset is missing is refused`() = runTest {
+        val missing = AssetId.of(byteArrayOf(42))
+        assertIs<BoardError.MissingAsset>(addMedia(editable) { ImageItem(it, missing, box) }.exceptionOrNull())
+        // Without an asset store, no media item can be added at all.
+        assertIs<BoardError.MissingAsset>(addItem(editable) { ImageItem(it, missing, box) }.exceptionOrNull())
+        assertTrue(items().isEmpty())
+    }
+
+    @Test
+    fun `media past the board budget is refused but a duplicate is free`() = runTest {
+        val first = stored(600, 1)
+        val second = stored(600, 2)
+        addMedia(editable) { ImageItem(it, first, box) }.getOrThrow()
+        val error = addMedia(editable) { SoundItem(it, second, "clip", box, InkColor.Blue) }.exceptionOrNull()
+        assertEquals(BoardError.TooLarge.Limit.BoardAssets, assertIs<BoardError.TooLarge>(error).limit)
+        addMedia(editable) { ImageItem(it, first, box.translate(10f, 10f)) }.getOrThrow()
+        assertEquals(2, items().size)
+    }
+
+    // endregion
 
     @Test
     fun `updating an item to a non-finite position is refused`() = runTest {

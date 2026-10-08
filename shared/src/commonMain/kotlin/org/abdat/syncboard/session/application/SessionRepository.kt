@@ -1,8 +1,11 @@
 package org.abdat.syncboard.session.application
 
 import kotlinx.coroutines.flow.Flow
-import org.abdat.syncboard.kernel.HostAddress
+import kotlinx.coroutines.flow.flowOf
+import org.abdat.syncboard.board.application.AssetFetchState
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.BoardId
+import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.domain.BoardSession
@@ -23,7 +26,8 @@ interface SessionRepository {
     suspend fun host(name: SessionName, studentsCanDraw: Boolean, boardId: BoardId): Result<Session>
     suspend fun join(sessionId: SessionId): Result<Session>
     suspend fun joinByAddress(address: HostAddress): Result<Session>
-    /** What a host says about itself on `/health`, without joining (join-link spec). */
+
+    /** Asks the host at [address] who it is, without joining (join-link confirmation). Fails like a join by address. */
     suspend fun previewHost(address: HostAddress): Result<HostPreview>
     fun observeBoardSession(sessionId: SessionId): Flow<BoardSession>
     suspend fun setPeerCanDraw(sessionId: SessionId, peerId: PeerId, canDraw: Boolean)
@@ -37,4 +41,7 @@ interface SessionRepository {
 
     /** One-shot events the board shows once: a refused edit, the session ending, being removed. */
     fun observeNotices(sessionId: SessionId): Flow<SessionNotice>
+
+    /** A student's media downloads (asset-transfer spec); always empty for a host or a fake. */
+    fun observeAssetFetches(sessionId: SessionId): Flow<Map<AssetId, AssetFetchState>> = flowOf(emptyMap())
 }

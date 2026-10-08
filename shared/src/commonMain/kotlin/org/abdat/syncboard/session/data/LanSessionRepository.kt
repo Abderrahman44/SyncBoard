@@ -25,13 +25,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import org.abdat.syncboard.board.application.AssetFetchState
+import org.abdat.syncboard.board.application.AssetStore
 import org.abdat.syncboard.board.application.BoardRepository
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
+import org.abdat.syncboard.board.domain.MediaType
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.application.Advertisement
+import org.abdat.syncboard.session.application.AssetClient
+import org.abdat.syncboard.session.application.AssetGate
 import org.abdat.syncboard.session.application.DeviceRepository
 import org.abdat.syncboard.session.application.EmptySessionDirectory
 import org.abdat.syncboard.session.application.HostingKeepAlive
@@ -93,6 +99,10 @@ class LanSessionRepository(
     private val keepAlive: HostingKeepAlive = HostingKeepAlive.None,
     /** Each discovered address gets this long to answer `/health` when joining by id. */
     private val joinProbeTimeoutMillis: Long = 1_500,
+    /** The device's images and sounds; null runs sessions without media (asset-transfer spec). */
+    private val assets: AssetStore? = null,
+    /** A student's HTTP side of `/asset`; null never uploads or fetches. */
+    private val assetClient: AssetClient? = null,
 ) : SessionRepository {
 
     private sealed interface Active {
@@ -131,10 +141,22 @@ class LanSessionRepository(
         val writer = SessionWriter(dispatcher)
         val boards = HostBoardRepository(local, boardId, me, ChangeLog(limits), writer, sessionScope, limits)
         var host: HostSession? = null
+        // The routes start with the server, before the session exists, so they reach it late.
+        val gate = assets?.let { store ->
+            object : AssetGate {
+                override suspend fun access(token: String) = host?.assetAccess(token)
+                override suspend fun tryUpload(peer: PeerId) = host?.tryUpload(peer) ?: false
+                override suspend fun read(id: AssetId) = store.get(id)
+                override suspend fun store(bytes: ByteArray, type: MediaType) {
+                    store.put(bytes, type)
+                }
+            }
+        }
         val health = object : HealthInfo {
             override val sessionId = sessionId.value
             override val sessionName = name.value
             override fun participants(): Int = host?.peers?.value?.size ?: 1
+            override val assets: AssetGate? = gate
         }
         val server = try {
             hostTransport(health).start(limits)
@@ -146,7 +168,10 @@ class LanSessionRepository(
             return@withLock Result.failure(e)
         }
         val hostPeer = Peer(me, device.name, SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = true)
-        host = HostSession(server, boards, hostPeer, studentsCanDraw, pin = null, writer, sessionScope, now, limits)
+        host = HostSession(
+            server, boards, hostPeer, studentsCanDraw, pin = null, writer, sessionScope, now, limits,
+            useCases = HostUseCases.over(boards, assets = assets),
+        )
         host.start()
         router.activate(boardId, boards)
         val session = Session(
@@ -210,6 +235,8 @@ class LanSessionRepository(
             clientTransport, address, me, device.name, pin = null, boards,
             ReconnectPolicy(random, limits), sessionScope, now, limits,
             alternates = { directory.addresses(sessionId) },
+            assets = assets,
+            assetClient = assetClient,
         )
         student.start()
 
@@ -293,6 +320,11 @@ class LanSessionRepository(
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeNotices(sessionId: SessionId): Flow<SessionNotice> = active.flatMapLatest { current ->
         if (current is Joined && current.session.id == sessionId) current.student.notices else emptyFlow()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeAssetFetches(sessionId: SessionId): Flow<Map<AssetId, AssetFetchState>> = active.flatMapLatest { current ->
+        if (current is Joined && current.session.id == sessionId) current.student.assetFetches else flowOf(emptyMap())
     }
 
     override suspend fun setPeerCanDraw(sessionId: SessionId, peerId: PeerId, canDraw: Boolean) {

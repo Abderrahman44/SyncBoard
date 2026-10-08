@@ -29,6 +29,7 @@ import org.abdat.syncboard.board.domain.ShapeKind
 import org.abdat.syncboard.board.domain.StrokeWidth
 import org.abdat.syncboard.board.presentation.BoardAction
 import org.abdat.syncboard.board.presentation.BoardUiState
+import org.abdat.syncboard.board.presentation.MediaKind
 import org.abdat.syncboard.board.presentation.Tool
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.components.ButtonStyle
@@ -63,6 +64,7 @@ internal fun CompactBoardChrome(
     state: BoardUiState,
     visible: Boolean,
     onAction: (BoardAction) -> Unit,
+    onPickMedia: (MediaKind) -> Unit = {},
 ) {
     val motion = SyncBoardTheme.motion
     val enter = fadeIn(tween(motion.duration(motion.standardMillis)))
@@ -84,7 +86,7 @@ internal fun CompactBoardChrome(
         }
         AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp, start = 8.dp, end = 8.dp), enter, exit) {
             ToolPill {
-                ToolButtons(state, LayoutMode.Compact, onAction)
+                ToolButtons(state, LayoutMode.Compact, onAction, onPickMedia)
                 ToolDivider(vertical = true)
                 ToolButton(SbIcons.Undo, "Undo", selected = false, onClick = { onAction(BoardAction.Undo) }, enabled = state.toolbar.canUndo)
             }
@@ -104,6 +106,7 @@ internal fun ExpandedBoardChrome(
     onFit: () -> Unit,
     rightInset: Dp,
     onAction: (BoardAction) -> Unit,
+    onPickMedia: (MediaKind) -> Unit = {},
 ) {
     Box(Modifier.fillMaxSize()) {
         TitleCluster(state, onAction, titleMaxWidth = 280.dp, modifier = Modifier.align(Alignment.TopStart).padding(16.dp))
@@ -112,7 +115,7 @@ internal fun ExpandedBoardChrome(
         }
         BoardBanners(state, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
         ToolRail(Modifier.align(Alignment.CenterStart).padding(start = 16.dp)) {
-            ToolButtons(state, LayoutMode.Expanded, onAction)
+            ToolButtons(state, LayoutMode.Expanded, onAction, onPickMedia)
             ToolDivider(vertical = false)
             ToolButton(SbIcons.Undo, "Undo", false, { onAction(BoardAction.Undo) }, enabled = state.toolbar.canUndo)
             ToolButton(SbIcons.Redo, "Redo", false, { onAction(BoardAction.Redo) }, enabled = state.toolbar.canRedo)
@@ -123,10 +126,11 @@ internal fun ExpandedBoardChrome(
 
 /** Every tool in the shared order; the active tool with options carries its popover. */
 @Composable
-private fun ToolButtons(state: BoardUiState, layoutMode: LayoutMode, onAction: (BoardAction) -> Unit) {
+private fun ToolButtons(state: BoardUiState, layoutMode: LayoutMode, onAction: (BoardAction) -> Unit, onPickMedia: (MediaKind) -> Unit) {
     val expanded = layoutMode == LayoutMode.Expanded
     Tool.ordered.filter { expanded || !it.expandedOnly }.forEach { tool ->
-        val active = state.toolbar.active == tool
+        // A menu tool lights up while its menu is open; it never becomes the active tool.
+        val active = if (tool.opensMenu) state.isMediaMenuOpen else state.toolbar.active == tool
         Box {
             ToolButton(
                 icon = tool.icon(state.options),
@@ -138,11 +142,13 @@ private fun ToolButtons(state: BoardUiState, layoutMode: LayoutMode, onAction: (
                 shortcut = tool.shortcut,
                 shortcutHint = expanded,
             )
-            if (active && state.isToolOptionsOpen) {
+            if (active && (state.isToolOptionsOpen || tool.opensMenu)) {
                 ToolOptionsPopover(
                     placement = if (expanded) PopupPlacement.End else PopupPlacement.Above,
                     onDismiss = { onAction(BoardAction.DismissToolOptions) },
-                ) { ToolOptionsContent(tool, state, onAction) }
+                ) {
+                    if (tool == Tool.Media) MediaMenu(onAction, onPickMedia) else ToolOptionsContent(tool, state, onAction)
+                }
             }
         }
     }
@@ -177,6 +183,16 @@ private fun ToolOptionsContent(tool: Tool, state: BoardUiState, onAction: (Board
             Text("Erases whole items it touches", style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted)
         }
         else -> Unit
+    }
+}
+
+/** "Image" and "Sound"; each closes the menu and opens the platform's own picker. */
+@Composable
+private fun MediaMenu(onAction: (BoardAction) -> Unit, onPickMedia: (MediaKind) -> Unit) {
+    OptionLabel("Insert")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SbButton("Image", { onAction(BoardAction.DismissToolOptions); onPickMedia(MediaKind.Image) }, icon = SbIcons.Image)
+        SbButton("Sound", { onAction(BoardAction.DismissToolOptions); onPickMedia(MediaKind.Sound) }, icon = SbIcons.MusicNote)
     }
 }
 

@@ -2,6 +2,7 @@ package org.abdat.syncboard.board.application
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import org.abdat.syncboard.board.domain.AssetLimits
 import org.abdat.syncboard.board.domain.BoardContent
 import org.abdat.syncboard.board.domain.BoardEdit
 import org.abdat.syncboard.board.domain.BoardError
@@ -9,7 +10,9 @@ import org.abdat.syncboard.board.domain.BoardLimits
 import org.abdat.syncboard.board.domain.BoardSummary
 import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.domain.CanvasItem
+import org.abdat.syncboard.board.domain.assetId
 import org.abdat.syncboard.board.domain.check
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.Point
@@ -31,20 +34,36 @@ class CreateBoardUseCase(private val boards: BoardRepository) {
     suspend operator fun invoke(title: BoardTitle = BoardTitle.UNTITLED): BoardId = boards.createBoard(title)
 }
 
-/** Adds a new item; the id is assigned here so callers never invent ids. */
+/**
+ * Adds a new item; the id is assigned here so callers never invent ids. A media item needs its
+ * asset in [assets] and must keep the board's distinct media within its budget (domain-limits spec).
+ */
 class AddItemUseCase(
     private val boards: BoardRepository,
     private val limits: BoardLimits = BoardLimits(),
+    private val assets: AssetStore? = null,
+    private val assetLimits: AssetLimits = AssetLimits(),
 ) {
     suspend operator fun invoke(context: EditContext, build: (ItemId) -> CanvasItem): Result<BoardEdit.Added> {
         if (!context.canEdit) return readOnly()
         val item = build(boards.newItemId())
         limits.check(item)?.let { return Result.failure(it) }
-        if (boards.observeBoard(context.boardId).first().items.size >= limits.maxItems) {
+        val items = boards.observeBoard(context.boardId).first().items
+        if (items.size >= limits.maxItems) {
             return Result.failure(BoardError.TooLarge(BoardError.TooLarge.Limit.Items))
         }
+        item.assetId?.let { asset -> checkMedia(asset, items)?.let { return Result.failure(it) } }
         boards.upsert(context.boardId, item)
         return Result.success(BoardEdit.Added(item))
+    }
+
+    /** Distinct assets count once, so a duplicate of a picture already on the board is free. */
+    private suspend fun checkMedia(asset: AssetId, items: List<CanvasItem>): BoardError? {
+        val store = assets ?: return BoardError.MissingAsset()
+        if (!store.has(asset)) return BoardError.MissingAsset()
+        val distinct = items.mapNotNullTo(HashSet()) { it.assetId } + asset
+        val total = store.sizes(distinct).values.sum()
+        return if (total > assetLimits.maxBoardAssetBytes) BoardError.TooLarge(BoardError.TooLarge.Limit.BoardAssets) else null
     }
 }
 
@@ -55,10 +74,13 @@ class AddItemUseCase(
 class UpdateItemUseCase(
     private val boards: BoardRepository,
     private val limits: BoardLimits = BoardLimits(),
+    /** Set on the host only: a student's update must not point at an asset the host lacks. */
+    private val assets: AssetStore? = null,
 ) {
     suspend operator fun invoke(context: EditContext, item: CanvasItem): Result<Unit> {
         if (!context.canEdit) return readOnly()
         limits.check(item)?.let { return Result.failure(it) }
+        if (assets != null && item.assetId?.let { assets.has(it) } == false) return Result.failure(BoardError.MissingAsset())
         if (boards.observeBoard(context.boardId).first().items.none { it.id == item.id }) return Result.success(Unit)
         boards.upsert(context.boardId, item)
         return Result.success(Unit)

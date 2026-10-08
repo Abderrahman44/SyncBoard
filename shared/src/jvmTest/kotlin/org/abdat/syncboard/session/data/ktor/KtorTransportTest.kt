@@ -1,5 +1,6 @@
 package org.abdat.syncboard.session.data.ktor
 
+import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
@@ -89,7 +90,7 @@ class KtorTransportTest {
         assertEquals(HttpStatusCode.OK, response.status)
         val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
         assertEquals(setOf("pv", "sid", "name", "n"), body.keys)
-        assertEquals(1, body.getValue("pv").jsonPrimitive.int)
+        assertEquals(PROTOCOL_VERSION, body.getValue("pv").jsonPrimitive.int)
         assertEquals("sid-1", body.getValue("sid").jsonPrimitive.content)
         assertEquals("Algebra", body.getValue("name").jsonPrimitive.content)
         assertEquals(1, body.getValue("n").jsonPrimitive.int)
@@ -135,7 +136,7 @@ class KtorTransportTest {
         val connection = KtorClientTransport().connect(h.address, 5_000).getOrThrow()
         val texts = Channel<String>(Channel.UNLIMITED)
         val reader = h.scope.launch { connection.incoming.collect { (it as? RawFrame.Text)?.let { f -> texts.send(f.text) } } }
-        connection.send("""{"type":"hello","pv":1,"peerId":"raw","name":"Raw"}""")
+        connection.send("""{"type":"hello","pv":2,"peerId":"raw","name":"Raw"}""")
         while (!texts.receive().startsWith("""{"type":"welcome"""")) Unit
 
         val big = """{"type":"hb","pv":1,"pad":"${"a".repeat(3 shl 19)}"}"""

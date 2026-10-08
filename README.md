@@ -59,6 +59,11 @@ Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
 - Desktop tests: `./gradlew :shared:jvmTest`
 - iOS tests: `./gradlew :shared:iosSimulatorArm64Test`
 
+### Third-party audio code
+
+The desktop app plays MP3 clips through `mp3spi`, `jlayer` and `tritonus-share` (JavaZOOM and
+Tritonus, LGPL), used unmodified as library dependencies. Android and iOS use their own players.
+
 ---
 
 Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…

@@ -9,12 +9,15 @@ import org.abdat.syncboard.board.domain.FreehandStroke
 import org.abdat.syncboard.board.domain.FunctionGraph
 import org.abdat.syncboard.board.domain.GraphCurve
 import org.abdat.syncboard.board.domain.GraphViewport
+import org.abdat.syncboard.board.domain.ImageItem
 import org.abdat.syncboard.board.domain.LatexFormula
 import org.abdat.syncboard.board.domain.PenKind
 import org.abdat.syncboard.board.domain.ShapeItem
 import org.abdat.syncboard.board.domain.ShapeKind
+import org.abdat.syncboard.board.domain.SoundItem
 import org.abdat.syncboard.board.domain.StrokeWidth
 import org.abdat.syncboard.board.domain.TextItem
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.ItemId
@@ -61,11 +64,13 @@ class WireSamples(seed: Int) {
         repeat(random.nextInt(1, max)) { append(alphabet[random.nextInt(alphabet.length)]) }
     }.trim().ifEmpty { "x" }
 
-    fun item(id: ItemId = ItemId(id())): CanvasItem = when (random.nextInt(5)) {
+    fun item(id: ItemId = ItemId(id())): CanvasItem = when (random.nextInt(7)) {
         0 -> FreehandStroke(id, List(random.nextInt(1, 30)) { point() }, pick(), pick(), pick<PenKind>())
         1 -> ShapeItem(id, pick<ShapeKind>(), point(), point(), pick(), pick())
         2 -> TextItem(id, text(), bounds(), pick())
         3 -> LatexFormula(id, "\\frac{${random.nextInt()}}{2}", bounds(), pick())
+        5 -> ImageItem(id, AssetId.of(random.nextBytes(8)), bounds())
+        6 -> SoundItem(id, AssetId.of(random.nextBytes(8)), "clip", bounds(), pick())
         else -> FunctionGraph(
             id,
             List(random.nextInt(1, 7)) { GraphCurve("sin(x)*${random.nextInt(9)}", pick()) },
@@ -136,5 +141,6 @@ class WireSamples(seed: Int) {
         title = BoardTitle.parse(text(80).take(80)).getOrThrow(),
         seq = seq(),
         catchUp = catchUp,
+        assetToken = "0123456789abcdef0123456789abcdef",
     )
 }

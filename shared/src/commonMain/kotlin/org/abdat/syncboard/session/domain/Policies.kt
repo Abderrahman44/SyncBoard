@@ -35,15 +35,15 @@ class PinGuard(private val limits: SessionLimits = SessionLimits(), private val 
     }
 }
 
-/** At most [perSecond] messages in any one-second window, for one peer (SRS §6.3). */
-class FloodGuard(private val perSecond: Int, private val now: () -> Long) {
+/** At most [perWindow] events in any [windowMillis] window, for one peer: messages per second (SRS §6.3), uploads per minute. */
+class FloodGuard(private val perWindow: Int, private val now: () -> Long, private val windowMillis: Long = 1_000) {
 
     private val recent = ArrayDeque<Long>()
 
     fun tryAcquire(): Boolean {
         val t = now()
-        while (recent.isNotEmpty() && t - recent.first() >= 1_000) recent.removeFirst()
-        if (recent.size >= perSecond) return false
+        while (recent.isNotEmpty() && t - recent.first() >= windowMillis) recent.removeFirst()
+        if (recent.size >= perWindow) return false
         recent.addLast(t)
         return true
     }

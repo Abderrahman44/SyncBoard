@@ -93,6 +93,7 @@ class WireMapper(
                     title = BoardTitle.parse(msg.title).getOrElse { invalid() },
                     seq = seq(msg.seq),
                     catchUp = if (board) CatchUp.FullBoard(emptyList()) else CatchUp.Changes(emptyList()),
+                    assetToken = msg.assetToken.takeIf(SyncMessage.Welcome::isToken) ?: invalid(),
                 )
                 if (msg.count < 0) invalid()
                 Inbound.WelcomeHead(welcome, board, msg.count)
@@ -173,6 +174,7 @@ class WireMapper(
             is CatchUp.Changes -> WireValues.CATCH_UP_CHANGES
         },
         count = count,
+        assetToken = welcome.assetToken,
     )
 
     fun item(item: CanvasItem): ItemDto = items.toDto(item)

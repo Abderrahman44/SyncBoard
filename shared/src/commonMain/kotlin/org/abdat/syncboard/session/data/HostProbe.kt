@@ -1,12 +1,16 @@
 package org.abdat.syncboard.session.data
 
 import org.abdat.syncboard.kernel.HostAddress
+import org.abdat.syncboard.session.application.AssetGate
 
 /** What a running host serves on `/health`: no board content and no PIN, ever (lan-transport spec). */
 interface HealthInfo {
     val sessionId: String
     val sessionName: String
     fun participants(): Int
+
+    /** The session behind `/asset/{hash}`; null serves no assets (404). */
+    val assets: AssetGate? get() = null
 }
 
 /** What a SyncBoard host reports on `GET /health` (lan-transport spec). No board content, no PIN. */

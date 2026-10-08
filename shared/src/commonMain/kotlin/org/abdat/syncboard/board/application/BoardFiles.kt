@@ -4,9 +4,12 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.abdat.syncboard.board.domain.Asset
 import org.abdat.syncboard.board.domain.BoardFile
 import org.abdat.syncboard.board.domain.BoardFileError
 import org.abdat.syncboard.board.domain.FileLimits
+import org.abdat.syncboard.board.domain.assetId
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.BoardId
 
 /**
@@ -36,6 +39,8 @@ class ImportBoardUseCase(
     private val limits: FileLimits = FileLimits(),
     /** Decoding a large file is CPU work; tests pass their own dispatcher. */
     private val cpu: CoroutineDispatcher = Dispatchers.Default,
+    /** Where the file's images and sounds go; null on builds without media, which refuse them. */
+    private val assets: AssetStore? = null,
 ) {
     suspend operator fun invoke(source: BoardFileSource): Result<BoardId> {
         if (source.sizeBytes !in 0..limits.maxBytes) return Result.failure(BoardFileError.TooLarge())
@@ -49,6 +54,11 @@ class ImportBoardUseCase(
         // The reported size can be wrong (a file that grew); never decode more than the limit.
         if (bytes.size > limits.maxBytes) return Result.failure(BoardFileError.TooLarge())
         val file = withContext(cpu) { codec.import(bytes) }.getOrElse { return Result.failure(it) }
+        if (file.assets.isNotEmpty()) {
+            val store = assets ?: return Result.failure(BoardFileError.InvalidContent())
+            // Assets first, so no saved item ever points at a missing asset (board-assets spec).
+            file.assets.forEach { store.put(it.bytes, it.type) }
+        }
         return Result.success(library.importBoard(file.title, file.items))
     }
 }
@@ -58,10 +68,20 @@ class ExportBoardUseCase(
     private val codec: BoardFileCodec,
     private val library: BoardLibrary,
     private val cpu: CoroutineDispatcher = Dispatchers.Default,
+    private val assets: AssetStore? = null,
 ) {
+    /**
+     * A media item whose asset this device does not hold (a student who never fetched it) is left
+     * out, since the file must carry every asset its items use.
+     */
     suspend operator fun invoke(id: BoardId): ExportedBoard? {
         val board = library.content(id) ?: return null
-        val bytes = withContext(cpu) { codec.export(BoardFile(board.title, board.items)) }
+        val held = LinkedHashMap<AssetId, Asset>()
+        for (asset in board.items.mapNotNullTo(LinkedHashSet()) { it.assetId }) {
+            assets?.get(asset)?.let { held[asset] = it }
+        }
+        val items = board.items.filter { item -> item.assetId.let { it == null || it in held } }
+        val bytes = withContext(cpu) { codec.export(BoardFile(board.title, items, held.values.toList())) }
         return ExportedBoard(fileName(board.title.value), bytes)
     }
 

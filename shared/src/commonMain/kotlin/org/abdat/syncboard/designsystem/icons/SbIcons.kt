@@ -32,6 +32,7 @@ import syncboard.shared.generated.resources.ic_grid
 import syncboard.shared.generated.resources.ic_hand
 import syncboard.shared.generated.resources.ic_highlighter
 import syncboard.shared.generated.resources.ic_home
+import syncboard.shared.generated.resources.ic_image
 import syncboard.shared.generated.resources.ic_info
 import syncboard.shared.generated.resources.ic_keyboard
 import syncboard.shared.generated.resources.ic_line
@@ -41,6 +42,7 @@ import syncboard.shared.generated.resources.ic_lock
 import syncboard.shared.generated.resources.ic_logout
 import syncboard.shared.generated.resources.ic_monitor
 import syncboard.shared.generated.resources.ic_more
+import syncboard.shared.generated.resources.ic_music_note
 import syncboard.shared.generated.resources.ic_palette
 import syncboard.shared.generated.resources.ic_pen
 import syncboard.shared.generated.resources.ic_phone
@@ -88,6 +90,7 @@ object SbIcons {
     val Hand: DrawableResource get() = Res.drawable.ic_hand
     val Highlighter: DrawableResource get() = Res.drawable.ic_highlighter
     val Home: DrawableResource get() = Res.drawable.ic_home
+    val Image: DrawableResource get() = Res.drawable.ic_image
     val Info: DrawableResource get() = Res.drawable.ic_info
     val Keyboard: DrawableResource get() = Res.drawable.ic_keyboard
     val Line: DrawableResource get() = Res.drawable.ic_line
@@ -97,6 +100,7 @@ object SbIcons {
     val Logout: DrawableResource get() = Res.drawable.ic_logout
     val Monitor: DrawableResource get() = Res.drawable.ic_monitor
     val More: DrawableResource get() = Res.drawable.ic_more
+    val MusicNote: DrawableResource get() = Res.drawable.ic_music_note
     val Palette: DrawableResource get() = Res.drawable.ic_palette
     val Pen: DrawableResource get() = Res.drawable.ic_pen
     val Phone: DrawableResource get() = Res.drawable.ic_phone

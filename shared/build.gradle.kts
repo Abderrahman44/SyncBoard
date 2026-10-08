@@ -61,6 +61,8 @@ kotlin {
             implementation(libs.ktor.clientCio)
             // mDNS on desktop (discovery/data, design D2).
             implementation(libs.jmdns)
+            // MP3 decoding for javax.sound, which plays only WAV by itself (media-items: sound playback).
+            implementation(libs.mp3spi)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
@@ -85,6 +87,8 @@ kotlin {
             implementation(libs.ktor.clientWebsockets)
             // QR code of the join link (join-link spec, design D8).
             implementation(libs.qrose)
+            // SHA-256 of images and sounds, their content address (board-assets spec).
+            implementation(libs.kotlincrypto.sha2)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

@@ -32,6 +32,7 @@ internal val Tool.label: String
         Tool.Text -> "Text"
         Tool.Formula -> "Formula"
         Tool.Graph -> "Graph"
+        Tool.Media -> "Media"
         Tool.Eraser -> "Eraser"
     }
 
@@ -44,6 +45,7 @@ internal fun Tool.icon(options: ToolOptions): DrawableResource = when (this) {
     Tool.Text -> SbIcons.Text
     Tool.Formula -> SbIcons.Formula
     Tool.Graph -> SbIcons.Graph
+    Tool.Media -> SbIcons.Image
     Tool.Eraser -> SbIcons.Eraser
 }
 

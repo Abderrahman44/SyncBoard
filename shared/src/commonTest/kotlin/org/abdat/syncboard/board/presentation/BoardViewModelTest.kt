@@ -6,10 +6,13 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
+import kotlin.test.assertContentEquals
+import org.abdat.syncboard.board.domain.SoundItem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +25,14 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import org.abdat.syncboard.board.application.ImageProcessor
+import org.abdat.syncboard.board.application.ImportMediaUseCase
+import org.abdat.syncboard.board.application.InMemoryMediaSource
+import org.abdat.syncboard.board.application.ProcessedImage
+import org.abdat.syncboard.board.data.InMemoryAssetStore
+import org.abdat.syncboard.board.domain.ImageItem
+import org.abdat.syncboard.board.domain.MediaType
+import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.app.navigation.Navigator
 import org.abdat.syncboard.app.navigation.Route
 import org.abdat.syncboard.board.application.AddItemUseCase
@@ -36,8 +47,10 @@ import org.abdat.syncboard.board.application.UpdateItemUseCase
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
 import org.abdat.syncboard.board.domain.FreehandStroke
 import org.abdat.syncboard.board.domain.StrokeWidth
+import org.abdat.syncboard.board.domain.TextItem
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.InkColor
+import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.Point
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.application.LeaveSessionUseCase
@@ -65,6 +78,14 @@ class BoardViewModelTest {
     private val navigator = Navigator()
     private val autosave = CountingAutosave()
     private val stroke = listOf(Point(0f, 0f), Point(10f, 10f))
+    private val assets = InMemoryAssetStore()
+    private val player = FakeSoundPlayer().apply { durationMillis = CLIP_MILLIS }
+
+    /** Every image decodes as a 200 × 100 picture. */
+    private object FakeImages : ImageProcessor {
+        override suspend fun process(bytes: ByteArray) =
+            ProcessedImage(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), bytes.size.toByte()), MediaType.Jpeg, 200, 100)
+    }
 
     /** Clearing the store cancels viewModelScope, which stops the session simulation loops. */
     private val store = ViewModelStore()
@@ -96,6 +117,9 @@ class BoardViewModelTest {
             observeLiveStrokes = ObserveLiveStrokesUseCase(sessions),
             sendLiveEvent = SendLiveEventUseCase(sessions),
             observeNotices = ObserveSessionNoticesUseCase(sessions),
+            importMedia = ImportMediaUseCase(assets, FakeImages, AddItemUseCase(boards, assets = assets)),
+            assets = assets,
+            soundPlayer = player,
         )
         val viewModel = ViewModelProvider.create(store, viewModelFactory { initializer { BoardViewModel(route, useCases, navigator) } })[BoardViewModel::class]
         backgroundScope.launch { viewModel.state.collect {} }
@@ -372,4 +396,325 @@ class BoardViewModelTest {
     }
 
     // endregion
+
+    // region Text editing (text-editing spec)
+
+    private val textAt = Point(100f, 100f)
+
+    /** Places a box with the Text tool, types [text] as the editor would report it, and commits. */
+    private fun TestScope.typeNewText(viewModel: BoardViewModel, text: String) {
+        viewModel.act(BoardAction.SelectTool(Tool.Text), BoardAction.TapCanvas(textAt, 4f))
+        viewModel.act(BoardAction.TextEditChanged(text, 120f, 30f), BoardAction.CommitTextEdit)
+        runCurrent()
+    }
+
+    @Test
+    fun `placing a text box opens an empty editor and adds nothing`() = runTest {
+        val viewModel = viewModel()
+        viewModel.act(BoardAction.SelectTool(Tool.Text), BoardAction.TapCanvas(textAt, 4f))
+        runCurrent()
+        val edit = assertNotNull(viewModel.state.value.textEdit)
+        assertNull(edit.itemId)
+        assertEquals("", edit.text)
+        assertEquals(TextItem.DEFAULT_FONT_SIZE, edit.fontSize)
+        assertTrue(viewModel.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun `typed text is added once on commit and selected`() = runTest {
+        val viewModel = viewModel()
+        typeNewText(viewModel, "Newton's 2nd law")
+        val state = viewModel.state.value
+        val item = assertIs<TextItem>(state.items.single())
+        assertEquals("Newton's 2nd law", item.text)
+        assertEquals(TextItem.DEFAULT_FONT_SIZE, item.fontSize)
+        assertEquals(120f, item.bounds.width)
+        assertNull(state.textEdit)
+        assertEquals(Tool.Select, state.toolbar.active)
+        assertEquals(item.id, state.selection?.id)
+        viewModel.onAction(BoardAction.Undo)
+        runCurrent()
+        assertTrue(viewModel.state.value.items.isEmpty())
+        assertFalse(viewModel.state.value.toolbar.canUndo)
+    }
+
+    @Test
+    fun `a blank new box adds and records nothing`() = runTest {
+        val viewModel = viewModel()
+        viewModel.act(BoardAction.SelectTool(Tool.Text), BoardAction.TapCanvas(textAt, 4f), BoardAction.Back)
+        runCurrent()
+        assertNull(viewModel.state.value.textEdit)
+        assertTrue(viewModel.state.value.items.isEmpty())
+        assertFalse(viewModel.state.value.toolbar.canUndo)
+    }
+
+    @Test
+    fun `a tap outside commits without placing another box`() = runTest {
+        val viewModel = viewModel()
+        viewModel.act(BoardAction.SelectTool(Tool.Text), BoardAction.TapCanvas(textAt, 4f))
+        viewModel.act(BoardAction.TextEditChanged("a", 20f, 30f), BoardAction.TapCanvas(Point(500f, 500f), 4f))
+        runCurrent()
+        assertEquals(1, viewModel.state.value.items.size)
+        assertNull(viewModel.state.value.textEdit)
+    }
+
+    @Test
+    fun `double tap reopens text and an edit is one undo step`() = runTest {
+        val viewModel = viewModel()
+        typeNewText(viewModel, "F = ma")
+        val original = assertIs<TextItem>(viewModel.state.value.items.single())
+        viewModel.act(BoardAction.DoubleTapCanvas(original.bounds.center, 4f))
+        runCurrent()
+        assertEquals(original.id, viewModel.state.value.textEdit?.itemId)
+        assertEquals("F = ma", viewModel.state.value.textEdit?.text)
+        viewModel.act(BoardAction.TextEditChanged("F = m·a", 140f, 30f), BoardAction.CommitTextEdit)
+        runCurrent()
+        assertEquals("F = m·a", assertIs<TextItem>(viewModel.state.value.items.single()).text)
+        viewModel.onAction(BoardAction.Undo)
+        runCurrent()
+        assertEquals(original, viewModel.state.value.items.single())
+    }
+
+    @Test
+    fun `enter on a selected text opens the editor`() = runTest {
+        val viewModel = viewModel()
+        typeNewText(viewModel, "label")
+        viewModel.onAction(BoardAction.EditSelectedText)
+        runCurrent()
+        assertEquals("label", viewModel.state.value.textEdit?.text)
+    }
+
+    @Test
+    fun `the Text tool on an existing text edits it`() = runTest {
+        val viewModel = viewModel()
+        typeNewText(viewModel, "label")
+        val item = viewModel.state.value.items.single()
+        viewModel.act(BoardAction.SelectTool(Tool.Text), BoardAction.TapCanvas(item.bounds.center, 4f))
+        runCurrent()
+        assertEquals(item.id, viewModel.state.value.textEdit?.itemId)
+    }
+
+    @Test
+    fun `an unchanged commit records nothing`() = runTest {
+        val viewModel = viewModel()
+        typeNewText(viewModel, "same")
+        val item = viewModel.state.value.items.single()
+        viewModel.act(BoardAction.DoubleTapCanvas(item.bounds.center, 4f), BoardAction.CommitTextEdit)
+        runCurrent()
+        viewModel.onAction(BoardAction.Undo)
+        runCurrent()
+        assertTrue(viewModel.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun `clearing an existing text removes it and undo restores it`() = runTest {
+        val viewModel = viewModel()
+        typeNewText(viewModel, "gone")
+        val item = viewModel.state.value.items.single()
+        viewModel.act(BoardAction.DoubleTapCanvas(item.bounds.center, 4f), BoardAction.TextEditChanged("  ", 10f, 30f), BoardAction.CommitTextEdit)
+        runCurrent()
+        assertTrue(viewModel.state.value.items.isEmpty())
+        viewModel.onAction(BoardAction.Undo)
+        runCurrent()
+        assertEquals(item, viewModel.state.value.items.single())
+    }
+
+    @Test
+    fun `committed text keeps line breaks and drops control characters`() = runTest {
+        val viewModel = viewModel()
+        typeNewText(viewModel, "a\r\nb\u0007")
+        assertEquals("a\nb", assertIs<TextItem>(viewModel.state.value.items.single()).text)
+    }
+
+    @Test
+    fun `switching tool commits and keeps the chosen tool`() = runTest {
+        val viewModel = viewModel()
+        viewModel.act(BoardAction.SelectTool(Tool.Text), BoardAction.TapCanvas(textAt, 4f))
+        viewModel.act(BoardAction.TextEditChanged("x", 20f, 30f), BoardAction.SelectTool(Tool.Pen))
+        runCurrent()
+        assertEquals(1, viewModel.state.value.items.size)
+        assertEquals(Tool.Pen, viewModel.state.value.toolbar.active)
+    }
+
+    @Test
+    fun `text deleted by someone else closes the editor with a notice`() = runTest {
+        val viewModel = viewModel()
+        typeNewText(viewModel, "shared")
+        val item = viewModel.state.value.items.single()
+        viewModel.act(BoardAction.DoubleTapCanvas(item.bounds.center, 4f), BoardAction.TextEditChanged("shared!", 130f, 30f))
+        boards.remove(BoardId("t"), item.id)
+        runCurrent()
+        assertNull(viewModel.state.value.textEdit)
+        assertEquals(BoardNotice.TextDeletedRemotely, viewModel.state.value.notice)
+        viewModel.onAction(BoardAction.CommitTextEdit)
+        runCurrent()
+        assertTrue(viewModel.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun `a view-only student cannot open the editor`() = liveTest {
+        val (viewModel, _) = joinedViewModel("linear-algebra")
+        viewModel.act(BoardAction.SelectTool(Tool.Text), BoardAction.TapCanvas(textAt, 4f))
+        runCurrent()
+        assertNull(viewModel.state.value.textEdit)
+        store.clear()
+    }
+
+    @Test
+    fun `losing drawing rights closes the editor without committing`() = liveTest {
+        val (viewModel, id) = joinedViewModel("calculus-group")
+        val before = viewModel.state.value.items.size
+        viewModel.act(BoardAction.SelectTool(Tool.Text), BoardAction.TapCanvas(textAt, 4f), BoardAction.TextEditChanged("draft", 60f, 30f))
+        runCurrent()
+        assertNotNull(viewModel.state.value.textEdit)
+        sessions.setReadOnlyReason(id, ReadOnlyReason.OutboxFull)
+        runCurrent()
+        assertNull(viewModel.state.value.textEdit)
+        sessions.setReadOnlyReason(id, null)
+        runCurrent()
+        assertNull(viewModel.state.value.textEdit)
+        assertEquals(before, viewModel.state.value.items.size)
+        store.clear()
+    }
+
+    // endregion
+
+    // region Media (media-items spec)
+
+    private val pngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1)
+    private val visible = Bounds(0f, 0f, 800f, 600f)
+
+    private fun media(vararg files: InMemoryMediaSource, at: Point? = null) = BoardAction.ImportMedia(files.toList(), at, visible)
+
+    @Test
+    fun `an inserted picture is selected with the Select tool`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(media(InMemoryMediaSource("photo.jpg", pngBytes)))
+        runCurrent()
+        val state = viewModel.state.value
+        val item = assertIs<ImageItem>(state.items.single())
+        assertEquals(item.id, state.selection?.id)
+        assertEquals(Tool.Select, state.toolbar.active)
+        assertTrue(state.toolbar.canUndo)
+    }
+
+    @Test
+    fun `a drop inserts the media and counts the skipped files`() = runTest {
+        val viewModel = viewModel()
+        val pdf = InMemoryMediaSource("notes.pdf", "%PDF-1.7".encodeToByteArray())
+        val second = InMemoryMediaSource("b.png", pngBytes + 2)
+        viewModel.onAction(media(InMemoryMediaSource("a.png", pngBytes), pdf, second, at = Point(100f, 100f)))
+        runCurrent()
+        val state = viewModel.state.value
+        assertEquals(listOf(Point(100f, 100f), Point(124f, 124f)), state.items.map { it.bounds.center })
+        assertEquals(BoardNotice.FilesSkipped(1), state.notice)
+    }
+
+    @Test
+    fun `a single unsupported file explains why`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(media(InMemoryMediaSource("notes.png", "%PDF".encodeToByteArray())))
+        runCurrent()
+        assertEquals(BoardNotice.MediaUnsupported, viewModel.state.value.notice)
+        assertTrue(viewModel.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun `at most ten files are taken from one drop`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(media(*Array(12) { InMemoryMediaSource("$it.png", pngBytes + it.toByte()) }))
+        runCurrent()
+        assertEquals(10, viewModel.state.value.items.size)
+    }
+
+    @Test
+    fun `a view-only student cannot insert media`() = liveTest {
+        val (viewModel, _) = joinedViewModel("linear-algebra")
+        val before = viewModel.state.value.items.size
+        viewModel.onAction(media(InMemoryMediaSource("a.png", pngBytes)))
+        runCurrent()
+        assertEquals(before, viewModel.state.value.items.size)
+        store.clear()
+    }
+
+    // endregion
+
+    // region Sound playback (media-items spec)
+
+    private val wavBytes = "RIFF".encodeToByteArray() + byteArrayOf(36, 0, 0, 0) + "WAVE".encodeToByteArray() + ByteArray(8)
+
+    private fun TestScope.boardWithClip(viewModel: BoardViewModel): SoundItem {
+        viewModel.onAction(media(InMemoryMediaSource("intro.wav", wavBytes), at = Point(200f, 200f)))
+        runCurrent()
+        return assertIs<SoundItem>(viewModel.state.value.items.single())
+    }
+
+    @Test
+    fun `tapping the play button plays the clip without selecting the card`() = liveTest {
+        val viewModel = viewModel()
+        val card = boardWithClip(viewModel)
+        viewModel.act(BoardAction.ClearSelection, BoardAction.TapCanvas(card.playControl.center, 4f))
+        runCurrent()
+        assertEquals(PlaybackState(card.id, playing = true, positionMillis = 0, durationMillis = CLIP_MILLIS), viewModel.playback.value)
+        assertContentEquals(wavBytes, player.started)
+        assertNull(viewModel.state.value.selection)
+    }
+
+    @Test
+    fun `tapping the card's title selects it instead`() = liveTest {
+        val viewModel = viewModel()
+        val card = boardWithClip(viewModel)
+        viewModel.act(BoardAction.ClearSelection, BoardAction.TapCanvas(Point(card.bounds.right - 10f, card.bounds.center.y), 4f))
+        runCurrent()
+        assertNull(viewModel.playback.value)
+        assertEquals(card.id, viewModel.state.value.selection?.id)
+    }
+
+    @Test
+    fun `deleting a playing card stops it`() = liveTest {
+        val viewModel = viewModel()
+        val card = boardWithClip(viewModel)
+        viewModel.act(BoardAction.TapCanvas(card.playControl.center, 4f))
+        runCurrent()
+        viewModel.act(BoardAction.TapCanvas(Point(card.bounds.right - 10f, card.bounds.center.y), 4f), BoardAction.DeleteSelection)
+        runCurrent()
+        assertNull(viewModel.playback.value)
+    }
+
+    @Test
+    fun `leaving the board stops the clip`() = liveTest {
+        navigator.navigate(Route.Board(BoardId("t"), null))
+        val viewModel = viewModel()
+        val card = boardWithClip(viewModel)
+        viewModel.act(BoardAction.TapCanvas(card.playControl.center, 4f))
+        runCurrent()
+        viewModel.onAction(BoardAction.RequestLeave)
+        runCurrent()
+        assertNull(viewModel.playback.value)
+    }
+
+    // endregion
+
+    @Test
+    fun `a view-only student can play a clip`() = liveTest {
+        val session = sessions.join(SessionId("linear-algebra")).getOrThrow()
+        // The card is already on the session board, as if the host had added it.
+        val asset = assets.put(wavBytes, MediaType.Wav)
+        val card = SoundItem(ItemId("clip"), asset, "intro", Bounds(0f, 0f, 260f, 64f), InkColor.Blue)
+        boards.upsert(session.boardId, card)
+        val viewModel = viewModel(Route.Board(session.boardId, session.id))
+        advanceTimeBy(50)
+        runCurrent()
+        assertFalse(viewModel.state.value.canEdit)
+        viewModel.act(BoardAction.TapCanvas(card.playControl.center, 4f))
+        runCurrent()
+        assertEquals(card.id, viewModel.playback.value?.itemId)
+        assertTrue(viewModel.playback.value?.playing == true)
+        store.clear()
+    }
+
+    private companion object {
+        /** Every clip in these tests lasts three minutes. */
+        const val CLIP_MILLIS = 180_000L
+    }
 }

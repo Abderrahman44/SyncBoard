@@ -39,7 +39,7 @@ class SessionBoardRepositoryTest {
             .also { it.open() }
 
     private fun welcome(items: List<CanvasItem>, seq: Long) =
-        SyncMessage.Welcome(SessionRole.Student, true, 1, emptyList(), BoardTitle.UNTITLED, Seq(seq), CatchUp.FullBoard(items))
+        SyncMessage.Welcome(SessionRole.Student, true, 1, emptyList(), BoardTitle.UNTITLED, Seq(seq), CatchUp.FullBoard(items), "0123456789abcdef0123456789abcdef")
 
     private fun remote(change: (ChangeId) -> BoardChange, seq: Long) = SyncMessage.Op(change(ChangeId(other, ++otherN)), Seq(seq))
 
@@ -160,7 +160,7 @@ class SessionBoardRepositoryTest {
         AddItemUseCase(repo)(context) { text("a") }.getOrThrow()
         val sent = repo.takeUnsent().single()
         val catchUp = SyncMessage.Welcome(SessionRole.Student, true, 1, emptyList(), BoardTitle.UNTITLED, Seq(1),
-            CatchUp.Changes(listOf(SyncMessage.Op(sent, Seq(1)))))
+            CatchUp.Changes(listOf(SyncMessage.Op(sent, Seq(1)))), "0123456789abcdef0123456789abcdef")
         assertEquals(SessionBoardRepository.Outcome.Ok, repo.applyWelcome(catchUp))
         assertEquals(0, repo.pendingCount())
         assertEquals(listOf(text("a")), repo.shown())

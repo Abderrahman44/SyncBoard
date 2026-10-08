@@ -4,16 +4,19 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import org.abdat.syncboard.board.data.BoundsDto
 import org.abdat.syncboard.board.data.StrokeDto
 import org.abdat.syncboard.board.data.TextDto
-import org.abdat.syncboard.board.data.BoundsDto
 import org.abdat.syncboard.board.domain.BoardChange
 import org.abdat.syncboard.board.domain.BoardLimits
 import org.abdat.syncboard.board.domain.ChangeId
 import org.abdat.syncboard.board.domain.FreehandStroke
+import org.abdat.syncboard.board.domain.ImageItem
 import org.abdat.syncboard.board.domain.PenKind
 import org.abdat.syncboard.board.domain.ShapeKind
 import org.abdat.syncboard.board.domain.StrokeWidth
+import org.abdat.syncboard.kernel.AssetId
+import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.PeerId
@@ -52,10 +55,27 @@ class WireProtocolTest {
         val stroke = FreehandStroke(ItemId("a1"), listOf(Point(0f, 0f), Point(1f, 1f), Point(2f, 2f)), InkColor.Black, StrokeWidth.Thin)
         val text = encode(SyncMessage.Op(BoardChange.Add(ChangeId(PeerId("s1"), 17), stroke, null), null))
         assertEquals(
-            """{"type":"op","pv":1,"change":{"kind":"add","id":{"peer":"s1","n":17},""" +
+            """{"type":"op","pv":2,"change":{"kind":"add","id":{"peer":"s1","n":17},""" +
                 """"item":{"type":"stroke","id":"a1","points":[0.0,0.0,1.0,1.0,2.0,2.0],"ink":"Black","width":"Thin","kind":"Pen"}}}""",
             text,
         )
+    }
+
+    @Test
+    fun `an image item travels as its asset id only`() {
+        val asset = AssetId.of("photo".encodeToByteArray())
+        val image = ImageItem(ItemId("i1"), asset, Bounds(0f, 0f, 10f, 20f))
+        val text = encode(SyncMessage.Op(BoardChange.Add(ChangeId(PeerId("s1"), 3), image, null), null))
+        assertTrue(text.contains(""""item":{"type":"image","id":"i1","asset":"${asset.value}","bounds":{"left":0.0,"top":0.0,"right":10.0,"bottom":20.0}}"""))
+    }
+
+    @Test
+    fun `a welcome needs a valid asset token`() {
+        fun head(token: String) =
+            """{"type":"welcome","pv":2,"role":"Student","canDraw":true,"slot":1,"peers":[],"title":"T","seq":0,"catchUp":"board","count":0,"assetToken":"$token"}"""
+        assertIs<GateResult.Pass>(studentReads(head("0123456789abcdef0123456789abcdef")))
+        assertEquals(ErrorCode.INVALID, studentReads(head("0123456789ABCDEF0123456789ABCDEF")).code())
+        assertEquals(ErrorCode.INVALID, studentReads(head("short")).code())
     }
 
     @Test
@@ -236,7 +256,7 @@ class WireProtocolTest {
         assertEquals(ErrorCode.INVALID, studentReads("""{"type":"live","pv":1,"events":[{"kind":"cursor","x":1,"y":2}]}""").code(), "no from")
         assertEquals(ErrorCode.INVALID, studentReads("""{"type":"reject","pv":1,"reason":"NOPE"}""").code())
         assertEquals(ErrorCode.INVALID, studentReads("""{"type":"control","pv":1,"action":"permission"}""").code())
-        val badTitle = """{"type":"welcome","pv":1,"role":"Student","canDraw":true,"slot":1,"peers":[],"title":" ","seq":0,"catchUp":"board","count":0}"""
+        val badTitle = """{"type":"welcome","pv":1,"role":"Student","canDraw":true,"slot":1,"peers":[],"title":" ","seq":0,"catchUp":"board","count":0,"assetToken":"0123456789abcdef0123456789abcdef"}"""
         assertEquals(ErrorCode.INVALID, studentReads(badTitle).code())
         assertIs<GateResult.Pass>(studentReads(badTitle.replace("\" \"", "\"Algebra\"")))
     }

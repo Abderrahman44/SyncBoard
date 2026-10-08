@@ -1,13 +1,16 @@
 package org.abdat.syncboard.session.application
 
 import kotlinx.coroutines.flow.Flow
+import org.abdat.syncboard.board.application.AssetFetchState
 import org.abdat.syncboard.board.application.BoardRepository
 import org.abdat.syncboard.board.domain.BoardTitle
-import org.abdat.syncboard.kernel.HostAddress
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.BoardId
+import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.domain.BoardSession
+import org.abdat.syncboard.session.domain.HostPreview
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.LiveStroke
 import org.abdat.syncboard.session.domain.LocalDevice
@@ -49,11 +52,6 @@ class JoinByAddressUseCase(private val sessions: SessionRepository) {
     }
 }
 
-/** Looks up what a host reports about itself, without joining (join-link spec). */
-class PreviewHostUseCase(private val sessions: SessionRepository) {
-    suspend operator fun invoke(address: HostAddress) = sessions.previewHost(address)
-}
-
 class ObserveBoardSessionUseCase(private val sessions: SessionRepository) {
     operator fun invoke(sessionId: SessionId): Flow<BoardSession> = sessions.observeBoardSession(sessionId)
 }
@@ -84,4 +82,13 @@ class SendLiveEventUseCase(private val sessions: SessionRepository) {
 
 class ObserveSessionNoticesUseCase(private val sessions: SessionRepository) {
     operator fun invoke(sessionId: SessionId): Flow<SessionNotice> = sessions.observeNotices(sessionId)
+}
+
+class ObserveAssetFetchesUseCase(private val sessions: SessionRepository) {
+    operator fun invoke(sessionId: SessionId): Flow<Map<AssetId, AssetFetchState>> = sessions.observeAssetFetches(sessionId)
+}
+
+/** Asks a host from a join link who it is, before the user confirms (join-link spec). */
+class PreviewHostUseCase(private val sessions: SessionRepository) {
+    suspend operator fun invoke(address: HostAddress): Result<HostPreview> = sessions.previewHost(address)
 }

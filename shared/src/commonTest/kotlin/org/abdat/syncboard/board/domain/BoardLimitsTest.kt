@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import org.abdat.syncboard.board.domain.BoardError.TooLarge.Limit
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.ItemId
@@ -37,6 +38,27 @@ class BoardLimitsTest {
     fun `text length at the limit and over it`() {
         assertNull(limitOf(text(10_000)))
         assertEquals(Limit.TextLength, limitOf(text(10_001)))
+    }
+
+    @Test
+    fun `text font size inside and outside its range`() {
+        fun sized(size: Float?) = TextItem(id, "a", box, InkColor.Black, size)
+        assertNull(limitOf(sized(null)))
+        assertNull(limitOf(sized(4f)))
+        assertNull(limitOf(sized(2_000f)))
+        assertEquals(Limit.FontSize, limitOf(sized(0f)))
+        assertEquals(Limit.FontSize, limitOf(sized(2_001f)))
+        assertEquals(Limit.FontSize, limitOf(sized(Float.NaN)))
+    }
+
+    @Test
+    fun `scaling text scales its font by the box's actual factor`() {
+        val item = TextItem(id, "a", Bounds(0f, 0f, 100f, 40f), InkColor.Black, 24f)
+        assertEquals(48f, item.scale(Point(0f, 0f), 2f).fontSize)
+        // The box stops at its 8-unit minimum, so the font stops with it.
+        val tiny = item.scale(Point(0f, 0f), 0.01f)
+        assertEquals(24f * tiny.bounds.width / 100f, tiny.fontSize)
+        assertEquals(28f, TextItem(id, "a", Bounds(0f, 0f, 100f, 40f), InkColor.Black).effectiveFontSize)
     }
 
     @Test

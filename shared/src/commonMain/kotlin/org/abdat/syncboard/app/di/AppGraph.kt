@@ -9,33 +9,39 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.abdat.syncboard.app.DeepLinkInbox
+import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.app.flushInBackground
 import org.abdat.syncboard.app.navigation.Navigator
 import org.abdat.syncboard.app.navigation.Route
 import org.abdat.syncboard.board.application.AddItemUseCase
 import org.abdat.syncboard.board.application.ApplyEditUseCase
-import org.abdat.syncboard.board.application.BoardRepository
+import org.abdat.syncboard.board.application.AssetStore
 import org.abdat.syncboard.board.application.BoardLibrary
+import org.abdat.syncboard.board.application.BoardRepository
+import org.abdat.syncboard.board.application.CollectUnusedAssetsUseCase
 import org.abdat.syncboard.board.application.CreateBoardUseCase
 import org.abdat.syncboard.board.application.DeleteBoardUseCase
-import org.abdat.syncboard.board.application.DuplicateBoardUseCase
-import org.abdat.syncboard.board.application.ExportBoardUseCase
-import org.abdat.syncboard.board.application.ImportBoardUseCase
-import org.abdat.syncboard.board.application.RenameBoardUseCase
 import org.abdat.syncboard.board.application.DeleteItemUseCase
+import org.abdat.syncboard.board.application.DuplicateBoardUseCase
 import org.abdat.syncboard.board.application.DuplicateItemUseCase
 import org.abdat.syncboard.board.application.EraseItemsUseCase
+import org.abdat.syncboard.board.application.ExportBoardUseCase
 import org.abdat.syncboard.board.application.FlushBoardsUseCase
+import org.abdat.syncboard.board.application.ImportBoardUseCase
+import org.abdat.syncboard.board.application.ImportMediaUseCase
 import org.abdat.syncboard.board.application.ObserveBoardUseCase
 import org.abdat.syncboard.board.application.ObserveBoardsUseCase
+import org.abdat.syncboard.board.application.RenameBoardUseCase
 import org.abdat.syncboard.board.application.ReorderItemUseCase
 import org.abdat.syncboard.board.application.UpdateItemUseCase
 import org.abdat.syncboard.board.data.DemoSeeder
 import org.abdat.syncboard.board.data.JsonBoardFileCodec
+import org.abdat.syncboard.board.data.PlatformImageProcessor
+import org.abdat.syncboard.board.data.PlatformSoundPlayer
+import org.abdat.syncboard.board.data.SqlDelightAssetStore
 import org.abdat.syncboard.board.data.SqlDelightBoardRepository
 import org.abdat.syncboard.board.data.TimedAutosaveCoordinator
-import org.abdat.syncboard.app.DeepLinkInbox
-import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.board.presentation.BoardUseCases
 import org.abdat.syncboard.board.presentation.BoardViewModel
 import org.abdat.syncboard.discovery.application.DiscoveryRepository
@@ -58,11 +64,12 @@ import org.abdat.syncboard.session.application.HostSessionUseCase
 import org.abdat.syncboard.session.application.JoinByAddressUseCase
 import org.abdat.syncboard.session.application.JoinSessionUseCase
 import org.abdat.syncboard.session.application.LeaveSessionUseCase
-import org.abdat.syncboard.session.application.SendLiveEventUseCase
-import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
-import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
+import org.abdat.syncboard.session.application.ObserveAssetFetchesUseCase
 import org.abdat.syncboard.session.application.ObserveBoardSessionUseCase
+import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
+import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
 import org.abdat.syncboard.session.application.PreviewHostUseCase
+import org.abdat.syncboard.session.application.SendLiveEventUseCase
 import org.abdat.syncboard.session.application.SessionRepository
 import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
@@ -112,6 +119,8 @@ class AppGraph(
     private val boards: BoardRepository = router
     private val library: BoardLibrary = boardStore
     private val boardFiles = JsonBoardFileCodec()
+    /** Images and sounds, shared by every board on this device (board-assets spec). */
+    private val assets: AssetStore = SqlDelightAssetStore(database, now, log = { println("SyncBoard: $it") })
     private val log: (String) -> Unit = { println("SyncBoard: $it") }
     private val client = KtorClientTransport()
 
@@ -141,16 +150,24 @@ class AppGraph(
             advertiser = MdnsSessionAdvertiser(platform.mdns, log),
             directory = mdnsDiscovery,
             keepAlive = platform.keepAlive,
+            assets = assets,
+            assetClient = client,
         )
     }
 
+    /** Unused images and sounds go at start and after a board is deleted, never while one is open. */
+    private val collectAssets = CollectUnusedAssetsUseCase(boards, library, assets)
+
     init {
-        appScope.launch { DemoSeeder(database, now).seedOnce() }
+        appScope.launch {
+            DemoSeeder(database, now).seedOnce()
+            collectAssets()
+        }
     }
 
     // Domain layer
     private val flushBoards = FlushBoardsUseCase(autosave)
-    private val addItem = AddItemUseCase(boards)
+    private val addItem = AddItemUseCase(boards, assets = assets)
     private val validateLatex = ValidateLatexUseCase()
     private val parseExpression = ParseExpressionUseCase()
 
@@ -170,6 +187,10 @@ class AppGraph(
         observeLiveStrokes = ObserveLiveStrokesUseCase(sessions),
         sendLiveEvent = SendLiveEventUseCase(sessions),
         observeNotices = ObserveSessionNoticesUseCase(sessions),
+        importMedia = ImportMediaUseCase(assets, PlatformImageProcessor(), addItem),
+        assets = assets,
+        soundPlayer = PlatformSoundPlayer(),
+        observeAssetFetches = ObserveAssetFetchesUseCase(sessions),
     )
 
     // Presentation layer factories
@@ -185,9 +206,9 @@ class AppGraph(
         library = LibraryUseCases(
             rename = RenameBoardUseCase(library),
             duplicate = DuplicateBoardUseCase(library),
-            delete = DeleteBoardUseCase(library),
-            export = ExportBoardUseCase(boardFiles, library),
-            import = ImportBoardUseCase(boardFiles, library),
+            delete = DeleteBoardUseCase(library, collectAssets),
+            export = ExportBoardUseCase(boardFiles, library, assets = assets),
+            import = ImportBoardUseCase(boardFiles, library, assets = assets),
         ),
         navigator = navigator,
         nearby = nearbyPreference,

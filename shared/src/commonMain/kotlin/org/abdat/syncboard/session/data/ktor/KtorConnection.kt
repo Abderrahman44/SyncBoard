@@ -24,6 +24,11 @@ internal const val MAX_FRAME_BYTES: Long = 2L shl 20
 internal const val WS_PATH = "/ws"
 internal const val HEALTH_PATH = "/health"
 
+/** `/asset/{hash}`: an image or sound by its `AssetId` (asset-transfer spec). */
+internal const val ASSET_PATH = "/asset"
+internal const val HASH = "hash"
+internal const val ASSET_ROUTE = "$ASSET_PATH/{$HASH}"
+
 /**
  * A Ktor WebSocket as a [Connection], on the host and on a student alike (design D9). A text
  * frame's size is taken from its bytes before UTF-8 decoding, and a frame over [maxTextBytes]

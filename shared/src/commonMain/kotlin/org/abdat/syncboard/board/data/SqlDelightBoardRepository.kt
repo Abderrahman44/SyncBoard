@@ -33,8 +33,11 @@ import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.storage.Board
 import org.abdat.syncboard.storage.SyncBoardDatabase
 
-/** The storage format version written to every board row and file (SRS §5). */
-const val BOARD_SCHEMA_VERSION: Long = 1
+/**
+ * The storage format version written to every board row and file (SRS §5). 2 adds image and sound
+ * items and the `assets` section of files; older builds report such files as newer.
+ */
+const val BOARD_SCHEMA_VERSION: Long = 2
 
 /**
  * Boards in SQLite (design D4). Each opened board has an in-memory working copy, so edits show

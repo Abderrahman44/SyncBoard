@@ -1,0 +1,27 @@
+-- One row per image or sound, shared by every board on the device (board-assets spec).
+-- hash is the AssetId (lowercase hex SHA-256 of bytes); mime is a stored MediaType.
+CREATE TABLE asset (
+  hash      TEXT NOT NULL PRIMARY KEY,
+  mime      TEXT NOT NULL,
+  bytes     BLOB NOT NULL,
+  size      INTEGER NOT NULL,
+  createdAt INTEGER NOT NULL
+);
+
+insertIfAbsent:
+INSERT OR IGNORE INTO asset(hash, mime, bytes, size, createdAt) VALUES (?, ?, ?, ?, ?);
+
+byHash:
+SELECT mime, bytes FROM asset WHERE hash = ?;
+
+exists:
+SELECT count(*) FROM asset WHERE hash = ?;
+
+sizes:
+SELECT hash, size FROM asset WHERE hash IN ?;
+
+allHashes:
+SELECT hash FROM asset;
+
+delete:
+DELETE FROM asset WHERE hash = ?;

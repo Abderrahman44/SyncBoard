@@ -39,6 +39,7 @@ import org.abdat.syncboard.board.presentation.Tool
 import org.abdat.syncboard.board.presentation.ToolOptions
 import org.abdat.syncboard.designsystem.theme.SyncBoardColors
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
+import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.Point
 
 /** What the current gesture does; decided at pointer-down. */
@@ -68,6 +69,8 @@ class CanvasCallbacks(
     val onShape: (start: Point, end: Point) -> Unit,
     val onErase: (path: List<Point>, radius: Float) -> Unit,
     val onTap: (point: Point, slop: Float) -> Unit,
+    /** A second tap near the first, within the platform's double-tap timeout; follows that tap's [onTap]. */
+    val onDoubleTap: (point: Point, slop: Float) -> Unit = { _, _ -> },
     val onSecondaryClick: (screen: Offset) -> Unit,
     val onGestureStart: () -> Unit,
     val onGestureEnd: () -> Unit,
@@ -81,7 +84,7 @@ class CanvasCallbacks(
  * The full-bleed drawing surface (REQ-4.1.2). One Canvas draws the grid and every item; the
  * viewport transform is applied in the draw phase. Gestures:
  * - Pen / Shapes / Eraser: one pointer draws; a second finger turns it into pinch-zoom and pan.
- * - Select / Text: tap selects or places; drag pans.
+ * - Select / Text: tap selects or places, double-tap edits text; drag pans.
  * - Pan tool, held Space, or the middle mouse button: drag pans.
  * - Mouse wheel pans, Ctrl/⌘ + wheel zooms around the cursor, right-click opens the item menu.
  * While a stylus is down, touch pointers are ignored (palm rejection).
@@ -96,12 +99,15 @@ fun BoardCanvas(
     isPanOverride: () -> Boolean,
     callbacks: CanvasCallbacks,
     modifier: Modifier = Modifier,
+    /** An item the canvas must not draw: the text open in the editor, which draws it instead. */
+    hiddenItemId: ItemId? = null,
+    media: CanvasMedia = CanvasMedia.None,
 ) {
     val colors = SyncBoardTheme.colors
     val typography = SyncBoardTheme.typography
     val measurer = rememberTextMeasurer(cacheSize = 64)
-    val painter = remember(measurer, colors, typography) {
-        CanvasPainter(measurer, colors, typography.body, typography.body.copy(fontFamily = FontFamily.Serif))
+    val painter = remember(measurer, colors, typography, media) {
+        CanvasPainter(measurer, colors, typography.body, typography.body.copy(fontFamily = FontFamily.Serif), media)
     }
     val preview = remember { InkPreview() }
 
@@ -135,6 +141,10 @@ fun BoardCanvas(
             }
             .pointerInput(viewport) {
                 val touchSlop = viewConfiguration.touchSlop
+                val doubleTapMillis = viewConfiguration.doubleTapTimeoutMillis
+                // The last tap, to recognise a second one close to it in time and space.
+                var lastTapUp: Long? = null
+                var lastTapAt = Offset.Zero
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = true)
                     val cb = currentCallbacks
@@ -177,8 +187,18 @@ fun BoardCanvas(
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
                             if (!pinching) {
-                                val gesture = FinishedGesture(mode, tool, drawing, travelled < touchSlop, start, preview.points.toList())
-                                finish(gesture, cb, currentOptions, touchSlop / viewport.pxPerUnit)
+                                val isTap = travelled < touchSlop
+                                val gesture = FinishedGesture(mode, tool, drawing, isTap, start, preview.points.toList())
+                                val slop = touchSlop / viewport.pxPerUnit
+                                finish(gesture, cb, currentOptions, slop)
+                                if (isTap && mode == GestureMode.TapOrPan) {
+                                    val isSecond = lastTapUp.let { it != null && down.uptimeMillis - it <= doubleTapMillis } &&
+                                        (down.position - lastTapAt).getDistance() <= touchSlop * 2f
+                                    if (isSecond) cb.onDoubleTap(start, slop)
+                                    // A third tap starts a new pair rather than double-tapping again.
+                                    lastTapUp = if (isSecond) null else change.uptimeMillis
+                                    lastTapAt = down.position
+                                }
                             }
                             if (drawing) cb.onGestureEnd()
                             preview.clear()
@@ -228,7 +248,7 @@ fun BoardCanvas(
             translate(viewport.offset.x, viewport.offset.y)
             scale(viewport.pxPerUnit, viewport.pxPerUnit, Offset.Zero)
         }) {
-            with(painter) { items.forEach { drawItem(it) } }
+            with(painter) { items.forEach { if (it.id != hiddenItemId) drawItem(it) } }
             drawPreview(painter, preview, options, colors)
         }
     }

@@ -10,12 +10,13 @@ import kotlinx.serialization.json.JsonClassDiscriminator
 import org.abdat.syncboard.board.data.ItemDto
 
 /**
- * SyncBoard protocol v1 (SRS §4.4) as JSON DTOs (design D2). DTOs only: no logic and no domain
- * types; [WireMapper] converts and validates. Every message carries `pv` and a `type`.
+ * SyncBoard protocol v2 (SRS §4.4) as JSON DTOs (design D2). DTOs only: no logic and no domain
+ * types; [WireMapper] converts and validates. Every message carries `pv` and a `type`. v2 added
+ * the `image` and `sound` items and `welcome.assetToken`.
  *
- * Compatibility rule: optional fields and new message types may be added within `pv` 1 (old
- * builds ignore them). Renaming or retyping a field, or renaming an enum constant (enums travel
- * by name), needs a `pv` bump.
+ * Compatibility rule: optional fields and new message types may be added within a `pv` (old
+ * builds ignore them). Renaming or retyping a field, renaming an enum constant (enums travel by
+ * name), or a new item type (old builds refuse the frame), needs a `pv` bump.
  */
 @Serializable
 sealed interface WireMsg {
@@ -45,6 +46,7 @@ class WelcomeMsg(
     val seq: Long,
     val catchUp: String,
     val count: Int,
+    val assetToken: String,
 ) : WireMsg
 
 @Serializable
@@ -141,7 +143,7 @@ class WireLiveEvent(
 )
 
 /** The protocol version of the DTOs; equals `PROTOCOL_VERSION`, kept here so DTOs stay free of domain imports. */
-const val WIRE_PV: Int = 1
+const val WIRE_PV: Int = 2
 
 /** The `type` values of every message this build knows. Anything else decodes as `UnknownType`. */
 object WireType {

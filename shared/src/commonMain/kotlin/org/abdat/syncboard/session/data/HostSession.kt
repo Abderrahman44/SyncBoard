@@ -1,6 +1,8 @@
 package org.abdat.syncboard.session.data
 
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
@@ -17,11 +19,13 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import org.abdat.syncboard.board.application.AddItemUseCase
 import org.abdat.syncboard.board.application.ApplyEditUseCase
+import org.abdat.syncboard.board.application.AssetStore
 import org.abdat.syncboard.board.application.BoardRepository
 import org.abdat.syncboard.board.application.DeleteItemUseCase
 import org.abdat.syncboard.board.application.EditContext
 import org.abdat.syncboard.board.application.ReorderItemUseCase
 import org.abdat.syncboard.board.application.UpdateItemUseCase
+import org.abdat.syncboard.board.domain.AssetLimits
 import org.abdat.syncboard.board.domain.BoardChange
 import org.abdat.syncboard.board.domain.BoardContent
 import org.abdat.syncboard.board.domain.BoardEdit
@@ -31,6 +35,7 @@ import org.abdat.syncboard.board.domain.ChangeId
 import org.abdat.syncboard.board.domain.FreehandStroke
 import org.abdat.syncboard.board.domain.itemId
 import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.session.application.AssetAccess
 import org.abdat.syncboard.session.application.CloseCode
 import org.abdat.syncboard.session.application.SyncLink
 import org.abdat.syncboard.session.application.SyncServer
@@ -63,9 +68,10 @@ class HostUseCases(
 ) {
     companion object {
         /** Use cases over [boards], which must be the session's [HostBoardRepository] so every write is logged. */
-        fun over(boards: BoardRepository, limits: BoardLimits = BoardLimits()) = HostUseCases(
-            add = AddItemUseCase(boards, limits),
-            update = UpdateItemUseCase(boards, limits),
+        fun over(boards: BoardRepository, limits: BoardLimits = BoardLimits(), assets: AssetStore? = null) = HostUseCases(
+            // With the host's assets, a student's media must name an asset the host holds, within the budget.
+            add = AddItemUseCase(boards, limits, assets),
+            update = UpdateItemUseCase(boards, limits, assets),
             delete = DeleteItemUseCase(boards),
             reorder = ReorderItemUseCase(boards),
             applyEdit = ApplyEditUseCase(boards),
@@ -94,6 +100,7 @@ class HostSession(
     private val rules: HostRules = HostRules(limits, boardLimits),
     private val pinGuard: PinGuard = PinGuard(limits, now),
     private val log: (String) -> Unit = {},
+    private val assetLimits: AssetLimits = AssetLimits(),
 ) {
 
     /** One link: its lanes and liveness. A peer gets one after a valid `hello`. */
@@ -103,6 +110,8 @@ class HostSession(
         var closeCode: CloseCode? = null
         var lastSeen = now()
         var lastRateLimitReply: Long? = null
+        /** Set by the welcome; dies with this link (asset-transfer spec). */
+        var assetToken: String? = null
         val flood = FloodGuard(limits.messagesPerSecond, now)
         val reliable = Channel<SyncMessage>(limits.peerQueueFrames)
         val lossy = Channel<SyncMessage>(limits.lossyQueueFrames, BufferOverflow.DROP_OLDEST)
@@ -113,6 +122,7 @@ class HostSession(
     private class Entry(var peer: Peer, var conn: Conn? = null, var highestApplied: Long = 0)
 
     private val entries = LinkedHashMap<PeerId, Entry>()
+    private val uploads = HashMap<PeerId, FloodGuard>()
     private val banned = HashSet<PeerId>()
     private var ending = false
     private val liveBuffer = mutableListOf<TaggedLiveEvent>()
@@ -180,6 +190,19 @@ class HostSession(
         }
         jobs.forEach { it.cancel() }
         server.stop()
+    }
+
+    // ---- assets (asset-transfer spec) ----
+
+    /** Who holds [token] on an open link right now; a closed link's token is worthless. */
+    suspend fun assetAccess(token: String): AssetAccess? = writer.run {
+        entries.values.firstOrNull { entry -> entry.conn?.let { !it.closed && it.assetToken == token } == true }
+            ?.let { AssetAccess(it.peer.id, it.peer.canDraw) }
+    }
+
+    /** One upload from [peer] against its per-minute budget. */
+    suspend fun tryUpload(peer: PeerId): Boolean = writer.run {
+        uploads.getOrPut(peer) { FloodGuard(assetLimits.uploadsPerMinute, now, MINUTE_MILLIS) }.tryAcquire()
     }
 
     // ---- links ----
@@ -301,6 +324,7 @@ class HostSession(
         }
     }
 
+    @OptIn(ExperimentalUuidApi::class)
     private suspend fun hello(conn: Conn, hello: SyncMessage.Hello) {
         fun reject(reason: RejectReason) {
             send(conn, SyncMessage.Reject(reason))
@@ -338,7 +362,9 @@ class HostSession(
         val board = boards.current()
         val catchUp = hello.lastSeq?.let(boards.log::after)?.let { SyncMessage.CatchUp.Changes(it) }
             ?: SyncMessage.CatchUp.FullBoard(board.items)
-        send(conn, SyncMessage.Welcome(SessionRole.Student, entry.peer.canDraw, entry.peer.presenceSlot, wirePeers(), board.title, boards.log.last, catchUp))
+        // A fresh key to /asset for this link only (asset-transfer spec).
+        conn.assetToken = Uuid.random().toHexString()
+        send(conn, SyncMessage.Welcome(SessionRole.Student, entry.peer.canDraw, entry.peer.presenceSlot, wirePeers(), board.title, boards.log.last, catchUp, conn.assetToken!!))
         peersChanged()
     }
 
@@ -442,11 +468,13 @@ class HostSession(
     private fun codeFor(error: Throwable): ErrorCode = when (error) {
         is BoardError.ReadOnly -> ErrorCode.LOCKED
         is BoardError.TooLarge -> ErrorCode.TOO_LARGE
+        is BoardError.MissingAsset -> ErrorCode.NOT_APPLICABLE
         else -> ErrorCode.INVALID
     }
 
     private companion object {
         /** How often silence is checked; heartbeats go out every `heartbeatMillis`. */
         const val LIVENESS_TICK_MILLIS = 1_000L
+        const val MINUTE_MILLIS = 60_000L
     }
 }

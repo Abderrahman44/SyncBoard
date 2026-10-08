@@ -1,5 +1,6 @@
 package org.abdat.syncboard.session.data.ktor
 
+import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -38,7 +39,7 @@ class HostProbeTest {
         val h = LoopbackHarness()
         try {
             h.startHost()
-            assertEquals(HostHealth(1, "sid-1", "Algebra", 1), client.probe(h.address, 3_000).getOrThrow())
+            assertEquals(HostHealth(PROTOCOL_VERSION, "sid-1", "Algebra", 1), client.probe(h.address, 3_000).getOrThrow())
         } finally {
             h.close()
             client.close()

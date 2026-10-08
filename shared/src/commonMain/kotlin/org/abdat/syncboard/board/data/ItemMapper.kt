@@ -8,18 +8,22 @@ import org.abdat.syncboard.board.domain.FreehandStroke
 import org.abdat.syncboard.board.domain.FunctionGraph
 import org.abdat.syncboard.board.domain.GraphCurve
 import org.abdat.syncboard.board.domain.GraphViewport
+import org.abdat.syncboard.board.domain.ImageItem
 import org.abdat.syncboard.board.domain.LatexFormula
 import org.abdat.syncboard.board.domain.PenKind
 import org.abdat.syncboard.board.domain.ShapeItem
 import org.abdat.syncboard.board.domain.ShapeKind
+import org.abdat.syncboard.board.domain.SoundItem
 import org.abdat.syncboard.board.domain.StrokeWidth
 import org.abdat.syncboard.board.domain.TextItem
 import org.abdat.syncboard.board.domain.check
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.Point
 import org.abdat.syncboard.kernel.SyncBoardError
+import org.abdat.syncboard.kernel.TextRules
 import org.abdat.syncboard.session.domain.SessionLimits
 
 /** Why a stored or imported item was refused. Carries codes only, never content (logging policy). */
@@ -28,7 +32,7 @@ sealed class StorageError : SyncBoardError() {
     class TooLarge(val limit: BoardError.TooLarge.Limit?) : StorageError()
 
     class Corrupt(val reason: Reason) : StorageError() {
-        enum class Reason { Syntax, Type, Id, Enum, Geometry }
+        enum class Reason { Syntax, Type, Id, Enum, Geometry, Asset, Text }
     }
 }
 
@@ -58,7 +62,7 @@ class ItemMapper(
             kind = item.kind.name,
         )
         is ShapeItem -> ShapeDto(item.id.value, item.kind.name, item.start.x, item.start.y, item.end.x, item.end.y, item.ink.name, item.width.name)
-        is TextItem -> TextDto(item.id.value, item.text, item.bounds.toDto(), item.ink.name)
+        is TextItem -> TextDto(item.id.value, item.text, item.bounds.toDto(), item.ink.name, item.fontSize)
         is LatexFormula -> FormulaDto(item.id.value, item.source, item.bounds.toDto(), item.ink.name)
         is FunctionGraph -> GraphDto(
             id = item.id.value,
@@ -66,6 +70,8 @@ class ItemMapper(
             viewport = item.viewport.let { ViewportDto(it.xMin, it.xMax, it.yMin, it.yMax) },
             bounds = item.bounds.toDto(),
         )
+        is ImageItem -> ImageDto(item.id.value, item.asset.value, item.bounds.toDto())
+        is SoundItem -> SoundDto(item.id.value, item.asset.value, item.title, item.bounds.toDto(), item.ink.name)
     }
 
     fun encode(item: CanvasItem): EncodedItem {
@@ -118,7 +124,8 @@ class ItemMapper(
             is TextDto -> {
                 val ink = enumOf<InkColor>(dto.ink) ?: return corrupt(StorageError.Corrupt.Reason.Enum)
                 val bounds = dto.bounds.toBounds() ?: return corrupt(StorageError.Corrupt.Reason.Geometry)
-                Result.success(TextItem(id, dto.text, bounds, ink))
+                if (dto.font != null && !dto.font.isFinite()) return corrupt(StorageError.Corrupt.Reason.Geometry)
+                Result.success(TextItem(id, dto.text, bounds, ink, dto.font))
             }
             is FormulaDto -> {
                 val ink = enumOf<InkColor>(dto.ink) ?: return corrupt(StorageError.Corrupt.Reason.Enum)
@@ -133,6 +140,19 @@ class ItemMapper(
                 val bounds = dto.bounds.toBounds() ?: return corrupt(StorageError.Corrupt.Reason.Geometry)
                 Result.success(FunctionGraph(id, curves, viewport, bounds))
             }
+            is ImageDto -> {
+                val asset = AssetId.parse(dto.asset) ?: return corrupt(StorageError.Corrupt.Reason.Asset)
+                val bounds = dto.bounds.toBounds() ?: return corrupt(StorageError.Corrupt.Reason.Geometry)
+                Result.success(ImageItem(id, asset, bounds))
+            }
+            is SoundDto -> {
+                val asset = AssetId.parse(dto.asset) ?: return corrupt(StorageError.Corrupt.Reason.Asset)
+                val ink = enumOf<InkColor>(dto.ink) ?: return corrupt(StorageError.Corrupt.Reason.Enum)
+                val bounds = dto.bounds.toBounds() ?: return corrupt(StorageError.Corrupt.Reason.Geometry)
+                // A title is one clean line; its length is a BoardLimits check below.
+                if (TextRules.singleLine(dto.title, Int.MAX_VALUE).getOrNull() != dto.title) return corrupt(StorageError.Corrupt.Reason.Text)
+                Result.success(SoundItem(id, asset, dto.title, bounds, ink))
+            }
         }
     }
 
@@ -146,6 +166,8 @@ class ItemMapper(
         is TextDto -> ItemType.TEXT
         is FormulaDto -> ItemType.FORMULA
         is GraphDto -> ItemType.GRAPH
+        is ImageDto -> ItemType.IMAGE
+        is SoundDto -> ItemType.SOUND
     }
 
     private fun Bounds.toDto() = BoundsDto(left, top, right, bottom)

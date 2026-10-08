@@ -50,6 +50,7 @@ import org.abdat.syncboard.designsystem.components.BarSeparator
 import org.abdat.syncboard.designsystem.components.ButtonStyle
 import org.abdat.syncboard.designsystem.components.ChipTone
 import org.abdat.syncboard.designsystem.components.ColorSwatchRow
+import org.abdat.syncboard.board.domain.TextItem
 import org.abdat.syncboard.designsystem.components.ContextActionBar
 import org.abdat.syncboard.designsystem.components.FloatingSurface
 import org.abdat.syncboard.designsystem.components.OptionLabel
@@ -108,6 +109,9 @@ internal fun SelectionOverlay(
         ContextActionBar(bounds, safeTop) {
             InkPickerButton(current.ink) { onAction(BoardAction.SetSelectionInk(it)) }
             BarSeparator()
+            if (current is TextItem) {
+                SbIconButton(SbIcons.Text, "Edit text", { onAction(BoardAction.EditSelectedText) }, size = 36.dp)
+            }
             SbIconButton(SbIcons.Copy, "Duplicate", { onAction(BoardAction.DuplicateSelection) }, size = 36.dp)
             SbIconButton(SbIcons.Delete, "Delete", { onAction(BoardAction.DeleteSelection) }, size = 36.dp, tint = SyncBoardTheme.colors.error)
         }
@@ -275,6 +279,12 @@ internal fun BoardNoticeToast(notice: BoardNotice?, onDismiss: () -> Unit, modif
         BoardNotice.ItemTooLargeToShare -> "That item is too large to share, so it was removed."
         BoardNotice.SessionEnded -> "The host ended the session. The board stays here, view only."
         BoardNotice.RemovedByHost -> "The host removed you from the session."
+        BoardNotice.TextDeletedRemotely -> "Someone else deleted this text."
+        BoardNotice.MediaUnsupported -> "That file is not an image or a sound (MP3 or WAV)."
+        BoardNotice.ImageUnreadable -> "That image could not be opened."
+        BoardNotice.SoundTooLarge -> "Sounds can be at most 4 MB."
+        BoardNotice.BoardMediaFull -> "This board is full of media (16 MB). Delete an image or sound first."
+        is BoardNotice.FilesSkipped -> if (notice.count == 1) "1 file skipped: unsupported type." else "${notice.count} files skipped: unsupported type."
     }
     FloatingSurface(modifier, shape = SyncBoardTheme.shapes.md, color = colors.onSurface) {
         Text(text, style = SyncBoardTheme.typography.bodySmall, color = colors.surface, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))

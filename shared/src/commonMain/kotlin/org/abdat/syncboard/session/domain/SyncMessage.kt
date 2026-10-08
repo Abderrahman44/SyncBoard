@@ -48,7 +48,18 @@ sealed interface SyncMessage {
         val title: BoardTitle,
         val seq: Seq,
         val catchUp: CatchUp,
-    ) : SyncMessage
+        /** This link's key to the host's `/asset` routes: 32 lowercase hex, valid while the link lasts (asset-transfer spec). */
+        val assetToken: String,
+    ) : SyncMessage {
+        override fun toString(): String =
+            "Welcome(role=$role, canDraw=$canDraw, presenceSlot=$presenceSlot, peers=$peers, title=$title, seq=$seq, catchUp=$catchUp, assetToken=***)"
+
+        companion object {
+            const val TOKEN_LENGTH = 32
+
+            fun isToken(raw: String): Boolean = raw.length == TOKEN_LENGTH && raw.all { it in '0'..'9' || it in 'a'..'f' }
+        }
+    }
 
     sealed interface CatchUp {
         /** The relays after the student's `lastSeq`, in `Seq` order. */

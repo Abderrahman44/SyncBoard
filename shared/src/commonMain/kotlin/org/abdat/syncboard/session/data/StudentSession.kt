@@ -4,9 +4,9 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -15,18 +15,25 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.abdat.syncboard.board.application.AssetFetchState
+import org.abdat.syncboard.board.application.AssetStore
 import org.abdat.syncboard.board.domain.BoardChange
 import org.abdat.syncboard.board.domain.FreehandStroke
+import org.abdat.syncboard.board.domain.assetId
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.session.application.AssetClient
 import org.abdat.syncboard.session.application.CloseCode
 import org.abdat.syncboard.session.application.SyncClientTransport
 import org.abdat.syncboard.session.application.SyncLink
+import org.abdat.syncboard.session.application.UploadResult
 import org.abdat.syncboard.session.data.SessionBoardRepository.Outcome
 import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.DisplayName
@@ -69,6 +76,9 @@ class StudentSession(
      * addresses for this session, so a host whose address changed is found again.
      */
     private val alternates: suspend () -> List<HostAddress> = { emptyList() },
+    /** The device's images and sounds; with [assetClient], media goes up before its change and comes down when missing. */
+    private val assets: AssetStore? = null,
+    private val assetClient: AssetClient? = null,
 ) {
     /** How one connection ended. */
     private enum class End { Dropped, Rejected, Ended, Removed }
@@ -113,6 +123,11 @@ class StudentSession(
 
     /** Other peers' cursors. */
     val cursors: StateFlow<List<PeerCursor>> = _cursors.asStateFlow()
+
+    private val fetcher = if (assets != null && assetClient != null) AssetFetcher(assets, assetClient) else null
+
+    /** Media being downloaded, or given up on until the next reconnect (asset-transfer spec). */
+    val assetFetches: StateFlow<Map<AssetId, AssetFetchState>> = fetcher?.states ?: MutableStateFlow(emptyMap())
 
     @kotlin.concurrent.Volatile private var link: SyncLink? = null
     private val outgoingLive = mutableListOf<LiveEvent>()
@@ -229,8 +244,11 @@ class StudentSession(
                         welcomed = true
                         _peers.value = message.peers.map { it.copy(isLocal = it.id == me) }
                         _status.value = ConnectionStatus.Live(message.peers.size)
-                        launch { sendChanges(link) }
+                        val token = message.assetToken
+                        val address = lastAddress
+                        launch { sendChanges(link, address, token) }
                         launch { sendLiveTicks(link) }
+                        fetcher?.let { launch { it.run(address, token, boards.observeBoard(boards.boardId).map { board -> board.items }) } }
                         true
                     } else {
                         false
@@ -301,21 +319,55 @@ class StudentSession(
      * Sends the outbox in order. Anything but drag updates leaves at once; updates only leave at
      * most every `coalesceMillis`, so a drag sends about 30 updates a second (design D7).
      */
-    private suspend fun sendChanges(link: SyncLink) {
+    private suspend fun sendChanges(link: SyncLink, address: HostAddress, token: String) {
         var lastFlush = Long.MIN_VALUE / 2
         val pace = FloodGuard(limits.studentChangesPerSecond, now)
+        val uploaded = HashSet<AssetId>()
         boards.unsentSignal.trySend(Unit)
         for (signal in boards.unsentSignal) {
             if (boards.unsentAreOnlyUpdates()) {
                 val wait = lastFlush + limits.coalesceMillis - now()
                 if (wait > 0) delay(wait)
             }
-            boards.takeUnsent().forEach { change ->
+            for (change in boards.takeUnsent()) {
+                when (upload(change, address, token, uploaded)) {
+                    Upload.Ready -> Unit
+                    Upload.Refused -> continue
+                    // Taken changes count as sent; the reconnect resends them, in order.
+                    Upload.Unreachable -> return link.close(CloseCode.GOING_AWAY)
+                }
                 // Stay under the host's flood limit, or the host drops changes (session-policies).
                 while (!pace.tryAcquire()) delay(PACE_STEP_MILLIS)
                 link.send(SyncMessage.Op(change, null))
             }
             lastFlush = now()
+        }
+    }
+
+    private enum class Upload { Ready, Refused, Unreachable }
+
+    /**
+     * Puts the asset of [change]'s item on the host before the change leaves (asset-transfer spec):
+     * once per link per asset. An asset this device lacks came from the host, so it needs no
+     * upload. A refused upload refuses the change, as a host error would.
+     */
+    private suspend fun upload(change: BoardChange, address: HostAddress, token: String, uploaded: MutableSet<AssetId>): Upload {
+        val item = when (change) {
+            is BoardChange.Add -> change.item
+            is BoardChange.Update -> change.item
+            else -> return Upload.Ready
+        }
+        val id = item.assetId ?: return Upload.Ready
+        if (id in uploaded || assetClient == null) return Upload.Ready
+        val asset = assets?.get(id) ?: return Upload.Ready
+        return when (val result = assetClient.upload(address, token, asset)) {
+            UploadResult.Stored -> Upload.Ready.also { uploaded += id }
+            is UploadResult.Refused -> {
+                boards.applyRefusal(change.id, item.id, null)
+                _notices.tryEmit(SessionNotice.EditRefused(if (result.status == FORBIDDEN) ErrorCode.LOCKED else ErrorCode.TOO_LARGE))
+                Upload.Refused
+            }
+            UploadResult.Unreachable -> Upload.Unreachable
         }
     }
 
@@ -338,6 +390,7 @@ class StudentSession(
     private companion object {
         const val WATCH_TICK_MILLIS = 500L
         const val PACE_STEP_MILLIS = 5L
+        const val FORBIDDEN = 403
 
         /** Joins the points of each stroke and keeps only the latest cursor. */
         fun merge(events: List<LiveEvent>): List<LiveEvent> {

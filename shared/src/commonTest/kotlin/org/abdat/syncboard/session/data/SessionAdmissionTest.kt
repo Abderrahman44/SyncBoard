@@ -44,9 +44,9 @@ class SessionAdmissionTest {
     }
 
     @Test
-    fun `a wrong protocol version is rejected`() = runTest {
+    fun `a student from a protocol 1 build is rejected`() = runTest {
         val h = SyncHarness(this, seed = 1).apply { startHost() }
-        val raw = h.RawPeer("old").connect().hello(pv = 2)
+        val raw = h.RawPeer("old").connect().hello(pv = 1)
         assertEquals(SyncMessage.Reject(RejectReason.VERSION_MISMATCH), raw.received.single())
         assertEquals(0, h.net.openLinks)
     }
@@ -162,11 +162,13 @@ class SessionAdmissionTest {
         repeat(500) { n -> flood.link.send(SyncMessage.Op(BoardChange.Add(ChangeId(PeerId("flood"), n + 1L), text("f$n"), null), null)) }
         good.add { id -> text(id.value) }
         h.advance(900)
-        val processed = h.hostDevice.items().count { it.id.value.startsWith("f") }
+        // Flood items are "f0", "f1", …; the good student's id is a UUID, which may also start with "f".
+        val floodId = Regex("f[0-9]+")
+        val processed = h.hostDevice.items().count { floodId.matches(it.id.value) }
         assertTrue(processed <= 200, "processed $processed")
         assertEquals(1, flood.received.count { it is SyncMessage.Error && it.code == org.abdat.syncboard.session.domain.ErrorCode.RATE_LIMITED })
         h.awaitQuiescence()
-        assertTrue(good.items().any { !it.id.value.startsWith("f") })
+        assertTrue(good.items().any { !floodId.matches(it.id.value) })
     }
 
     @Test

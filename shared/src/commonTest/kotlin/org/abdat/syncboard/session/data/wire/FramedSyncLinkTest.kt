@@ -162,7 +162,7 @@ class FramedSyncLinkTest {
     }
 
     private fun head(count: Int) =
-        """{"type":"welcome","pv":1,"role":"Student","canDraw":true,"slot":1,"peers":[],"title":"T","seq":0,"catchUp":"board","count":$count}"""
+        """{"type":"welcome","pv":1,"role":"Student","canDraw":true,"slot":1,"peers":[],"title":"T","seq":0,"catchUp":"board","count":$count,"assetToken":"0123456789abcdef0123456789abcdef"}"""
 
     private fun chunk(index: Int) =
         """{"type":"snapshot_chunk","pv":1,"index":$index,"items":[{"type":"text","id":"t$index","text":"x","bounds":{"left":0,"top":0,"right":1,"bottom":1},"ink":"Red"}]}"""

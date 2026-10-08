@@ -69,4 +69,20 @@ class TextRulesTest {
     fun `bad characters win over length`() {
         assertEquals(InvalidText.Reason.BadCharacter, reasonOf("\u0007".repeat(100) + "a"))
     }
+
+    @Test
+    fun `board text normalises line endings`() {
+        assertEquals("a\nb\nc\nd", TextRules.boardText("a\r\nb\rc\u2028d"))
+    }
+
+    @Test
+    fun `board text keeps tabs and new lines and drops other control characters`() {
+        assertEquals("a\tb\nc", TextRules.boardText("a\tb\u0000\n\u0007c\u001B"))
+    }
+
+    @Test
+    fun `board text keeps blank text and unicode`() {
+        assertEquals("", TextRules.boardText(""))
+        assertEquals("  ∫ x² dx  ", TextRules.boardText("  ∫ x² dx  "))
+    }
 }

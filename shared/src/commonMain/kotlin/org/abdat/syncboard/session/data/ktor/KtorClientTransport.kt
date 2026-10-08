@@ -5,20 +5,34 @@ import io.ktor.client.engine.HttpClientEngineFactory
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
 import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.ByteArrayContent
 import io.ktor.utils.io.readBuffer
+import io.ktor.utils.io.readRemaining
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.io.readByteArray
 import kotlinx.io.readString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.abdat.syncboard.board.domain.Asset
+import org.abdat.syncboard.board.domain.AssetLimits
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.HostAddress
+import org.abdat.syncboard.session.application.ASSET_TOKEN_HEADER
+import org.abdat.syncboard.session.application.AssetClient
 import org.abdat.syncboard.session.application.ClientTransport
 import org.abdat.syncboard.session.application.Connection
+import org.abdat.syncboard.session.application.DownloadResult
+import org.abdat.syncboard.session.application.UploadResult
 import org.abdat.syncboard.session.data.HostHealth
 import org.abdat.syncboard.session.data.HostProbe
 import org.abdat.syncboard.session.domain.SessionError
@@ -32,7 +46,7 @@ import org.abdat.syncboard.session.domain.SessionLimits
 class KtorClientTransport(
     private val limits: SessionLimits = SessionLimits(),
     engine: HttpClientEngineFactory<*> = httpClientEngine(),
-) : ClientTransport, HostProbe {
+) : ClientTransport, HostProbe, AssetClient {
 
     private val client = HttpClient(engine) {
         install(WebSockets) {
@@ -82,11 +96,45 @@ class KtorClientTransport(
         null
     }
 
+    override suspend fun upload(address: HostAddress, token: String, asset: Asset): UploadResult = try {
+        val response = withTimeout(ASSET_TIMEOUT_MILLIS) {
+            client.put(assetUrl(address, asset.id)) {
+                header(ASSET_TOKEN_HEADER, token)
+                setBody(ByteArrayContent(asset.bytes, ContentType.parse(asset.type.mime)))
+            }
+        }
+        if (response.status == HttpStatusCode.NoContent) UploadResult.Stored else UploadResult.Refused(response.status.value)
+    } catch (e: CancellationException) {
+        if (e is TimeoutCancellationException) UploadResult.Unreachable else throw e
+    } catch (_: Exception) {
+        UploadResult.Unreachable
+    }
+
+    override suspend fun download(address: HostAddress, token: String, id: AssetId): DownloadResult = try {
+        withTimeout(ASSET_TIMEOUT_MILLIS) {
+            val response = client.get(assetUrl(address, id)) { header(ASSET_TOKEN_HEADER, token) }
+            if (response.status != HttpStatusCode.OK) return@withTimeout DownloadResult.Failed
+            // Never more than the largest asset; the caller checks the hash.
+            val bytes = response.bodyAsChannel().readRemaining(MAX_ASSET_BYTES + 1L).readByteArray()
+            if (bytes.size > MAX_ASSET_BYTES) DownloadResult.Failed else DownloadResult.Fetched(bytes)
+        }
+    } catch (e: CancellationException) {
+        if (e is TimeoutCancellationException) DownloadResult.Failed else throw e
+    } catch (_: Exception) {
+        DownloadResult.Failed
+    }
+
+    private fun assetUrl(address: HostAddress, id: AssetId) = "http://${address.host}:${address.port}$ASSET_PATH/${id.value}"
+
     /** Releases the client's engine; open connections end. */
     fun close() = client.close()
 
     private companion object {
         /** `/health` is about 100 bytes; a bigger answer is not SyncBoard and is not read further. */
         const val MAX_HEALTH_BYTES = 4_096L
+
+        /** A 4 MiB clip over a weak classroom Wi-Fi still fits. */
+        const val ASSET_TIMEOUT_MILLIS = 60_000L
+        val MAX_ASSET_BYTES = AssetLimits().maxAssetBytes
     }
 }

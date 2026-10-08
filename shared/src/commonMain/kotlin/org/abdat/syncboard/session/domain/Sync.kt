@@ -5,12 +5,14 @@ import org.abdat.syncboard.board.domain.BoardChange
 import org.abdat.syncboard.board.domain.CanvasItem
 import org.abdat.syncboard.board.domain.FreehandStroke
 import org.abdat.syncboard.board.domain.FunctionGraph
+import org.abdat.syncboard.board.domain.ImageItem
 import org.abdat.syncboard.board.domain.LatexFormula
 import org.abdat.syncboard.board.domain.ShapeItem
+import org.abdat.syncboard.board.domain.SoundItem
 import org.abdat.syncboard.board.domain.TextItem
 
 /** The SyncBoard protocol version this build speaks (SRS §4.4). */
-const val PROTOCOL_VERSION: Int = 1
+const val PROTOCOL_VERSION: Int = 2
 
 /** The host's change number: 1 for the first accepted change, then +1. Zero means "nothing yet". */
 @JvmInline
@@ -63,6 +65,7 @@ object ChangeSize {
     private const val ITEM = 96
     private const val PER_POINT = 16
     private const val PER_CHAR = 2
+    private const val ASSET_REF = 96
 
     fun estimate(change: BoardChange): Int = ENVELOPE + when (change) {
         is BoardChange.Add -> estimate(change.item)
@@ -76,5 +79,8 @@ object ChangeSize {
         is TextItem -> item.text.length * PER_CHAR
         is LatexFormula -> item.source.length * PER_CHAR
         is FunctionGraph -> item.curves.sumOf { it.source.length * PER_CHAR + 24 }
+        // An asset id and a box: the bytes travel separately (asset-transfer spec).
+        is ImageItem -> ASSET_REF
+        is SoundItem -> ASSET_REF + item.title.length * PER_CHAR
     }
 }

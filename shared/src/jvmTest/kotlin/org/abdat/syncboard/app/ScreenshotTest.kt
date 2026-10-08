@@ -35,7 +35,22 @@ import org.abdat.syncboard.board.application.UpdateItemUseCase
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
 import org.abdat.syncboard.board.data.JsonBoardFileCodec
 import org.abdat.syncboard.board.data.NoAutosave
+import org.abdat.syncboard.board.application.ImportMediaUseCase
+import org.abdat.syncboard.board.data.InMemoryAssetStore
+import org.abdat.syncboard.board.data.PlatformImageProcessor
+import org.abdat.syncboard.board.domain.BoardTitle
+import org.abdat.syncboard.board.domain.ImageItem
+import org.abdat.syncboard.board.domain.MediaType
+import org.abdat.syncboard.board.domain.SoundItem
+import org.abdat.syncboard.kernel.AssetId
+import org.abdat.syncboard.kernel.Bounds
+import org.abdat.syncboard.kernel.InkColor
+import org.abdat.syncboard.kernel.ItemId
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Surface
+import org.jetbrains.skia.Rect as SkRect
 import org.abdat.syncboard.board.presentation.BoardAction
+import org.abdat.syncboard.board.presentation.FakeSoundPlayer
 import org.abdat.syncboard.board.presentation.BoardUseCases
 import org.abdat.syncboard.board.presentation.BoardViewModel
 import org.abdat.syncboard.board.presentation.StemTool
@@ -122,6 +137,12 @@ class ScreenshotTest {
             snapshot("board-compact-idle-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(local) } }
             local.onAction(BoardAction.SelectTool(Tool.Pen))
             snapshot("board-compact-pen-options-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(local) } }
+            // The demo's "max height?" label, reopened in the text editor.
+            local.onAction(BoardAction.SelectTool(Tool.Select))
+            local.onAction(BoardAction.DoubleTapCanvas(Point(350f, 84f), 8f))
+            snapshot("board-compact-text-edit-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(local) } }
+            snapshot("board-expanded-text-edit-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(local) } }
+            local.onAction(BoardAction.Back)
 
             val joined = graph.joinedBoard("physics-2b")
             joined.onAction(BoardAction.SelectTool(Tool.Select))
@@ -136,6 +157,23 @@ class ScreenshotTest {
 
             val viewOnly = graph.joinedBoard("linear-algebra")
             snapshot("board-compact-view-only-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(viewOnly) } }
+        }
+    }
+
+    @Test
+    fun `media on the board`() {
+        for (dark in listOf(false, true)) {
+            val theme = if (dark) "dark" else "light"
+            val graph = Graph()
+            val board = graph.mediaBoard()
+            snapshot("board-expanded-media-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(board) } }
+            // The card's play control, then its seek bar.
+            board.onAction(BoardAction.TapCanvas(Point(72f, 332f), 4f))
+            snapshot("board-expanded-sound-playing-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(board) } }
+            snapshot("board-compact-sound-playing-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(board) } }
+            board.onAction(BoardAction.SelectTool(Tool.Media))
+            snapshot("board-expanded-media-menu-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(board) } }
+            snapshot("board-compact-media-menu-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(board) } }
         }
     }
 
@@ -240,7 +278,8 @@ class ScreenshotTest {
         private val boards = InMemoryBoardRepository(now)
         private val files = JsonBoardFileCodec()
         private val sessions = FakeSessionRepository(devices, now, FakeSessionRepository.Timing(hostStartMillis = 0, studentJoinEveryMillis = 300, dropAfterMillis = Long.MAX_VALUE / 4))
-        private val addItem = AddItemUseCase(boards)
+        val assets = InMemoryAssetStore()
+        private val addItem = AddItemUseCase(boards, assets = assets)
         private val validate = ValidateLatexUseCase()
         private val parse = ParseExpressionUseCase()
 
@@ -271,9 +310,27 @@ class ScreenshotTest {
                 ApplyEditUseCase(boards), SetPeerDrawingPermissionUseCase(sessions), LeaveSessionUseCase(sessions),
                 FlushBoardsUseCase(NoAutosave), ObserveLiveStrokesUseCase(sessions), SendLiveEventUseCase(sessions),
                 ObserveSessionNoticesUseCase(sessions),
+                importMedia = ImportMediaUseCase(assets, PlatformImageProcessor(), addItem),
+                assets = assets,
+                // Silent: always 0:42 into a 3:10 clip.
+                soundPlayer = FakeSoundPlayer().apply { durationMillis = 190_000; positionMillis = 42_000 },
             ),
             navigator,
         )
+
+        /** A board with a picture, a picture still downloading, and a sound card. */
+        fun mediaBoard(): BoardViewModel = runBlocking {
+            val photo = assets.put(gradientPng(), MediaType.Png)
+            val clip = assets.put(SAMPLE_WAV, MediaType.Wav)
+            val absent = AssetId.of(byteArrayOf(1))
+            val items = listOf(
+                ImageItem(ItemId("photo"), photo, Bounds(40f, 60f, 340f, 260f)),
+                ImageItem(ItemId("pending"), absent, Bounds(380f, 60f, 580f, 200f)),
+                SoundItem(ItemId("clip"), clip, "Lecture intro", Bounds(40f, 300f, 300f, 364f), InkColor.Blue),
+            )
+            val id = boards.importBoard(BoardTitle.parse("Media").getOrThrow(), items)
+            boardViewModel(Route.Board(id, sessionId = null))
+        }
 
         fun joinedBoard(id: String): BoardViewModel {
             val session = runBlocking { sessions.join(SessionId(id)).getOrThrow() }
@@ -291,6 +348,17 @@ class ScreenshotTest {
 
     private companion object {
         const val FRAME_MILLIS = 50L
+        val SAMPLE_WAV = "RIFF".encodeToByteArray() + byteArrayOf(36, 0, 0, 0) + "WAVE".encodeToByteArray() + ByteArray(32)
+
+        /** A 300 × 200 picture of sky, sun and ground, so the screenshot shows a real image. */
+        fun gradientPng(): ByteArray {
+            val surface = Surface.makeRasterN32Premul(300, 200)
+            val canvas = surface.canvas
+            canvas.drawRect(SkRect.makeWH(300f, 200f), Paint().apply { color = 0xFF90CAF9.toInt() })
+            canvas.drawCircle(220f, 60f, 32f, Paint().apply { color = 0xFFFFC107.toInt() })
+            canvas.drawRect(SkRect.makeXYWH(0f, 140f, 300f, 60f), Paint().apply { color = 0xFF66BB6A.toInt() })
+            return surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)!!.bytes
+        }
     }
 
     // endregion

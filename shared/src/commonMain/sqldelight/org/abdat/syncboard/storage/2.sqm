@@ -1,0 +1,8 @@
+-- Version 2 → 3: images and sounds (add-text-editing-and-media).
+CREATE TABLE asset (
+  hash      TEXT NOT NULL PRIMARY KEY,
+  mime      TEXT NOT NULL,
+  bytes     BLOB NOT NULL,
+  size      INTEGER NOT NULL,
+  createdAt INTEGER NOT NULL
+);

@@ -8,20 +8,26 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import org.abdat.syncboard.board.application.AddItemUseCase
 import org.abdat.syncboard.board.application.EditContext
+import org.abdat.syncboard.board.data.InMemoryAssetStore
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
+import org.abdat.syncboard.board.domain.Asset
 import org.abdat.syncboard.board.domain.BoardContent
 import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.domain.CanvasItem
 import org.abdat.syncboard.discovery.data.FakeMdnsPlatform
 import org.abdat.syncboard.discovery.data.MdnsSessionAdvertiser
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.SessionId
+import org.abdat.syncboard.session.application.AssetClient
 import org.abdat.syncboard.session.application.DeviceRepository
+import org.abdat.syncboard.session.application.DownloadResult
 import org.abdat.syncboard.session.application.OutboxStore
 import org.abdat.syncboard.session.application.SessionDirectory
 import org.abdat.syncboard.session.application.SettingsStore
+import org.abdat.syncboard.session.application.UploadResult
 import org.abdat.syncboard.session.data.wire.FramedSyncClientTransport
 import org.abdat.syncboard.session.data.wire.FramedSyncHostTransport
 import org.abdat.syncboard.session.domain.DisplayName
@@ -41,6 +47,34 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
     val net = InMemoryFrameNetwork(test.backgroundScope, Random(11), now)
     private val healths = HashMap<HostAddress, HealthInfo>()
     val notSyncBoard = HashSet<HostAddress>()
+
+    /** Each host's `/asset` routes, reached by [AssetHttp] as if over HTTP. */
+    private val assetRoutes = HashMap<HostAddress, AssetRoutes>()
+
+    /** Devices whose asset requests get no answer, like a dropped Wi-Fi. */
+    val assetOffline = HashSet<String>()
+
+    /** Every upload and download, in order, as "put|get label asset". */
+    val assetLog = mutableListOf<String>()
+
+    /** `/asset` over no network: the host's real [AssetRoutes], unless the device is [assetOffline]. */
+    inner class AssetHttp(private val label: String) : AssetClient {
+        override suspend fun upload(address: HostAddress, token: String, asset: Asset): UploadResult {
+            val routes = assetRoutes[address]
+            if (label in assetOffline || routes == null) return UploadResult.Unreachable
+            assetLog += "put $label ${asset.id.value.take(8)}"
+            val reply = routes.put(asset.id.value, token, asset.size) { max -> asset.bytes.copyOf(minOf(max, asset.bytes.size)) }
+            return if (reply.status == 204) UploadResult.Stored else UploadResult.Refused(reply.status)
+        }
+
+        override suspend fun download(address: HostAddress, token: String, id: AssetId): DownloadResult {
+            val routes = assetRoutes[address]
+            if (label in assetOffline || routes == null) return DownloadResult.Failed
+            assetLog += "get $label ${id.value.take(8)}"
+            val reply = routes.get(id.value, token)
+            return reply.bytes?.takeIf { reply.status == 200 }?.let { DownloadResult.Fetched(it) } ?: DownloadResult.Failed
+        }
+    }
 
     /** Reported protocol version per address, to fake an older or newer host. */
     val versions = HashMap<HostAddress, Int>()
@@ -68,6 +102,7 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
         val keepAlive = RecordingKeepAlive()
         val local = InMemoryBoardRepository(now, seed = false)
         val router = SessionBoardRouter(local)
+        val assets = InMemoryAssetStore()
         private val devices = object : DeviceRepository {
             override fun localDevice() = LocalDevice(settings.displayName.value!!, address, null, listOf(HostAddress("172.17.0.1", 8080)))
         }
@@ -79,6 +114,7 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
             hostTransport = { health ->
                 val bound = address
                 healths[bound] = health
+                health.assets?.let { assetRoutes[bound] = AssetRoutes(it) }
                 FramedSyncHostTransport(net.hostTransport(bound), bound.port)
             },
             clientTransport = FramedSyncClientTransport(net.clientTransport(label), limits),
@@ -92,8 +128,10 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
             advertiser = MdnsSessionAdvertiser(mdns),
             directory = SessionDirectory { directory[it].orEmpty() },
             keepAlive = keepAlive,
+            assets = assets,
+            assetClient = AssetHttp(label),
         )
-        private val addItem = AddItemUseCase(router)
+        private val addItem = AddItemUseCase(router, assets = assets)
 
         suspend fun newBoard(): BoardId = router.createBoard(BoardTitle.UNTITLED)
 

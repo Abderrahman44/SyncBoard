@@ -23,9 +23,10 @@ import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.application.DeviceRepository
 import org.abdat.syncboard.session.application.SessionRepository
 import org.abdat.syncboard.session.domain.BoardSession
+import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
+import org.abdat.syncboard.session.domain.HostPreview
 import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.DisplayName
-import org.abdat.syncboard.session.domain.HostPreview
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.LiveStroke
 import org.abdat.syncboard.session.domain.Peer
@@ -120,8 +121,8 @@ class FakeSessionRepository(
     }
 
     override suspend fun previewHost(address: HostAddress): Result<HostPreview> {
-        val remote = FakeLan.find(address) ?: return Result.failure(SessionError.HostUnreachable(address))
-        return Result.success(HostPreview(remote.session.id, remote.session.name, remote.studentNames.size + 1, 1))
+        val remote = FakeLan.find(address)?.session ?: return Result.failure(SessionError.HostUnreachable(address))
+        return Result.success(HostPreview(remote.id, remote.name, remote.participantCount + 1, PROTOCOL_VERSION))
     }
 
     override fun observeBoardSession(sessionId: SessionId): Flow<BoardSession> = channelFlow {

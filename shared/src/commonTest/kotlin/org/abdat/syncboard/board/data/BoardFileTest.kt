@@ -1,6 +1,8 @@
 package org.abdat.syncboard.board.data
 
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -11,12 +13,18 @@ import kotlinx.coroutines.test.runTest
 import org.abdat.syncboard.board.application.BoardFileSource
 import org.abdat.syncboard.board.application.ExportBoardUseCase
 import org.abdat.syncboard.board.application.ImportBoardUseCase
+import org.abdat.syncboard.board.domain.Asset
 import org.abdat.syncboard.board.domain.BoardFile
 import org.abdat.syncboard.board.domain.BoardFileError
 import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.domain.FileLimits
 import org.abdat.syncboard.board.domain.FreehandStroke
+import org.abdat.syncboard.board.domain.ImageItem
+import org.abdat.syncboard.board.domain.MediaType
+import org.abdat.syncboard.board.domain.SoundItem
 import org.abdat.syncboard.board.domain.StrokeWidth
+import org.abdat.syncboard.kernel.AssetId
+import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.Point
@@ -153,4 +161,72 @@ class BoardFileTest {
         val bytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + file().encodeToByteArray()
         assertTrue(codec.import(bytes).isSuccess)
     }
+
+    // region Media (board-assets spec)
+
+    private val pngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + ByteArray(40) { it.toByte() }
+    private val wavBytes = "RIFF".encodeToByteArray() + byteArrayOf(36, 0, 0, 0) + "WAVE".encodeToByteArray() + ByteArray(24)
+    private val png = Asset(AssetId.of(pngBytes), MediaType.Png, pngBytes)
+    private val wav = Asset(AssetId.of(wavBytes), MediaType.Wav, wavBytes)
+    private val box = Bounds(0f, 0f, 120f, 80f)
+
+    private fun mediaFile() = BoardFile(
+        title("Media"),
+        listOf(ImageItem(ItemId("i-1"), png.id, box), SoundItem(ItemId("s-1"), wav.id, "intro", box, InkColor.Blue)),
+        listOf(png, wav),
+    )
+
+    @Test
+    fun `a board with media survives export and import with its bytes`() {
+        val imported = codec.import(codec.export(mediaFile())).getOrThrow()
+        assertEquals(mediaFile(), imported)
+        assertContentEquals(pngBytes, imported.assets.single { it.id == png.id }.bytes)
+    }
+
+    @Test
+    fun `a tampered asset rejects the whole file`() {
+        val json = codec.export(mediaFile()).decodeToString()
+        val tampered = json.replace(Base64.encode(wavBytes), Base64.encode(wavBytes.copyOf().also { it[30] = 7 }))
+        assertIs<BoardFileError.InvalidContent>(failureOf(tampered))
+    }
+
+    @Test
+    fun `a media item without its asset rejects the file`() {
+        val missing = mediaFile().copy(assets = listOf(png))
+        assertIs<BoardFileError.InvalidContent>(codec.import(codec.export(missing)).exceptionOrNull())
+    }
+
+    @Test
+    fun `an asset whose bytes are not its declared type is refused`() {
+        val json = codec.export(mediaFile()).decodeToString().replace("\"audio/wav\"", "\"audio/mpeg\"")
+        assertIs<BoardFileError.InvalidContent>(failureOf(json))
+    }
+
+    @Test
+    fun `a schema 1 file without assets still imports`() {
+        val stroke = """{"type":"stroke","id":"s-1","points":[0,0,1,1],"ink":"Black","width":"Thin","kind":"Pen"}"""
+        val imported = codec.import(file(version = 1, items = "[$stroke]").encodeToByteArray()).getOrThrow()
+        assertEquals(1, imported.items.size)
+        assertTrue(imported.assets.isEmpty())
+    }
+
+    @Test
+    fun `import stores the assets and export takes them from the store`() = runTest {
+        val assets = InMemoryAssetStore()
+        val withMedia = ImportBoardUseCase(codec, library, assets = assets)
+        val id = withMedia(Source(codec.export(mediaFile()))).getOrThrow()
+        assertTrue(assets.has(png.id) && assets.has(wav.id))
+        val exported = ExportBoardUseCase(codec, library, assets = assets)(id)!!
+        assertEquals(2, codec.import(exported.bytes).getOrThrow().assets.size)
+    }
+
+    @Test
+    fun `export leaves out media whose asset this device lacks`() = runTest {
+        val id = library.importBoard(title("Partial"), mediaFile().items)
+        val exported = ExportBoardUseCase(codec, library, assets = InMemoryAssetStore())(id)!!
+        val file = codec.import(exported.bytes).getOrThrow()
+        assertTrue(file.items.isEmpty() && file.assets.isEmpty())
+    }
+
+    // endregion
 }

@@ -4,11 +4,13 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import org.abdat.syncboard.board.application.EditContext
+import org.abdat.syncboard.board.application.MediaSource
 import org.abdat.syncboard.board.domain.BoardEdit
 import org.abdat.syncboard.board.domain.CanvasItem
 import org.abdat.syncboard.board.domain.PenKind
 import org.abdat.syncboard.board.domain.ShapeKind
 import org.abdat.syncboard.board.domain.StrokeWidth
+import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.InkColor
@@ -28,6 +30,8 @@ enum class Tool(
     val hasOptions: Boolean = false,
     val expandedOnly: Boolean = false,
     val editsBoard: Boolean = true,
+    /** A menu, not a mode: it opens its popover and leaves the active tool as it was. */
+    val opensMenu: Boolean = false,
 ) {
     Select('V', editsBoard = false),
     Pan('H', expandedOnly = true, editsBoard = false),
@@ -36,6 +40,7 @@ enum class Tool(
     Text('T'),
     Formula('F'),
     Graph('G'),
+    Media('I', opensMenu = true),
     Eraser('E', hasOptions = true);
 
     companion object {
@@ -46,6 +51,9 @@ enum class Tool(
 }
 
 enum class StemTool { Formula, Graph }
+
+/** What the Media menu inserts; each opens its own native picker (media-items spec). */
+enum class MediaKind { Image, Sound }
 
 enum class BoardPanel { Participants }
 
@@ -105,6 +113,8 @@ data class BoardUiState(
     val toolbar: ToolbarState = ToolbarState(),
     val options: ToolOptions = ToolOptions(),
     val isToolOptionsOpen: Boolean = false,
+    /** The Media tool's "Image / Sound" popover. */
+    val isMediaMenuOpen: Boolean = false,
     val selection: CanvasItem? = null,
     val panel: BoardPanel? = null,
     val stemTool: StemTool? = null,
@@ -113,13 +123,51 @@ data class BoardUiState(
     val notice: BoardNotice? = null,
     /** Set while a session board is read-only; null on local boards and while drawing is allowed. */
     val viewOnlyReason: ViewOnlyReason? = null,
+    /** The text box being typed into; the canvas skips drawing its item meanwhile (text-editing spec). */
+    val textEdit: TextEditState? = null,
 ) {
     val canEdit: Boolean get() = toolbar.canEdit
     val editContext: EditContext get() = EditContext(boardId, canEdit)
     val isHost: Boolean get() = role == SessionRole.Host
 }
 
-enum class BoardNotice { DrawingDisabledByHost, DrawingEnabledByHost, ItemTooLargeToShare, SessionEnded, RemovedByHost }
+/** A short-lived message on the board. */
+sealed interface BoardNotice {
+    data object DrawingDisabledByHost : BoardNotice
+    data object DrawingEnabledByHost : BoardNotice
+    data object ItemTooLargeToShare : BoardNotice
+    data object SessionEnded : BoardNotice
+    data object RemovedByHost : BoardNotice
+
+    /** Another peer deleted the text this user was editing. */
+    data object TextDeletedRemotely : BoardNotice
+
+    /** A picked or pasted file is neither a supported image nor MP3 or WAV. */
+    data object MediaUnsupported : BoardNotice
+    data object ImageUnreadable : BoardNotice
+    data object SoundTooLarge : BoardNotice
+
+    /** The board's distinct media would pass its budget. */
+    data object BoardMediaFull : BoardNotice
+
+    /** Some files of a drop were not media; the others were inserted. */
+    data class FilesSkipped(val count: Int) : BoardNotice
+}
+
+/**
+ * An open text editor. [anchor] is the box's top-left corner and [width] × [height] the size the
+ * editor last measured, all in world units. Nothing reaches the board until the edit is committed.
+ */
+data class TextEditState(
+    /** The item being edited, or null for a new box that is not on the board yet. */
+    val itemId: ItemId?,
+    val anchor: Point,
+    val text: String,
+    val fontSize: Float,
+    val ink: InkColor,
+    val width: Float = 0f,
+    val height: Float = 0f,
+)
 
 /** A live transform of the selection, applied while the user drags the gizmo. */
 sealed interface ItemTransform {
@@ -147,6 +195,8 @@ sealed interface BoardAction {
     data class ShapeDrawn(val start: Point, val end: Point) : BoardAction
     data class Erase(val path: List<Point>, val radius: Float) : BoardAction
     data class TapCanvas(val point: Point, val slop: Float) : BoardAction
+    /** A second tap close to the first: opens the text editor on a text item under [point]. */
+    data class DoubleTapCanvas(val point: Point, val slop: Float) : BoardAction
     /** Selects the item under [point] whatever the tool (right-click, long-press). */
     data class SelectAt(val point: Point, val slop: Float) : BoardAction
 
@@ -157,6 +207,19 @@ sealed interface BoardAction {
     data object DuplicateSelection : BoardAction
     data class ReorderSelection(val toFront: Boolean) : BoardAction
     data object ClearSelection : BoardAction
+
+    /** Enter or "Edit text" with a text item selected. */
+    data object EditSelectedText : BoardAction
+
+    /**
+     * Files to insert as images or sounds (media-items spec). [visible] is the board area on screen
+     * in world units; items go on [at] (a drop point) or the middle of [visible], 24 units apart.
+     */
+    class ImportMedia(val files: List<MediaSource>, val at: Point?, val visible: Bounds) : BoardAction
+    /** The editor's text and its measured size in world units changed. */
+    data class TextEditChanged(val text: String, val width: Float, val height: Float) : BoardAction
+    /** Ctrl/Cmd+Enter in the editor. Taps outside it, Esc and switching tools commit too. */
+    data object CommitTextEdit : BoardAction
 
     data object OpenParticipants : BoardAction
     data object ClosePanel : BoardAction

@@ -22,33 +22,44 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import org.abdat.syncboard.discovery.domain.JoinLink
 import org.abdat.syncboard.app.navigation.Navigator
 import org.abdat.syncboard.app.navigation.Route
 import org.abdat.syncboard.board.application.AddItemUseCase
 import org.abdat.syncboard.board.application.ApplyEditUseCase
+import org.abdat.syncboard.board.application.AssetFetchState
+import org.abdat.syncboard.board.application.AssetStore
 import org.abdat.syncboard.board.application.DeleteItemUseCase
 import org.abdat.syncboard.board.application.DuplicateItemUseCase
 import org.abdat.syncboard.board.application.EditContext
 import org.abdat.syncboard.board.application.EraseItemsUseCase
 import org.abdat.syncboard.board.application.FlushBoardsUseCase
+import org.abdat.syncboard.board.application.ImportMediaUseCase
 import org.abdat.syncboard.board.application.ObserveBoardUseCase
 import org.abdat.syncboard.board.application.ReorderItemUseCase
+import org.abdat.syncboard.board.application.SoundPlayer
 import org.abdat.syncboard.board.application.UpdateItemUseCase
 import org.abdat.syncboard.board.domain.BoardContent
 import org.abdat.syncboard.board.domain.BoardEdit
+import org.abdat.syncboard.board.domain.BoardError
+import org.abdat.syncboard.board.domain.BoardLimits
 import org.abdat.syncboard.board.domain.CanvasItem
 import org.abdat.syncboard.board.domain.EditHistory
 import org.abdat.syncboard.board.domain.FreehandStroke
+import org.abdat.syncboard.board.domain.MediaError
 import org.abdat.syncboard.board.domain.ShapeItem
+import org.abdat.syncboard.board.domain.SoundItem
 import org.abdat.syncboard.board.domain.TextItem
 import org.abdat.syncboard.board.domain.hitTest
+import org.abdat.syncboard.discovery.domain.JoinLink
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.Point
+import org.abdat.syncboard.kernel.TextRules
 import org.abdat.syncboard.session.application.LeaveSessionUseCase
+import org.abdat.syncboard.session.application.ObserveAssetFetchesUseCase
 import org.abdat.syncboard.session.application.ObserveBoardSessionUseCase
 import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
 import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
@@ -80,6 +91,12 @@ class BoardUseCases(
     val observeLiveStrokes: ObserveLiveStrokesUseCase,
     val sendLiveEvent: SendLiveEventUseCase,
     val observeNotices: ObserveSessionNoticesUseCase,
+    /** Null where media is unavailable (previews, some tests). */
+    val importMedia: ImportMediaUseCase? = null,
+    val assets: AssetStore? = null,
+    /** Plays sound cards on this device only; null where there is no audio. */
+    val soundPlayer: SoundPlayer? = null,
+    val observeAssetFetches: ObserveAssetFetchesUseCase? = null,
 )
 
 class BoardViewModel(
@@ -93,6 +110,7 @@ class BoardViewModel(
         val toolBeforeStem: Tool = Tool.Pen,
         val options: ToolOptions = ToolOptions(),
         val isToolOptionsOpen: Boolean = false,
+        val isMediaMenuOpen: Boolean = false,
         val selectedId: ItemId? = null,
         val panel: BoardPanel? = null,
         val stemTool: StemTool? = null,
@@ -100,7 +118,9 @@ class BoardViewModel(
         val canUndo: Boolean = false,
         val canRedo: Boolean = false,
         val notice: BoardNotice? = null,
+        /** No student 60 s after hosting started (app-screens: host session flow). */
         val showFirewallHint: Boolean = false,
+        val textEdit: TextEditState? = null,
     )
 
     private val local = MutableStateFlow(LocalState())
@@ -109,6 +129,9 @@ class BoardViewModel(
     /** Working copy of the selection while it is dragged, so fast deltas never read stale state. */
     private var transformBefore: CanvasItem? = null
     private var transformWorking: CanvasItem? = null
+
+    /** The last text commit, awaited before leaving so the text is saved before the board closes. */
+    private var textCommit: Job? = null
 
     private val board: StateFlow<BoardContent?> = useCases.observeBoard(route.boardId)
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -142,6 +165,19 @@ class BoardViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), persistentListOf())
 
+    /** The bytes of a picture or clip on this device, for the canvas and the player. */
+    suspend fun loadAsset(id: AssetId): ByteArray? = useCases.assets?.get(id)?.bytes
+
+    private val sounds = useCases.soundPlayer?.let { SoundPlaybackController(it, viewModelScope) }
+
+    /** The sound card playing on this device, if any (media-items spec: playback is local). */
+    val playback: StateFlow<PlaybackState?> = sounds?.state ?: MutableStateFlow(null)
+
+    /** Downloads in progress on a student (asset-transfer spec); empty elsewhere. */
+    val assetFetches: StateFlow<Map<AssetId, AssetFetchState>> =
+        (route.sessionId?.let { id -> useCases.observeAssetFetches?.invoke(id) } ?: flowOf(emptyMap()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     /** Our live stroke: its key, and whether one is open. */
     private var liveStrokeKey = 0
     private var pendingCursor: Point? = null
@@ -151,12 +187,39 @@ class BoardViewModel(
         watchDrawingPermission()
         watchNotices()
         watchHosting()
+        watchEditedText()
+    }
+
+    /**
+     * A host's board opens on the join info (QR code and address), and hints at the network and
+     * firewall if nobody has joined after a minute (join-link spec, design D12).
+     */
+    private fun watchHosting() {
+        if (route.sessionId == null) return
+        viewModelScope.launch {
+            val first = session.filterNotNull().first()
+            if (first.role != SessionRole.Host) return@launch
+            if (first.peers.size <= 1) local.update { it.copy(panel = BoardPanel.Participants) }
+            val hasStudent: (BoardSession?) -> Boolean = { (it?.peers?.size ?: 0) > 1 }
+            if (withTimeoutOrNull(FIREWALL_HINT_MILLIS) { session.first(hasStudent) } == null) {
+                local.update { it.copy(showFirewallHint = true) }
+                session.first(hasStudent)
+                local.update { it.copy(showFirewallHint = false) }
+            }
+        }
     }
 
     fun onAction(action: BoardAction) {
+        if (local.value.textEdit != null && commitsTextEdit(action)) {
+            // A tap outside, Esc or Ctrl+Enter only closes the editor, and selects the result. Any
+            // other action (a tool, Undo, leaving) closes it and then runs, keeping its own tool.
+            val closesOnly = action is BoardAction.TapCanvas || action == BoardAction.Back || action == BoardAction.CommitTextEdit
+            commitTextEdit(selectResult = closesOnly)
+            if (closesOnly) return
+        }
         when (action) {
             is BoardAction.SelectTool -> selectTool(action.tool)
-            BoardAction.DismissToolOptions -> local.update { it.copy(isToolOptionsOpen = false) }
+            BoardAction.DismissToolOptions -> local.update { it.copy(isToolOptionsOpen = false, isMediaMenuOpen = false) }
             is BoardAction.SetPenKind -> updateOptions { it.copy(penKind = action.kind) }
             is BoardAction.SetInk -> updateOptions { it.copy(ink = action.ink) }
             is BoardAction.SetStrokeWidth -> updateOptions {
@@ -172,6 +235,7 @@ class BoardViewModel(
             is BoardAction.ShapeDrawn -> addShape(action.start, action.end)
             is BoardAction.Erase -> erase(action.path, action.radius)
             is BoardAction.TapCanvas -> tap(action.point, action.slop)
+            is BoardAction.DoubleTapCanvas -> doubleTap(action.point, action.slop)
             is BoardAction.SelectAt -> items().hitTest(action.point, action.slop)?.let { hit ->
                 local.update { it.copy(tool = Tool.Select, selectedId = hit.id, isToolOptionsOpen = false, stemTool = null) }
             }
@@ -183,6 +247,13 @@ class BoardViewModel(
             BoardAction.DuplicateSelection -> duplicateSelection()
             is BoardAction.ReorderSelection -> reorderSelection(action.toFront)
             BoardAction.ClearSelection -> local.update { it.copy(selectedId = null) }
+
+            BoardAction.EditSelectedText -> (items().find(local.value.selectedId) as? TextItem)?.let(::beginTextEdit)
+            is BoardAction.TextEditChanged -> local.update { state ->
+                state.copy(textEdit = state.textEdit?.copy(text = action.text, width = action.width, height = action.height))
+            }
+            BoardAction.CommitTextEdit -> Unit
+            is BoardAction.ImportMedia -> importMedia(action)
 
             BoardAction.OpenParticipants -> local.update { it.copy(panel = BoardPanel.Participants, isToolOptionsOpen = false) }
             BoardAction.ClosePanel -> local.update { it.copy(panel = null) }
@@ -227,12 +298,14 @@ class BoardViewModel(
             toolbar = ToolbarState(tool, local.canUndo && canEdit, local.canRedo && canEdit, canEdit),
             options = local.options,
             isToolOptionsOpen = local.isToolOptionsOpen && canEdit,
+            isMediaMenuOpen = local.isMediaMenuOpen && canEdit,
             selection = items.find(local.selectedId),
             panel = local.panel,
             stemTool = local.stemTool,
             isLeaveConfirmationOpen = local.isLeaveConfirmationOpen,
             notice = local.notice,
             viewOnlyReason = viewOnlyReason(session, canEdit),
+            textEdit = local.textEdit?.takeIf { canEdit },
         )
     }
 
@@ -272,6 +345,8 @@ class BoardViewModel(
                             tool = if (state.tool.editsBoard) Tool.Select else state.tool,
                             isToolOptionsOpen = false,
                             stemTool = null,
+                            // A read-only board closes the editor without committing (text-editing spec).
+                            textEdit = null,
                         )
                     }
                 }
@@ -293,6 +368,22 @@ class BoardViewModel(
                     SessionNotice.Removed -> BoardNotice.RemovedByHost
                 }
                 if (shown != null) local.update { it.copy(notice = shown) }
+            }
+        }
+    }
+
+    /**
+     * Another peer deleted the text being edited: close the editor and say why. A sound card that
+     * leaves the board stops playing.
+     */
+    private fun watchEditedText() {
+        viewModelScope.launch {
+            board.filterNotNull().collect { content ->
+                sounds?.stopUnless { id -> content.items.any { it.id == id } }
+                val id = local.value.textEdit?.itemId ?: return@collect
+                if (content.items.none { it.id == id }) {
+                    local.update { it.copy(textEdit = null, notice = BoardNotice.TextDeletedRemotely) }
+                }
             }
         }
     }
@@ -332,6 +423,11 @@ class BoardViewModel(
 
     private fun selectTool(tool: Tool) {
         if (tool.editsBoard && !canEdit()) return
+        if (tool.opensMenu) {
+            local.update { it.copy(isMediaMenuOpen = !it.isMediaMenuOpen, isToolOptionsOpen = false) }
+            return
+        }
+        local.update { it.copy(isMediaMenuOpen = false) }
         when (tool) {
             Tool.Formula, Tool.Graph -> local.update {
                 it.copy(
@@ -385,19 +481,144 @@ class BoardViewModel(
     }
 
     private fun tap(point: Point, slop: Float) {
+        // A sound card's play button works with any tapping tool and on read-only boards.
+        val hit = items().hitTest(point, slop)
+        if (hit is SoundItem && point in hit.playControl.inflate(slop)) {
+            sounds?.toggle(hit.id) { loadAsset(hit.asset) }
+            return
+        }
         when (local.value.tool) {
             Tool.Select, Tool.Pan -> local.update { it.copy(selectedId = items().hitTest(point, slop)?.id, isToolOptionsOpen = false) }
-            // Placeholder label until the canvas-engine change adds in-place text editing.
-            Tool.Text -> viewModelScope.launch {
-                useCases.addItem(context()) { id ->
-                    TextItem(id, "Text", Bounds(point.x, point.y - 16f, point.x + 72f, point.y + 16f), local.value.options.ink)
-                }.onSuccess { edit ->
-                    record(edit)
-                    local.update { it.copy(tool = Tool.Select, selectedId = edit.item.id) }
-                }
+            Tool.Text -> when (val hit = items().hitTest(point, slop)) {
+                is TextItem -> beginTextEdit(hit)
+                else -> beginNewText(point)
             }
             else -> local.update { it.copy(isToolOptionsOpen = false) }
         }
+    }
+
+    private fun doubleTap(point: Point, slop: Float) {
+        if (local.value.textEdit != null) return
+        if (local.value.tool != Tool.Select && local.value.tool != Tool.Text) return
+        (items().hitTest(point, slop) as? TextItem)?.let(::beginTextEdit)
+    }
+
+    /**
+     * Inserts up to [MAX_FILES_PER_DROP] files, each [CASCADE] units after the last. Selects the last
+     * one inserted, and tells the user about the others: one count for unsupported files in a
+     * drop, or the reason a single file was refused.
+     */
+    private fun importMedia(action: BoardAction.ImportMedia) {
+        val import = useCases.importMedia ?: return
+        if (!canEdit()) return
+        val files = action.files.take(MAX_FILES_PER_DROP)
+        if (files.isEmpty()) return
+        val ink = local.value.options.ink
+        viewModelScope.launch {
+            var unsupported = 0
+            var refusal: BoardNotice? = null
+            var last: ItemId? = null
+            var placed = 0
+            for (file in files) {
+                val at = (action.at ?: action.visible.center).let { Point(it.x + placed * CASCADE, it.y + placed * CASCADE) }
+                import(context(), file, at, action.visible, ink)
+                    .onSuccess { added ->
+                        record(added)
+                        last = added.item.id
+                        placed++
+                    }
+                    .onFailure { error ->
+                        if (error is MediaError.Unsupported) unsupported++
+                        refusal = noticeFor(error) ?: refusal
+                    }
+            }
+            val notice = if (files.size > 1 && unsupported > 0) BoardNotice.FilesSkipped(unsupported) else refusal
+            local.update { state ->
+                val selected = last
+                if (selected != null) state.copy(tool = Tool.Select, selectedId = selected, notice = notice ?: state.notice)
+                else state.copy(notice = notice ?: state.notice)
+            }
+        }
+    }
+
+    private fun noticeFor(error: Throwable): BoardNotice? = when (error) {
+        is MediaError.Unsupported, is MediaError.FileTooLarge -> BoardNotice.MediaUnsupported
+        is MediaError.ImageUnreadable -> BoardNotice.ImageUnreadable
+        is MediaError.SoundTooLarge -> BoardNotice.SoundTooLarge
+        is BoardError.TooLarge -> if (error.limit == BoardError.TooLarge.Limit.BoardAssets) BoardNotice.BoardMediaFull else null
+        else -> null
+    }
+
+    // endregion
+
+    // region Text editing
+
+    /** Opens an empty editor whose first line is centred on [point]. */
+    private fun beginNewText(point: Point) {
+        if (!canEdit()) return
+        val size = TextItem.DEFAULT_FONT_SIZE
+        val edit = TextEditState(null, Point(point.x, point.y - size * 0.6f), "", size, local.value.options.ink)
+        local.update { it.copy(textEdit = edit, selectedId = null, isToolOptionsOpen = false) }
+    }
+
+    private fun beginTextEdit(item: TextItem) {
+        if (!canEdit()) return
+        val edit = TextEditState(
+            itemId = item.id,
+            anchor = Point(item.bounds.left, item.bounds.top),
+            text = item.text,
+            fontSize = item.effectiveFontSize,
+            ink = item.ink,
+            width = item.bounds.width,
+            height = item.bounds.height,
+        )
+        local.update { it.copy(textEdit = edit, selectedId = null, isToolOptionsOpen = false) }
+    }
+
+    /**
+     * Closes the editor and turns it into at most one edit (text-editing spec): add a new non-blank
+     * box, change an edited item, or remove an item whose text was cleared. Nothing is sent while typing.
+     */
+    private fun commitTextEdit(selectResult: Boolean) {
+        val edit = local.value.textEdit ?: return
+        local.update { it.copy(textEdit = null) }
+        val text = TextRules.boardText(edit.text).take(MAX_TEXT_LENGTH)
+        val bounds = Bounds(
+            edit.anchor.x,
+            edit.anchor.y,
+            edit.anchor.x + maxOf(edit.width, edit.fontSize * MIN_BOX_WIDTH_EMS),
+            edit.anchor.y + maxOf(edit.height, edit.fontSize * MIN_BOX_HEIGHT_EMS),
+        )
+        val existing = edit.itemId?.let { items().find(it) as? TextItem }
+        val blank = text.isBlank()
+        textCommit = when {
+            edit.itemId == null && blank -> null
+            edit.itemId == null -> viewModelScope.launch {
+                useCases.addItem(context()) { id -> TextItem(id, text, bounds, edit.ink, edit.fontSize) }
+                    .onSuccess { added -> record(added); if (selectResult) selectCommitted(added.item.id) }
+            }
+            // Deleted by someone else meanwhile; watchEditedText already told the user.
+            existing == null -> null
+            blank -> viewModelScope.launch {
+                useCases.deleteItem(context(), existing.id).onSuccess { removed -> if (removed != null) record(removed) }
+            }
+            text == existing.text -> { if (selectResult) selectCommitted(existing.id); null }
+            else -> {
+                val after = existing.copy(text = text, bounds = bounds, fontSize = edit.fontSize)
+                viewModelScope.launch {
+                    useCases.updateItem(context(), after).onSuccess { record(BoardEdit.Changed(existing, after)) }
+                }.also { if (selectResult) selectCommitted(existing.id) }
+            }
+        }
+    }
+
+    private fun selectCommitted(id: ItemId) = local.update { it.copy(tool = Tool.Select, selectedId = id) }
+
+    /** Everything except typing itself and passive events closes the editor first. */
+    private fun commitsTextEdit(action: BoardAction): Boolean = when (action) {
+        is BoardAction.TextEditChanged, is BoardAction.PointerMoved, is BoardAction.StrokeProgress, is BoardAction.DoubleTapCanvas,
+        BoardAction.DismissNotice, BoardAction.DismissToolOptions, BoardAction.EditSelectedText -> false
+        else -> true
     }
 
     private fun transform(transform: ItemTransform) {
@@ -497,7 +718,9 @@ class BoardViewModel(
 
     private fun leave() {
         local.update { it.copy(isLeaveConfirmationOpen = false) }
+        sounds?.stop()
         viewModelScope.launch {
+            textCommit?.join()
             // Closing the board or leaving its session saves at once (REQ-3.9.1).
             useCases.flushBoards()
             route.sessionId?.let { useCases.leaveSession(it) }
@@ -511,6 +734,7 @@ class BoardViewModel(
         when {
             state.isLeaveConfirmationOpen -> local.update { it.copy(isLeaveConfirmationOpen = false) }
             state.isToolOptionsOpen -> local.update { it.copy(isToolOptionsOpen = false) }
+            state.isMediaMenuOpen -> local.update { it.copy(isMediaMenuOpen = false) }
             state.stemTool != null -> closeStemTool()
             state.panel != null -> local.update { it.copy(panel = null) }
             state.selectedId != null -> local.update { it.copy(selectedId = null) }
@@ -518,28 +742,24 @@ class BoardViewModel(
         }
     }
 
-    /**
-     * Hosts start with Session info open so the QR code and IP are visible right away, and see a
-     * firewall hint if nobody has joined after a minute (join-link spec, design D12).
-     */
-    private fun watchHosting() {
-        if (route.sessionId == null) return
-        viewModelScope.launch {
-            val first = session.filterNotNull().first()
-            if (first.role != SessionRole.Host) return@launch
-            if (first.peers.size <= 1) local.update { it.copy(panel = BoardPanel.Participants) }
-            val hasStudent: (BoardSession?) -> Boolean = { (it?.peers?.size ?: 0) > 1 }
-            if (withTimeoutOrNull(FIREWALL_HINT_MILLIS) { session.first(hasStudent) } == null) {
-                local.update { it.copy(showFirewallHint = true) }
-                session.first(hasStudent)
-                local.update { it.copy(showFirewallHint = false) }
-            }
-        }
+    // endregion
+
+    override fun onCleared() {
+        sounds?.stop()
     }
 
     private companion object {
         const val OFFLINE_BANNER_DELAY_MILLIS = 2_000L
         const val FIREWALL_HINT_MILLIS = 60_000L
         val LIVE_TICK_MILLIS = SessionLimits().liveTickMillis
+        val MAX_TEXT_LENGTH = BoardLimits().maxTextLength
+
+        /** A box never collapses below about one character, even before the editor has measured it. */
+        const val MIN_BOX_WIDTH_EMS = 0.5f
+        const val MIN_BOX_HEIGHT_EMS = 1.2f
+
+        /** Media drops (media-items spec). */
+        const val MAX_FILES_PER_DROP = 10
+        const val CASCADE = 24f
     }
 }

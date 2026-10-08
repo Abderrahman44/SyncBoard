@@ -30,6 +30,29 @@ object TextRules {
         return Result.failure(InvalidText(reason))
     }
 
+    /**
+     * Cleans the text of a board text item: `\r\n`, `\r` and Unicode line separators become `\n`,
+     * and every other control character except `\t` is dropped. Never fails; limits are checked by
+     * the board.
+     */
+    fun boardText(raw: String): String = buildString(raw.length) {
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            when {
+                c == '\r' -> {
+                    append('\n')
+                    if (i + 1 < raw.length && raw[i + 1] == '\n') i++
+                }
+                c == '\u2028' || c == '\u2029' -> append('\n')
+                c == '\n' || c == '\t' -> append(c)
+                c.isISOControl() -> Unit
+                else -> append(c)
+            }
+            i++
+        }
+    }
+
     /** Control characters (which include `\n`, `\r` and `\t`), Unicode line breaks and bidi controls. */
     private fun isBadCharacter(c: Char): Boolean =
         c.isISOControl() || c == ' ' || c == ' ' || c in '‪'..'‮' || c in '⁦'..'⁩'

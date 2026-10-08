@@ -1,8 +1,14 @@
 package org.abdat.syncboard.session.data.ktor
 
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.http.HttpStatusCode
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -19,13 +25,18 @@ import kotlinx.coroutines.withTimeout
 import org.abdat.syncboard.board.application.AddItemUseCase
 import org.abdat.syncboard.board.application.EditContext
 import org.abdat.syncboard.board.application.UpdateItemUseCase
+import org.abdat.syncboard.board.data.InMemoryAssetStore
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
 import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.domain.CanvasItem
+import org.abdat.syncboard.board.domain.ImageItem
+import org.abdat.syncboard.board.domain.MediaType
 import org.abdat.syncboard.board.domain.TestItems
 import org.abdat.syncboard.kernel.BoardId
+import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.ItemId
+import org.abdat.syncboard.session.application.ASSET_TOKEN_HEADER
 import org.abdat.syncboard.session.application.ClientTransport
 import org.abdat.syncboard.session.application.Connection
 import org.abdat.syncboard.session.application.DeviceRepository
@@ -53,6 +64,7 @@ class LanLoopbackTest {
     private inner class Device(val label: String) {
         val local = InMemoryBoardRepository({ System.currentTimeMillis() }, seed = false)
         val router = SessionBoardRouter(local)
+        val assets = InMemoryAssetStore()
         private val client = KtorClientTransport()
         private val recording = object : ClientTransport {
             override suspend fun connect(address: HostAddress, timeoutMillis: Long): Result<Connection> =
@@ -77,8 +89,10 @@ class LanLoopbackTest {
             now = { System.currentTimeMillis() },
             random = Random(label.hashCode()),
             onShutdown = client::close,
+            assets = assets,
+            assetClient = client,
         )
-        private val addItem = AddItemUseCase(router)
+        private val addItem = AddItemUseCase(router, assets = assets)
         private val updateItem = UpdateItemUseCase(router)
 
         suspend fun items(board: BoardId) = router.observeBoard(board).first().items
@@ -94,6 +108,39 @@ class LanLoopbackTest {
             delay(50)
         }
         fail("Timed out: $what")
+    }
+
+    @Test
+    fun `a student's picture travels over real HTTP to everyone`() = runBlocking<Unit> {
+        val teacher = Device("teacher")
+        val students = listOf(Device("s1"), Device("s2"))
+        val outsider = HttpClient(CIO)
+        try {
+            withTimeout(60_000) {
+                val board = teacher.router.createBoard(BoardTitle.UNTITLED)
+                val hosted = teacher.sessions.host(SessionName.parse("Algebra").getOrThrow(), true, board).getOrThrow()
+                val joined = students.map { it.sessions.joinByAddress(hosted.address).getOrThrow() }
+
+                val bytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + ByteArray(200_000) { (it % 251).toByte() }
+                val asset = students[0].assets.put(bytes, MediaType.Png)
+                students[0].add(joined[0].boardId) { ImageItem(it, asset, Bounds(0f, 0f, 300f, 200f)) }
+
+                awaitUntil("everyone has the picture and its bytes") {
+                    teacher.items(board).size == 1 &&
+                        students[1].items(joined[1].boardId) == teacher.items(board) &&
+                        teacher.assets.has(asset) && students[1].assets.has(asset)
+                }
+                assertContentEquals(bytes, students[1].assets.get(asset)?.bytes)
+
+                // Someone who never passed admission gets nothing.
+                val url = "http://127.0.0.1:${hosted.address.port}/asset/${asset.value}"
+                assertEquals(HttpStatusCode.Unauthorized, outsider.get(url).status)
+                assertEquals(HttpStatusCode.Unauthorized, outsider.get(url) { header(ASSET_TOKEN_HEADER, "0".repeat(32)) }.status)
+            }
+        } finally {
+            outsider.close()
+            (students + teacher).forEach { it.sessions.shutdown() }
+        }
     }
 
     @Test

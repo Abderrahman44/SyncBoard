@@ -48,6 +48,8 @@ data class TextDto(
     val text: String,
     val bounds: BoundsDto,
     val ink: String,
+    /** Font size in world units; absent on items stored before in-place text editing. */
+    val font: Float? = null,
 ) : ItemDto
 
 @Serializable
@@ -68,6 +70,25 @@ data class GraphDto(
     val bounds: BoundsDto,
 ) : ItemDto
 
+/** A picture; [asset] is the `AssetId` (64 hex). The bytes are never in the item. */
+@Serializable
+@SerialName(ItemType.IMAGE)
+data class ImageDto(
+    override val id: String,
+    val asset: String,
+    val bounds: BoundsDto,
+) : ItemDto
+
+@Serializable
+@SerialName(ItemType.SOUND)
+data class SoundDto(
+    override val id: String,
+    val asset: String,
+    val title: String,
+    val bounds: BoundsDto,
+    val ink: String,
+) : ItemDto
+
 @Serializable
 data class BoundsDto(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
@@ -84,8 +105,10 @@ object ItemType {
     const val TEXT = "text"
     const val FORMULA = "formula"
     const val GRAPH = "graph"
+    const val IMAGE = "image"
+    const val SOUND = "sound"
 
-    val all: Set<String> = setOf(STROKE, SHAPE, TEXT, FORMULA, GRAPH)
+    val all: Set<String> = setOf(STROKE, SHAPE, TEXT, FORMULA, GRAPH, IMAGE, SOUND)
 }
 
 /**

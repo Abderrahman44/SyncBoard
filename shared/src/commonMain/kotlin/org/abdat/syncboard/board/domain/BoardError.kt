@@ -8,6 +8,9 @@ sealed class BoardError : SyncBoardError() {
 
     /** A [BoardLimits] value was exceeded; the board is left unchanged. */
     class TooLarge(val limit: Limit) : BoardError() {
-        enum class Limit { Items, StrokePoints, TextLength, GraphCurves, Coordinates }
+        enum class Limit { Items, StrokePoints, TextLength, GraphCurves, Coordinates, FontSize, BoardAssets }
     }
+
+    /** A media item references an asset that is not stored on this device. */
+    class MissingAsset : BoardError()
 }

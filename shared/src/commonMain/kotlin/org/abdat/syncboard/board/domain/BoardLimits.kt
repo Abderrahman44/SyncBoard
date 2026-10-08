@@ -18,10 +18,32 @@ data class BoardLimits(
     /** Coordinates must be finite, with an absolute value of at most this. */
     val maxCoordinate: Float = 1e7f,
     val undoDepth: Int = 100,
+    /** Characters in a sound card's title. */
+    val maxSoundTitle: Int = 60,
+    /** Font size of a text item, in world units. */
+    val minFontSize: Float = 4f,
+    val maxFontSize: Float = 2_000f,
 )
 
 /** Size of imported files (domain_design §9.5). Defined now; used from persistence (P4). */
 data class FileLimits(val maxBytes: Long = 32L shl 20)
+
+/** Images and sounds (board-assets and asset-transfer specs, domain_design §9.5). */
+data class AssetLimits(
+    /** A stored image after import processing. */
+    val maxImageBytes: Int = 1 shl 20,
+    /** Pixels on an image's longer side after import processing. */
+    val maxImageDimension: Int = 2_048,
+    val maxSoundBytes: Int = 4 shl 20,
+    /** Distinct assets one board references; an export with them stays under [FileLimits.maxBytes]. */
+    val maxBoardAssetBytes: Long = 16L shl 20,
+    val hostConcurrentRequests: Int = 8,
+    val studentConcurrentFetches: Int = 2,
+    val uploadsPerMinute: Int = 30,
+) {
+    /** The largest asset of any type, which caps every asset upload. */
+    val maxAssetBytes: Int get() = maxOf(maxImageBytes, maxSoundBytes)
+}
 
 /**
  * Null when [item] fits. Checks the point count, text lengths and curve count first, then that
@@ -39,10 +61,17 @@ fun BoardLimits.check(item: CanvasItem): BoardError.TooLarge? {
         is TextItem -> when {
             item.text.length > maxTextLength -> Limit.TextLength
             !fits(item.bounds) -> Limit.Coordinates
+            item.fontSize != null && item.fontSize !in minFontSize..maxFontSize -> Limit.FontSize
             else -> null
         }
         is LatexFormula -> when {
             item.source.length > maxLatexLength -> Limit.TextLength
+            !fits(item.bounds) -> Limit.Coordinates
+            else -> null
+        }
+        is ImageItem -> if (fits(item.bounds)) null else Limit.Coordinates
+        is SoundItem -> when {
+            item.title.length > maxSoundTitle -> Limit.TextLength
             !fits(item.bounds) -> Limit.Coordinates
             else -> null
         }

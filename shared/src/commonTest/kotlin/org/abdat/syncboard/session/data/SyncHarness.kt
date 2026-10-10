@@ -36,6 +36,7 @@ import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.ReconnectPolicy
 import org.abdat.syncboard.session.domain.SessionLimits
+import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.SessionRole
 
 /**
@@ -126,7 +127,7 @@ class SyncHarness(
 
     suspend fun startHost() {
         val server = hostTransport().start(limits)
-        host = HostSession(server, hostBoards, hostPeer, studentsCanDraw, pin, hostWriter, test.backgroundScope, now, limits, log = ::note)
+        host = HostSession(server, hostBoards, hostPeer, studentsCanDraw, pin?.let { SessionPin.parse(it).getOrThrow() }, hostWriter, test.backgroundScope, now, limits, log = ::note)
         host.start()
     }
 

@@ -126,6 +126,7 @@ class KtorHostTransport(
                     put("sid", health.sessionId)
                     put("name", health.sessionName)
                     put("n", health.participants())
+                    put("pin", health.pinRequired)
                 }
                 call.respondText(body.toString(), ContentType.Application.Json)
             }

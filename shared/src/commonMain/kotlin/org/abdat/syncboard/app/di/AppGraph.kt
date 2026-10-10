@@ -45,6 +45,7 @@ import org.abdat.syncboard.board.data.SqlDelightBoardRepository
 import org.abdat.syncboard.board.data.TimedAutosaveCoordinator
 import org.abdat.syncboard.board.presentation.BoardUseCases
 import org.abdat.syncboard.board.presentation.BoardViewModel
+import org.abdat.syncboard.board.presentation.ModerationUseCases
 import org.abdat.syncboard.discovery.application.DiscoveryRepository
 import org.abdat.syncboard.discovery.application.NearbyPreferenceUseCases
 import org.abdat.syncboard.discovery.application.ObserveNearbySessionsUseCase
@@ -59,6 +60,7 @@ import org.abdat.syncboard.home.presentation.LibraryUseCases
 import org.abdat.syncboard.latex.application.InsertFormulaUseCase
 import org.abdat.syncboard.latex.application.ValidateLatexUseCase
 import org.abdat.syncboard.latex.presentation.LatexEditorViewModel
+import org.abdat.syncboard.session.application.ClearBoardUseCase
 import org.abdat.syncboard.session.application.DeviceRepository
 import org.abdat.syncboard.session.application.GetLocalDeviceUseCase
 import org.abdat.syncboard.session.application.HostSessionUseCase
@@ -70,8 +72,11 @@ import org.abdat.syncboard.session.application.ObserveBoardSessionUseCase
 import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
 import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
 import org.abdat.syncboard.session.application.PreviewHostUseCase
+import org.abdat.syncboard.session.application.RemovePeerUseCase
+import org.abdat.syncboard.session.application.SaveSessionCopyUseCase
 import org.abdat.syncboard.session.application.SendLiveEventUseCase
 import org.abdat.syncboard.session.application.SessionRepository
+import org.abdat.syncboard.session.application.SetEveryoneCanDrawUseCase
 import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
@@ -128,7 +133,7 @@ class AppGraph(
     /** mDNS browsing, also the directory that joins and reconnects look sessions up in (design D11). */
     private val mdnsDiscovery = MdnsDiscoveryRepository(platform.mdns, client, appScope, now, log = log)
     private val lan: LanSessionRepository? = if (useFakeLan) null else lanSessions(platform)
-    private val sessions: SessionRepository = lan ?: FakeSessionRepository(devices, now)
+    private val sessions: SessionRepository = lan ?: FakeSessionRepository(devices, now, boards = boards)
     private val discovery: DiscoveryRepository = if (useFakeLan) FakeDiscoveryRepository() else mdnsDiscovery
     private val nearbyPreference = if (useFakeLan) NearbyPreferenceUseCases.AlwaysOn else NearbyPreferenceUseCases(settings)
 
@@ -192,6 +197,12 @@ class AppGraph(
         assets = assets,
         soundPlayer = PlatformSoundPlayer(),
         observeAssetFetches = ObserveAssetFetchesUseCase(sessions),
+        moderation = ModerationUseCases(
+            setEveryoneCanDraw = SetEveryoneCanDrawUseCase(sessions),
+            removePeer = RemovePeerUseCase(sessions),
+            clearBoard = ClearBoardUseCase(sessions),
+            saveCopy = SaveSessionCopyUseCase(boards, library),
+        ),
     )
 
     // Presentation layer factories

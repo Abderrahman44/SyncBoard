@@ -311,7 +311,14 @@ fun BoardScreenContent(
         stemTools()
 
         ItemContextMenu(contextMenuAt, state.selection != null, { contextMenuAt = null }, onAction)
-        if (state.isLeaveConfirmationOpen) LeaveSessionDialog(onAction)
+        if (state.isLeaveConfirmationOpen) LeaveSessionDialog(state.isHost, onAction)
+        state.removeConfirmation?.let { RemovePeerDialog(it, onAction) }
+        if (state.isClearConfirmationOpen) ClearBoardDialog(onAction)
+        PresenceToast(
+            state.presenceNotice,
+            Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(top = if (expanded) 76.dp else 72.dp, end = if (state.panel != null && expanded) PANEL_WIDTH + 32.dp else 16.dp),
+        )
         BoardNoticeToast(
             state.notice,
             { onAction(BoardAction.DismissNotice) },

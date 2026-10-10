@@ -53,6 +53,7 @@ import org.abdat.syncboard.session.domain.PinGuard
 import org.abdat.syncboard.session.domain.PresenceSlots
 import org.abdat.syncboard.session.domain.RejectReason
 import org.abdat.syncboard.session.domain.SessionLimits
+import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.SessionRole
 import org.abdat.syncboard.session.domain.SyncMessage
 import org.abdat.syncboard.session.domain.SyncMessage.ControlAction
@@ -89,8 +90,8 @@ class HostSession(
     private val server: SyncServer,
     private val boards: HostBoardRepository,
     private val host: Peer,
-    private var studentsCanDraw: Boolean,
-    private val pin: String?,
+    studentsCanDraw: Boolean,
+    private val pin: SessionPin?,
     private val writer: SessionWriter,
     private val scope: CoroutineScope,
     private val now: () -> Long,
@@ -129,6 +130,11 @@ class HostSession(
     private var liveTick: Job? = null
     private var lastHeartbeat = 0L
     private val jobs = mutableListOf<Job>()
+
+    private val _studentsCanDraw = MutableStateFlow(studentsCanDraw)
+
+    /** The permission later joiners get; "drawing for everyone" changes it (session-moderation spec). */
+    val studentsCanDraw: StateFlow<Boolean> = _studentsCanDraw.asStateFlow()
 
     private val _peers = MutableStateFlow(listOf(host))
 
@@ -169,6 +175,38 @@ class HostSession(
         entry.peer = entry.peer.copy(canDraw = canDraw)
         entry.conn?.let { send(it, SyncMessage.Control(ControlAction.Permission(canDraw))) }
         peersChanged()
+    }
+
+    /**
+     * Sets every student's permission at once, connected or reconnecting, and makes it the default
+     * for later joiners (design D2). Single students can be changed again afterwards.
+     */
+    suspend fun setEveryoneCanDraw(canDraw: Boolean) = writer.run {
+        _studentsCanDraw.value = canDraw
+        var changed = false
+        entries.values.filter { it.peer.canDraw != canDraw }.forEach { entry ->
+            entry.peer = entry.peer.copy(canDraw = canDraw)
+            entry.conn?.let { send(it, SyncMessage.Control(ControlAction.Permission(canDraw))) }
+            changed = true
+        }
+        if (changed) peersChanged()
+    }
+
+    /**
+     * Removes a student for the rest of the session (design D3): banned, told, and disconnected once
+     * the `removed` message has gone out. What the host already applied from them stays.
+     */
+    suspend fun remove(peerId: PeerId) = writer.run {
+        if (peerId == host.id) return@run
+        val entry = entries[peerId] ?: return@run
+        banned += peerId
+        log("PeerRemoved(peer=${peerId.value})")
+        entry.conn?.let { conn ->
+            send(conn, SyncMessage.Control(ControlAction.Removed))
+            close(conn, CloseCode.NORMAL) // drains first; detach forgets previews and announces presence
+        }
+        entries.remove(peerId)
+        uploads.remove(peerId)
     }
 
     /** The host's own live event (stroke in progress, cursor), relayed with the next tick. */
@@ -339,7 +377,7 @@ class HostSession(
         if (hello.peerId in banned) return reject(RejectReason.REMOVED)
         if (pin != null) {
             if (pinGuard.isLockedOut(address)) return reject(RejectReason.BAD_PIN)
-            if (hello.pin != pin) {
+            if (hello.pin != pin.value) {
                 pinGuard.failed(address)
                 return reject(RejectReason.BAD_PIN)
             }
@@ -352,7 +390,7 @@ class HostSession(
         val existing = entries[hello.peerId]
         existing?.conn?.let { close(it, CloseCode.REPLACED) }
         val entry = existing?.also { it.peer = it.peer.copy(name = hello.name) }
-            ?: Entry(Peer(hello.peerId, hello.name, SessionRole.Student, studentsCanDraw, PresenceSlots.next(usedSlots())))
+            ?: Entry(Peer(hello.peerId, hello.name, SessionRole.Student, _studentsCanDraw.value, PresenceSlots.next(usedSlots())))
         entries[hello.peerId] = entry
         entry.conn = conn
         conn.peerId = hello.peerId

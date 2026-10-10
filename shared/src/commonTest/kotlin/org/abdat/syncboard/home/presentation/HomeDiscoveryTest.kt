@@ -53,6 +53,7 @@ import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.HostPreview
 import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
 import org.abdat.syncboard.session.domain.Session
+import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.SessionError
 import org.abdat.syncboard.session.domain.SessionName
 
@@ -86,6 +87,18 @@ class HomeDiscoveryTest {
 
     private var preview: Result<HostPreview> = Result.success(HostPreview(session.id, session.name, 4, PROTOCOL_VERSION))
     private var joinResult: Result<Session> = Result.success(session)
+    /** What joining a Nearby card returns; null joins [session] by its id, as before. */
+    private var cardJoinResult: Result<Session>? = null
+    /** When set, joins need this PIN, like a host whose `/health` says `pin:true`. */
+    private var requiredPin: String? = null
+
+    private fun pinCheck(pin: SessionPin?): Result<Session>? = requiredPin?.let { required ->
+        when {
+            pin == null -> Result.failure(SessionError.PinRequired())
+            pin.value != required -> Result.failure(SessionError.Rejected(org.abdat.syncboard.session.domain.RejectReason.BAD_PIN))
+            else -> null
+        }
+    }
     private val joinedAddresses = mutableListOf<HostAddress>()
 
     @BeforeTest
@@ -98,11 +111,12 @@ class HomeDiscoveryTest {
         val devices = FakeDeviceRepository("Test device")
         val fake = FakeSessionRepository(devices, now = { 0L }, FakeSessionRepository.Timing(dropAfterMillis = 1_000_000_000))
         val sessions = object : SessionRepository by fake {
-            override suspend fun join(sessionId: SessionId) = if (sessionId == session.id) Result.success(session) else Result.failure(SessionError.SessionGone(sessionId))
+            override suspend fun join(sessionId: SessionId, pin: SessionPin?) = pinCheck(pin) ?: cardJoinResult
+                ?: if (sessionId == session.id) Result.success(session) else Result.failure(SessionError.SessionGone(sessionId))
             override suspend fun previewHost(address: HostAddress) = preview
-            override suspend fun joinByAddress(address: HostAddress): Result<Session> {
+            override suspend fun joinByAddress(address: HostAddress, pin: SessionPin?): Result<Session> {
                 joinedAddresses += address
-                return joinResult
+                return pinCheck(pin) ?: joinResult
             }
         }
         val files = JsonBoardFileCodec()
@@ -289,5 +303,58 @@ class HomeDiscoveryTest {
         val link = vm.state.value.joinLink!!
         assertEquals(ManualJoinError.Full, assertIs<JoinLinkPhase.Failed>(link.phase).reason)
         assertFalse(link.isConnecting)
+    }
+
+    // ---- PIN and removal ----
+
+    @Test
+    fun `a removed device sees why on the card`() = runTest {
+        cardJoinResult = Result.failure(SessionError.Rejected(org.abdat.syncboard.session.domain.RejectReason.REMOVED))
+        nearbyEnabled.value = true
+        nearby.value = NearbySessions(null, isScanning = true, sessions = listOf(NearbySession(session, PROTOCOL_VERSION)))
+        val vm = viewModel()
+        vm.onAction(HomeAction.Join(session.id))
+        runCurrent()
+        val card = vm.state.value.sessions.single()
+        assertEquals(JoinStatus.Failed, card.status)
+        assertEquals(ManualJoinError.Removed, card.failure)
+        assertEquals(Route.Home, navigator.current)
+    }
+
+    @Test
+    fun `a link to a pin session asks for the pin after confirm`() = runTest {
+        requiredPin = "4821"
+        val vm = viewModel()
+        deepLinks.value = "syncboard://join?h=192.168.1.20&p=8080"
+        runCurrent()
+        vm.onAction(HomeAction.ConfirmJoinLink)
+        runCurrent()
+        val prompt = vm.state.value.pinPrompt!!
+        assertEquals(JoinTarget.Link(address), prompt.target)
+        assertEquals("Physics 2B", prompt.sessionName)
+
+        vm.onAction(HomeAction.PromptPinChanged("4821"))
+        vm.onAction(HomeAction.SubmitPin)
+        runCurrent()
+        assertNull(vm.state.value.pinPrompt)
+        assertNull(vm.state.value.joinLink)
+        assertEquals(Route.Board(session.boardId, session.id), navigator.current)
+    }
+
+    @Test
+    fun `cancelling the pin of a link goes back to the board it came from`() = runTest {
+        requiredPin = "4821"
+        val vm = viewModel()
+        val inSession = Route.Board(BoardId("session-board-old"), SessionId("old"))
+        navigator.navigate(inSession)
+        deepLinks.value = "syncboard://join?h=192.168.1.20&p=8080"
+        runCurrent()
+        vm.onAction(HomeAction.ConfirmJoinLink)
+        runCurrent()
+        vm.onAction(HomeAction.CancelPin)
+        runCurrent()
+        assertNull(vm.state.value.pinPrompt)
+        assertNull(vm.state.value.joinLink)
+        assertEquals(inSession, navigator.current)
     }
 }

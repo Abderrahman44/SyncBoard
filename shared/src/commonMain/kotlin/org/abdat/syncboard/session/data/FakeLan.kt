@@ -10,7 +10,7 @@ import org.abdat.syncboard.session.domain.SessionName
 
 /**
  * A pretend classroom network. Each entry exercises one UI path: a normal join, a slow join,
- * a view-only session and an unreachable host.
+ * a view-only session, an unreachable host and a session behind a PIN.
  */
 internal object FakeLan {
 
@@ -21,6 +21,8 @@ internal object FakeLan {
         val studentNames: List<DisplayName>,
         val joinDelayMillis: Long = 1_200,
         val reachable: Boolean = true,
+        /** The PIN a student must give; null joins without one. */
+        val pin: String? = null,
     )
 
     /** Names here are constants, so a typo fails at startup (design D2). */
@@ -56,6 +58,11 @@ internal object FakeLan {
             session("chemistry-lab", "Chemistry lab", "Rami's laptop", 6, "192.168.1.62"),
             studentNames = emptyList(),
             reachable = false,
+        ),
+        RemoteSession(
+            session("robotics-club", "Robotics club", "Ms. Amel's iPad", 8, "192.168.1.73"),
+            studentNames = displayNames("Adam", "Meriem"),
+            pin = "2468",
         ),
     )
 

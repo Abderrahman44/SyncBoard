@@ -11,10 +11,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.abdat.syncboard.board.application.BoardRepository
+import org.abdat.syncboard.board.domain.BoardEdit
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.PeerId
@@ -32,10 +35,12 @@ import org.abdat.syncboard.session.domain.LiveStroke
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.PeerCursor
 import org.abdat.syncboard.session.domain.ReadOnlyReason
+import org.abdat.syncboard.session.domain.RejectReason
 import org.abdat.syncboard.session.domain.Session
 import org.abdat.syncboard.session.domain.SessionError
 import org.abdat.syncboard.session.domain.SessionName
 import org.abdat.syncboard.session.domain.SessionNotice
+import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.SessionRole
 
 /**
@@ -48,6 +53,8 @@ class FakeSessionRepository(
     private val devices: DeviceRepository,
     private val now: () -> Long,
     private val timing: Timing = Timing(),
+    /** The board store a fake host clears; null makes "Clear board" do nothing. */
+    private val boards: BoardRepository? = null,
 ) : SessionRepository {
 
     data class Timing(
@@ -66,12 +73,13 @@ class FakeSessionRepository(
         val cursors: List<PeerCursor> = emptyList(),
         val studentPool: List<DisplayName> = emptyList(),
         val readOnlyReason: ReadOnlyReason? = null,
+        val pin: SessionPin? = null,
     )
 
     private val active = MutableStateFlow<Map<SessionId, ActiveSession>>(emptyMap())
     private val localPeerId = PeerId("local")
 
-    override suspend fun host(name: SessionName, studentsCanDraw: Boolean, boardId: BoardId): Result<Session> {
+    override suspend fun host(name: SessionName, studentsCanDraw: Boolean, boardId: BoardId, pin: SessionPin?): Result<Session> {
         delay(timing.hostStartMillis)
         val device = devices.localDevice()
         val session = Session(
@@ -88,15 +96,19 @@ class FakeSessionRepository(
             it + (session.id to ActiveSession(
                 session, SessionRole.Host, listOf(me), ConnectionStatus.Hosting(0),
                 studentPool = FakeLan.displayNames("Amina", "Yacine", "Lina", "Karim", "Sara"),
+                pin = pin,
             ))
         }
         return Result.success(session)
     }
 
-    override suspend fun join(sessionId: SessionId): Result<Session> {
+    override suspend fun join(sessionId: SessionId, pin: SessionPin?): Result<Session> {
         val remote = FakeLan.find(sessionId) ?: return Result.failure(SessionError.SessionNotFound(sessionId))
+        if (remote.pin != null && pin == null) return Result.failure(SessionError.PinRequired())
         delay(remote.joinDelayMillis)
         if (!remote.reachable) return Result.failure(SessionError.HostUnreachable(remote.session.address))
+        if (remote.pin != null && pin?.value != remote.pin) return Result.failure(SessionError.Rejected(RejectReason.BAD_PIN))
+        if (sessionId in removedFrom) return Result.failure(SessionError.Rejected(RejectReason.REMOVED))
         val session = remote.session
         val host = Peer(PeerId("host"), session.hostName, SessionRole.Host, canDraw = true, presenceSlot = 0)
         val students = remote.studentNames.mapIndexed { i, name ->
@@ -111,13 +123,13 @@ class FakeSessionRepository(
         return Result.success(session)
     }
 
-    override suspend fun joinByAddress(address: HostAddress): Result<Session> {
+    override suspend fun joinByAddress(address: HostAddress, pin: SessionPin?): Result<Session> {
         val remote = FakeLan.find(address)
         if (remote == null) {
             delay(1_000)
             return Result.failure(SessionError.HostUnreachable(address))
         }
-        return join(remote.session.id)
+        return join(remote.session.id, pin)
     }
 
     override suspend fun previewHost(address: HostAddress): Result<HostPreview> {
@@ -134,13 +146,47 @@ class FakeSessionRepository(
         }
         active.map { it[sessionId] }
             .filterNotNull()
-            .map { BoardSession(it.session, it.role, localPeerId, it.connection, it.peers, it.cursors, it.readOnlyReason) }
+            .map { BoardSession(it.session, it.role, localPeerId, it.connection, it.peers, it.cursors, it.readOnlyReason, it.pin) }
             .distinctUntilChanged()
             .collect { send(it) }
     }
 
     override suspend fun setPeerCanDraw(sessionId: SessionId, peerId: PeerId, canDraw: Boolean) = mutate(sessionId) { s ->
         s.copy(peers = s.peers.map { if (it.id == peerId) it.copy(canDraw = canDraw) else it })
+    }
+
+    override suspend fun setEveryoneCanDraw(sessionId: SessionId, canDraw: Boolean) = mutate(sessionId) { s ->
+        if (s.role != SessionRole.Host) return@mutate s
+        s.copy(
+            session = s.session.copy(studentsCanDraw = canDraw),
+            peers = s.peers.map { if (it.role == SessionRole.Student) it.copy(canDraw = canDraw) else it },
+        )
+    }
+
+    override suspend fun removePeer(sessionId: SessionId, peerId: PeerId) = mutate(sessionId) { s ->
+        if (s.role != SessionRole.Host || peerId == localPeerId) return@mutate s
+        val peers = s.peers.filterNot { it.id == peerId }
+        s.copy(peers = peers, connection = ConnectionStatus.Hosting(peers.size - 1), session = s.session.copy(participantCount = peers.size - 1))
+    }
+
+    /** Removes every item from [boards], like the real host's clear, and returns the undo. */
+    override suspend fun clearBoard(sessionId: SessionId): BoardEdit.Batch? {
+        val store = boards ?: return null
+        val boardId = active.value[sessionId]?.takeIf { it.role == SessionRole.Host }?.session?.boardId ?: return null
+        val removed = store.observeBoard(boardId).first().items
+            .mapNotNull { store.remove(boardId, it.id) }
+            .map { BoardEdit.Removed(it.item, it.index) }
+        return removed.takeIf { it.isNotEmpty() }?.let(BoardEdit::Batch)
+    }
+
+    /** Sessions this device was "removed" from, for UI tests of the rejoin message. */
+    private val removedFrom = mutableSetOf<SessionId>()
+
+    /** Removes this device from a joined fake session, as a host would: view only, with a notice. */
+    fun removeLocal(sessionId: SessionId) {
+        removedFrom += sessionId
+        setReadOnlyReason(sessionId, ReadOnlyReason.HostGone)
+        emitNotice(SessionNotice.Removed)
     }
 
     override suspend fun leave(sessionId: SessionId) = active.update { it - sessionId }

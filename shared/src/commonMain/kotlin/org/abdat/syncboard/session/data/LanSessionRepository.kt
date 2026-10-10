@@ -29,6 +29,7 @@ import org.abdat.syncboard.board.application.AssetFetchState
 import org.abdat.syncboard.board.application.AssetStore
 import org.abdat.syncboard.board.application.BoardRepository
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
+import org.abdat.syncboard.board.domain.BoardEdit
 import org.abdat.syncboard.board.domain.MediaType
 import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.BoardId
@@ -65,6 +66,7 @@ import org.abdat.syncboard.session.domain.SessionError
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionName
 import org.abdat.syncboard.session.domain.SessionNotice
+import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.SessionRole
 
 /**
@@ -116,7 +118,9 @@ class LanSessionRepository(
         override val me: PeerId,
         override val scope: CoroutineScope,
         val host: HostSession,
+        val boards: HostBoardRepository,
         val advertisement: Advertisement,
+        val pin: SessionPin?,
     ) : Active
 
     private class Joined(
@@ -132,7 +136,7 @@ class LanSessionRepository(
     // ---- hosting ----
 
     @OptIn(ExperimentalUuidApi::class)
-    override suspend fun host(name: SessionName, studentsCanDraw: Boolean, boardId: BoardId): Result<Session> = lifecycle.withLock {
+    override suspend fun host(name: SessionName, studentsCanDraw: Boolean, boardId: BoardId, pin: SessionPin?): Result<Session> = lifecycle.withLock {
         leaveActive()
         val sessionId = SessionId(Uuid.random().toString())
         val me = settings.peerId()
@@ -156,6 +160,7 @@ class LanSessionRepository(
             override val sessionId = sessionId.value
             override val sessionName = name.value
             override fun participants(): Int = host?.peers?.value?.size ?: 1
+            override val pinRequired = pin != null
             override val assets: AssetGate? = gate
         }
         val server = try {
@@ -169,7 +174,7 @@ class LanSessionRepository(
         }
         val hostPeer = Peer(me, device.name, SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = true)
         host = HostSession(
-            server, boards, hostPeer, studentsCanDraw, pin = null, writer, sessionScope, now, limits,
+            server, boards, hostPeer, studentsCanDraw, pin, writer, sessionScope, now, limits,
             useCases = HostUseCases.over(boards, assets = assets),
         )
         host.start()
@@ -184,10 +189,10 @@ class LanSessionRepository(
             studentsCanDraw = studentsCanDraw,
             otherAddresses = device.otherAddresses.map { it.copy(port = server.port) },
         )
-        val advertisement = advertiser.advertise(session, pinRequired = false)
+        val advertisement = advertiser.advertise(session, pinRequired = pin != null)
         val students = host.peers.map { (it.size - 1).coerceAtLeast(0) }.stateIn(sessionScope, SharingStarted.Eagerly, 0)
         keepAlive.start(name, students) { scope.launch { leave(sessionId) } }
-        active.value = Hosting(session, me, sessionScope, host, advertisement)
+        active.value = Hosting(session, me, sessionScope, host, boards, advertisement, pin)
         Result.success(session)
     }
 
@@ -197,22 +202,22 @@ class LanSessionRepository(
      * Joins a discovered session (design D6): each address discovery knows, best first, must
      * answer `/health` with this session's id; the first that does is joined like an address.
      */
-    override suspend fun join(sessionId: SessionId): Result<Session> = lifecycle.withLock {
+    override suspend fun join(sessionId: SessionId, pin: SessionPin?): Result<Session> = lifecycle.withLock {
         leaveActive()
         val addresses = directory.addresses(sessionId)
         if (addresses.isEmpty()) return@withLock Result.failure(SessionError.SessionGone(sessionId))
         for (address in addresses) {
             val health = probe.probe(address, joinProbeTimeoutMillis).getOrNull() ?: continue
             if (health.sessionId != sessionId.value) continue
-            return@withLock connect(address, health)
+            return@withLock connect(address, health, pin)
         }
         Result.failure(SessionError.HostUnreachable(addresses.first()))
     }
 
-    override suspend fun joinByAddress(address: HostAddress): Result<Session> = lifecycle.withLock {
+    override suspend fun joinByAddress(address: HostAddress, pin: SessionPin?): Result<Session> = lifecycle.withLock {
         leaveActive()
         val health = probe.probe(address, probeTimeoutMillis).getOrElse { return@withLock Result.failure(it) }
-        connect(address, health)
+        connect(address, health, pin)
     }
 
     override suspend fun previewHost(address: HostAddress): Result<HostPreview> =
@@ -220,9 +225,14 @@ class LanSessionRepository(
             HostPreview(SessionId(health.sessionId), SessionName.parse(health.sessionName).getOrNull(), health.participants, health.pv)
         }
 
-    /** The common end of both joins, under [lifecycle]: version check, `hello`, wait for `welcome`. */
-    private suspend fun connect(address: HostAddress, health: HostHealth): Result<Session> {
+    /**
+     * The common end of both joins, under [lifecycle]: version check, PIN check, `hello`, wait for
+     * `welcome`. A host that needs a PIN we don't have hears nothing from us, so no blank PIN counts
+     * against the lockout (design D6).
+     */
+    private suspend fun connect(address: HostAddress, health: HostHealth, pin: SessionPin?): Result<Session> {
         if (health.pv != PROTOCOL_VERSION) return Result.failure(SessionError.Rejected(RejectReason.VERSION_MISMATCH))
+        if (health.pinRequired && pin == null) return Result.failure(SessionError.PinRequired())
 
         val me = settings.peerId()
         val device = devices.localDevice()
@@ -232,7 +242,7 @@ class LanSessionRepository(
         val boards = SessionBoardRepository(InMemoryBoardRepository(now, seed = false), boardId, me, outbox, SessionWriter(dispatcher), limits)
         val sessionId = SessionId(health.sessionId)
         val student = StudentSession(
-            clientTransport, address, me, device.name, pin = null, boards,
+            clientTransport, address, me, device.name, pin?.value, boards,
             ReconnectPolicy(random, limits), sessionScope, now, limits,
             alternates = { directory.addresses(sessionId) },
             assets = assets,
@@ -271,15 +281,16 @@ class LanSessionRepository(
     override fun observeBoardSession(sessionId: SessionId): Flow<BoardSession> = active.flatMapLatest { current ->
         when {
             current == null || current.session.id != sessionId -> emptyFlow()
-            current is Hosting -> combine(current.host.peers, current.host.cursors) { peers, cursors ->
+            current is Hosting -> combine(current.host.peers, current.host.cursors, current.host.studentsCanDraw) { peers, cursors, canDraw ->
                 val students = peers.size - 1
                 BoardSession(
-                    session = current.session.copy(participantCount = students),
+                    session = current.session.copy(participantCount = students, studentsCanDraw = canDraw),
                     role = SessionRole.Host,
                     localPeerId = current.me,
                     connection = ConnectionStatus.Hosting(students),
                     peers = peers,
                     cursors = cursors,
+                    pin = current.pin,
                 )
             }
             current is Joined -> combine(
@@ -328,8 +339,21 @@ class LanSessionRepository(
     }
 
     override suspend fun setPeerCanDraw(sessionId: SessionId, peerId: PeerId, canDraw: Boolean) {
-        (active.value as? Hosting)?.takeIf { it.session.id == sessionId }?.host?.setCanDraw(peerId, canDraw)
+        hosting(sessionId)?.host?.setCanDraw(peerId, canDraw)
     }
+
+    override suspend fun setEveryoneCanDraw(sessionId: SessionId, canDraw: Boolean) {
+        hosting(sessionId)?.host?.setEveryoneCanDraw(canDraw)
+    }
+
+    override suspend fun removePeer(sessionId: SessionId, peerId: PeerId) {
+        hosting(sessionId)?.host?.remove(peerId)
+    }
+
+    /** One logged `Clear`; the returned batch is the host's undo for it (design D4). */
+    override suspend fun clearBoard(sessionId: SessionId): BoardEdit.Batch? = hosting(sessionId)?.boards?.clear()
+
+    private fun hosting(sessionId: SessionId): Hosting? = (active.value as? Hosting)?.takeIf { it.session.id == sessionId }
 
     // ---- leaving ----
 

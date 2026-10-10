@@ -11,11 +11,14 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.HostAddress
+import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.application.SessionRepository
 import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.SessionError
 import org.abdat.syncboard.session.domain.SessionName
+import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.SessionRole
 import org.abdat.syncboard.kernel.Point
 
@@ -47,6 +50,23 @@ abstract class SessionRepositoryContract {
         sessions.leave(session.id)
         assertNull(withTimeoutOrNull(1_000) { sessions.observeBoardSession(session.id).first() })
         sessions.sendLive(session.id, LiveEvent.Cursor(Point(1f, 2f))) // nothing to send to; must not fail
+    }
+
+    @Test
+    fun `hosting with a pin shows it to the host only`() = runTest {
+        val (sessions, board) = subject()
+        val pin = SessionPin.parse("4821").getOrThrow()
+        val session = sessions.host(name, studentsCanDraw = true, boardId = board, pin = pin).getOrThrow()
+        assertEquals(pin, sessions.observeBoardSession(session.id).first().pin)
+    }
+
+    @Test
+    fun `moderation of a session this device does not host does nothing`() = runTest {
+        val (sessions, _) = subject()
+        val other = SessionId("not-hosted-here")
+        sessions.setEveryoneCanDraw(other, false)
+        sessions.removePeer(other, PeerId("someone"))
+        assertNull(sessions.clearBoard(other))
     }
 
     @Test

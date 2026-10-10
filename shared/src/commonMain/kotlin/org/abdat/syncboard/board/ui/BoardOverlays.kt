@@ -35,6 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -62,6 +65,7 @@ import org.abdat.syncboard.designsystem.components.SbIconButton
 import org.abdat.syncboard.designsystem.components.SbSwitch
 import org.abdat.syncboard.designsystem.components.SelectionGizmo
 import org.abdat.syncboard.designsystem.components.StatusChip
+import org.abdat.syncboard.designsystem.components.SwitchRow
 import org.abdat.syncboard.designsystem.icons.SbIcon
 import org.abdat.syncboard.designsystem.icons.SbIcons
 import org.abdat.syncboard.designsystem.theme.Elevation
@@ -81,6 +85,7 @@ import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.Peer
+import org.abdat.syncboard.session.domain.PresenceChange
 
 /** Gizmo + ContextActionBar for the selected item. Screen positions come from the viewport. */
 @Composable
@@ -195,50 +200,79 @@ private fun ParticipantsContent(
 ) {
     val colors = SyncBoardTheme.colors
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(state.title, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted)
-        state.joinLink?.let { JoinQrCode(it, state.title, state.showFirewallHint) }
-        state.sessionAddress?.let { address ->
-            Row(
-                Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SbIcon(SbIcons.Wifi, null, tint = colors.onSurfaceMuted, size = 18.dp)
-                Column(Modifier.weight(1f)) {
-                    if (address.host == HostAddress.LOOPBACK) {
-                        Text("No network found", style = SyncBoardTheme.typography.label)
-                        Text("Connect to Wi-Fi so others can join.", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
-                    } else {
-                        Text("Address for manual join", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
-                        Text(address.toString(), style = SyncBoardTheme.typography.mono)
-                        if (state.otherAddresses.isNotEmpty()) {
-                            Text(
-                                "If that fails: " + state.otherAddresses.joinToString(", "),
-                                style = SyncBoardTheme.typography.caption,
-                                color = colors.onSurfaceMuted,
-                            )
+        // Everything but the actions scrolls together, so the join info never squeezes the list.
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(state.title, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted)
+            state.joinLink?.let { JoinQrCode(it, state.title, state.showFirewallHint) }
+            state.sessionAddress?.let { address ->
+                Row(
+                    Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SbIcon(SbIcons.Wifi, null, tint = colors.onSurfaceMuted, size = 18.dp)
+                    Column(Modifier.weight(1f)) {
+                        if (address.host == HostAddress.LOOPBACK) {
+                            Text("No network found", style = SyncBoardTheme.typography.label)
+                            Text("Connect to Wi-Fi so others can join.", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
+                        } else {
+                            Text("Address for manual join", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
+                            Text(address.toString(), style = SyncBoardTheme.typography.mono)
+                            if (state.otherAddresses.isNotEmpty()) {
+                                Text(
+                                    "If that fails: " + state.otherAddresses.joinToString(", "),
+                                    style = SyncBoardTheme.typography.caption,
+                                    color = colors.onSurfaceMuted,
+                                )
+                            }
+                        }
+                    }
+                    if (address.host != HostAddress.LOOPBACK) {
+                        SbIconButton(SbIcons.Copy, "Copy address", { onCopy(address.toString()) }, size = 36.dp)
+                    }
+                }
+            }
+            if (state.isHost) state.sessionPin?.let { pin -> SessionPinRow(pin) }
+            if (state.isHost) {
+                SwitchRow(
+                    "Students can draw",
+                    "Everyone now, and anyone who joins later",
+                    state.studentsCanDraw,
+                    { onAction(BoardAction.SetEveryoneCanDraw(it)) },
+                )
+            }
+            OptionLabel("Participants · ${state.peers.size}")
+            Column {
+                state.peers.forEach { peer ->
+                    val moderated = state.isHost && peer.role == SessionRole.Student
+                    var menuOpen by remember(peer.id) { mutableStateOf(false) }
+                    PersonRow(
+                        avatar = peer.avatar(colors),
+                        name = if (peer.isLocal) "${peer.name.value} (you)" else peer.name.value,
+                        subtitle = peer.subtitle(),
+                        // A right-click on a student's row opens the same menu as its overflow button.
+                        modifier = if (moderated) Modifier.onSecondaryClick { menuOpen = true } else Modifier,
+                    ) {
+                        when {
+                            peer.role == SessionRole.Host -> StatusChip("Host", ChipTone.Info)
+                            moderated -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                SbSwitch(peer.canDraw, { onAction(BoardAction.SetPeerCanDraw(peer.id, it)) })
+                                Box {
+                                    SbIconButton(SbIcons.More, "More for ${peer.name.value}", { menuOpen = true }, size = 36.dp)
+                                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = colors.surface) {
+                                        MenuItem("Remove…", null) { menuOpen = false; onAction(BoardAction.RequestRemovePeer(peer.id)) }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                if (address.host != HostAddress.LOOPBACK) {
-                    SbIconButton(SbIcons.Copy, "Copy address", { onCopy(address.toString()) }, size = 36.dp)
-                }
             }
         }
-        OptionLabel("Participants · ${state.peers.size}")
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            state.peers.forEach { peer ->
-                PersonRow(
-                    avatar = peer.avatar(colors),
-                    name = if (peer.isLocal) "${peer.name.value} (you)" else peer.name.value,
-                    subtitle = peer.subtitle(),
-                ) {
-                    when {
-                        peer.role == SessionRole.Host -> StatusChip("Host", ChipTone.Info)
-                        state.isHost -> SbSwitch(peer.canDraw, { onAction(BoardAction.SetPeerCanDraw(peer.id, it)) })
-                    }
-                }
-            }
+        if (state.isHost) {
+            SbButton("Clear board…", { onAction(BoardAction.RequestClearBoard) }, Modifier.fillMaxWidth(), style = ButtonStyle.Secondary, icon = SbIcons.Delete)
+        } else if (state.role == SessionRole.Student) {
+            SbButton("Save a copy", { onAction(BoardAction.SaveCopy) }, Modifier.fillMaxWidth(), style = ButtonStyle.Secondary, icon = SbIcons.Folder)
         }
         SbButton(
             if (state.isHost) "End session" else "Leave session",
@@ -250,18 +284,121 @@ private fun ParticipantsContent(
     }
 }
 
+/** The session PIN, for the host to say aloud or project; never in the QR code (session-pin spec). */
 @Composable
-internal fun LeaveSessionDialog(onAction: (BoardAction) -> Unit) {
+private fun SessionPinRow(pin: String) {
+    val colors = SyncBoardTheme.colors
+    Row(
+        Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SbIcon(SbIcons.Lock, null, tint = colors.onSurfaceMuted, size = 18.dp)
+        Text("PIN", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
+        Text(pin, style = SyncBoardTheme.typography.mono.copy(fontSize = SyncBoardTheme.typography.title.fontSize))
+    }
+}
+
+/** Calls [onClick] on a secondary (right) mouse button press, without consuming other input. */
+private fun Modifier.onSecondaryClick(onClick: () -> Unit): Modifier = pointerInput(onClick) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) onClick()
+        }
+    }
+}
+
+/** The host ends the session for everyone; a student only leaves, and may keep a copy first. */
+@Composable
+internal fun LeaveSessionDialog(isHost: Boolean, onAction: (BoardAction) -> Unit) {
+    if (isHost) {
+        ConfirmDialog(
+            title = "End session?",
+            body = "Everyone will be disconnected and keeps a view-only copy. The board stays saved on this device.",
+            confirm = "End session",
+            onConfirm = { onAction(BoardAction.ConfirmLeave) },
+            onCancel = { onAction(BoardAction.CancelLeave) },
+        )
+    } else {
+        StudentLeaveDialog(onAction)
+    }
+}
+
+@Composable
+private fun StudentLeaveDialog(onAction: (BoardAction) -> Unit) {
     val colors = SyncBoardTheme.colors
     AlertDialog(
         onDismissRequest = { onAction(BoardAction.CancelLeave) },
-        title = { Text("End session?", style = SyncBoardTheme.typography.title) },
-        text = { Text("Everyone will be disconnected. The board stays saved on this device.", style = SyncBoardTheme.typography.body) },
-        confirmButton = { SbButton("End session", { onAction(BoardAction.ConfirmLeave) }, style = ButtonStyle.Danger) },
-        dismissButton = { SbButton("Cancel", { onAction(BoardAction.CancelLeave) }, style = ButtonStyle.Ghost) },
+        title = { Text("Leave session?", style = SyncBoardTheme.typography.title) },
+        text = { Text("The board closes on this device.", style = SyncBoardTheme.typography.body) },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SbButton("Save a copy and leave", { onAction(BoardAction.SaveCopyAndLeave) }, icon = SbIcons.Folder)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SbButton("Cancel", { onAction(BoardAction.CancelLeave) }, style = ButtonStyle.Ghost)
+                    SbButton("Leave", { onAction(BoardAction.ConfirmLeave) }, style = ButtonStyle.Danger)
+                }
+            }
+        },
         containerColor = colors.surface,
         shape = SyncBoardTheme.shapes.xl,
     )
+}
+
+/** "Remove Ada?": she is disconnected and can't come back to this session (session-moderation spec). */
+@Composable
+internal fun RemovePeerDialog(peer: Peer, onAction: (BoardAction) -> Unit) = ConfirmDialog(
+    title = "Remove ${peer.name.value}?",
+    body = "They can't rejoin this session.",
+    confirm = "Remove",
+    onConfirm = { onAction(BoardAction.ConfirmRemovePeer) },
+    onCancel = { onAction(BoardAction.CancelRemovePeer) },
+)
+
+@Composable
+internal fun ClearBoardDialog(onAction: (BoardAction) -> Unit) = ConfirmDialog(
+    title = "Clear the board for everyone?",
+    body = "Every item disappears from every device. You can undo this.",
+    confirm = "Clear board",
+    onConfirm = { onAction(BoardAction.ConfirmClearBoard) },
+    onCancel = { onAction(BoardAction.CancelClearBoard) },
+)
+
+@Composable
+private fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(title, style = SyncBoardTheme.typography.title) },
+        text = { Text(body, style = SyncBoardTheme.typography.body) },
+        confirmButton = { SbButton(confirm, onConfirm, style = ButtonStyle.Danger) },
+        dismissButton = { SbButton("Cancel", onCancel, style = ButtonStyle.Ghost) },
+        containerColor = SyncBoardTheme.colors.surface,
+        shape = SyncBoardTheme.shapes.xl,
+    )
+}
+
+/** "Ada joined", "12 people joined": small, below the peers, gone by itself (presence-notices spec). */
+@Composable
+internal fun PresenceToast(change: PresenceChange?, modifier: Modifier = Modifier) {
+    if (change == null) return
+    val colors = SyncBoardTheme.colors
+    FloatingSurface(modifier, shape = SyncBoardTheme.shapes.pill, level = Elevation.Overlay) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SbIcon(SbIcons.Users, null, tint = colors.onSurfaceMuted, size = 14.dp)
+            Text(presenceText(change), style = SyncBoardTheme.typography.caption)
+        }
+    }
+}
+
+internal fun presenceText(change: PresenceChange): String = when (change) {
+    is PresenceChange.Joined -> change.names.singleOrNull()?.let { "${it.value} joined" } ?: "${change.names.size} people joined"
+    is PresenceChange.Left -> change.names.singleOrNull()?.let { "${it.value} left" } ?: "${change.names.size} people left"
+    is PresenceChange.Mixed -> "${change.joined} joined · ${change.left} left"
 }
 
 /** A short notice ("The host turned off drawing") that dismisses itself. */
@@ -285,6 +422,7 @@ internal fun BoardNoticeToast(notice: BoardNotice?, onDismiss: () -> Unit, modif
         BoardNotice.SoundTooLarge -> "Sounds can be at most 4 MB."
         BoardNotice.BoardMediaFull -> "This board is full of media (16 MB). Delete an image or sound first."
         is BoardNotice.FilesSkipped -> if (notice.count == 1) "1 file skipped: unsupported type." else "${notice.count} files skipped: unsupported type."
+        BoardNotice.CopySaved -> "Saved to My boards."
     }
     FloatingSurface(modifier, shape = SyncBoardTheme.shapes.md, color = colors.onSurface) {
         Text(text, style = SyncBoardTheme.typography.bodySmall, color = colors.surface, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
@@ -350,6 +488,7 @@ private fun sampleOverlayBoardState() = BoardUiState(
     ),
     sessionAddress = HostAddress("192.168.1.15", 8080),
     joinLink = "syncboard://join?h=192.168.1.15&p=8080&n=Vectors%20%26%20Calculus%20Seminar",
+    sessionPin = "4821",
     items = persistentListOf(),
     toolbar = ToolbarState(),
     options = ToolOptions(),
@@ -385,6 +524,53 @@ private fun ParticipantsSheetMobilePreviewLight() = SyncBoardPreview(dark = fals
 private fun ParticipantsSheetMobilePreviewDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
     Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas), contentAlignment = Alignment.BottomCenter) {
         ParticipantsSheetPreviewContent(sampleOverlayBoardState())
+    }
+}
+
+/** A student's view: no moderation, a copy to save, and someone just joined. */
+private fun sampleStudentState() = sampleOverlayBoardState().copy(
+    role = SessionRole.Student,
+    connection = ConnectionStatus.Live(3),
+    joinLink = null,
+    sessionPin = null,
+    peers = persistentListOf(
+        Peer(PeerId("p1"), previewName("Marie Curie"), SessionRole.Host, canDraw = true, presenceSlot = 0),
+        Peer(PeerId("p2"), previewName("Richard Feynman"), SessionRole.Student, canDraw = true, presenceSlot = 1, isLocal = true),
+        Peer(PeerId("p3"), previewName("Ada Lovelace"), SessionRole.Student, canDraw = false, presenceSlot = 2),
+    ),
+)
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun ParticipantsSheetStudentPreviewLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas), contentAlignment = Alignment.BottomCenter) {
+        ParticipantsSheetPreviewContent(sampleStudentState())
+    }
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun ParticipantsPanelStudentPreviewDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    Box(Modifier.fillMaxSize().background(SyncBoardTheme.colors.canvas)) {
+        ParticipantsPanel(sampleStudentState(), onCopy = {}, onAction = {})
+    }
+}
+
+@Preview
+@Composable
+private fun PresenceToastPreviewLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PresenceToast(PresenceChange.Joined(listOf(previewName("Ada Lovelace"))))
+        PresenceToast(PresenceChange.Joined(List(12) { previewName("Student $it") }))
+        PresenceToast(PresenceChange.Mixed(joined = 3, left = 1))
+    }
+}
+
+@Preview
+@Composable
+private fun PresenceToastPreviewDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
+    Column(Modifier.padding(16.dp)) {
+        PresenceToast(PresenceChange.Left(listOf(previewName("Richard Feynman"))))
     }
 }
 

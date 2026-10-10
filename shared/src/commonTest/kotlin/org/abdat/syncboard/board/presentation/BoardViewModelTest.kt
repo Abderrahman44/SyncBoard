@@ -17,6 +17,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -62,6 +63,13 @@ import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
 import org.abdat.syncboard.session.domain.SessionNotice
+import org.abdat.syncboard.session.domain.PresenceChange
+import org.abdat.syncboard.session.domain.SessionName
+import org.abdat.syncboard.session.domain.SessionRole
+import org.abdat.syncboard.session.application.ClearBoardUseCase
+import org.abdat.syncboard.session.application.RemovePeerUseCase
+import org.abdat.syncboard.session.application.SaveSessionCopyUseCase
+import org.abdat.syncboard.session.application.SetEveryoneCanDrawUseCase
 import org.abdat.syncboard.session.domain.ReadOnlyReason
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.ErrorCode
@@ -74,6 +82,7 @@ class BoardViewModelTest {
         FakeDeviceRepository("Test device"),
         now = { 0L },
         FakeSessionRepository.Timing(dropAfterMillis = 1_000_000_000),
+        boards = boards,
     )
     private val navigator = Navigator()
     private val autosave = CountingAutosave()
@@ -120,6 +129,9 @@ class BoardViewModelTest {
             importMedia = ImportMediaUseCase(assets, FakeImages, AddItemUseCase(boards, assets = assets), sounds = { _, _ -> CLIP_MILLIS }, cpu = Dispatchers.Main),
             assets = assets,
             soundPlayer = player,
+            moderation = ModerationUseCases(
+                SetEveryoneCanDrawUseCase(sessions), RemovePeerUseCase(sessions), ClearBoardUseCase(sessions), SaveSessionCopyUseCase(boards, boards),
+            ),
         )
         val viewModel = ViewModelProvider.create(store, viewModelFactory { initializer { BoardViewModel(route, useCases, navigator) } })[BoardViewModel::class]
         backgroundScope.launch { viewModel.state.collect {} }
@@ -746,4 +758,153 @@ class BoardViewModelTest {
         /** Every clip in these tests lasts three minutes. */
         const val CLIP_MILLIS = 180_000L
     }
+
+    // region Moderation, participant copy, presence
+
+    private suspend fun TestScope.hostedViewModel(pin: String? = null): Pair<BoardViewModel, SessionId> {
+        val session = sessions.host(
+            SessionName.parse("Physics 2B").getOrThrow(), studentsCanDraw = true, boardId = BoardId("t"),
+            pin = pin?.let { org.abdat.syncboard.session.domain.SessionPin.parse(it).getOrThrow() },
+        ).getOrThrow()
+        val viewModel = viewModel(Route.Board(session.boardId, session.id))
+        runCurrent()
+        return viewModel to session.id
+    }
+
+    @Test
+    fun `the host sees the pin and the qr link never carries it`() = liveTest {
+        val (viewModel, _) = hostedViewModel(pin = "4821")
+        assertEquals("4821", viewModel.state.value.sessionPin)
+        val link = assertNotNull(viewModel.state.value.joinLink)
+        assertFalse("4821" in link)
+        assertFalse("pin" in link.substringAfter('?'))
+    }
+
+    @Test
+    fun `a student is never offered moderation`() = liveTest {
+        val (viewModel, _) = joinedViewModel("physics-2b")
+        val other = viewModel.state.value.peers.first { !it.isLocal && it.role == SessionRole.Student }
+        viewModel.act(BoardAction.RequestClearBoard, BoardAction.RequestRemovePeer(other.id))
+        runCurrent()
+        assertFalse(viewModel.state.value.isClearConfirmationOpen)
+        assertNull(viewModel.state.value.removeConfirmation)
+    }
+
+    @Test
+    fun `clearing and undoing are one step each way`() = liveTest {
+        val (viewModel, _) = hostedViewModel()
+        repeat(3) { viewModel.onAction(BoardAction.StrokeDrawn(stroke)) }
+        runCurrent()
+        viewModel.onAction(BoardAction.RequestClearBoard)
+        runCurrent()
+        assertTrue(viewModel.state.value.isClearConfirmationOpen)
+        viewModel.onAction(BoardAction.ConfirmClearBoard)
+        runCurrent()
+        assertTrue(viewModel.state.value.items.isEmpty())
+        assertFalse(viewModel.state.value.isClearConfirmationOpen)
+
+        viewModel.onAction(BoardAction.Undo)
+        runCurrent()
+        assertEquals(3, viewModel.state.value.items.size)
+        viewModel.onAction(BoardAction.Redo)
+        runCurrent()
+        assertTrue(viewModel.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun `cancelling the clear keeps the board`() = liveTest {
+        val (viewModel, _) = hostedViewModel()
+        viewModel.onAction(BoardAction.StrokeDrawn(stroke))
+        viewModel.act(BoardAction.RequestClearBoard, BoardAction.CancelClearBoard)
+        runCurrent()
+        assertEquals(1, viewModel.state.value.items.size)
+    }
+
+    @Test
+    fun `the host removes a student after confirming`() = liveTest {
+        val (viewModel, _) = hostedViewModel()
+        advanceTimeBy(2_600)
+        runCurrent()
+        val student = viewModel.state.value.peers.first { it.role == SessionRole.Student }
+        viewModel.onAction(BoardAction.RequestRemovePeer(student.id))
+        runCurrent()
+        assertEquals(student, viewModel.state.value.removeConfirmation)
+        viewModel.onAction(BoardAction.ConfirmRemovePeer)
+        runCurrent()
+        assertNull(viewModel.state.value.removeConfirmation)
+        assertTrue(viewModel.state.value.peers.none { it.id == student.id })
+    }
+
+    @Test
+    fun `drawing off for everyone turns the switch off`() = liveTest {
+        val (viewModel, _) = hostedViewModel()
+        assertTrue(viewModel.state.value.studentsCanDraw)
+        viewModel.onAction(BoardAction.SetEveryoneCanDraw(false))
+        runCurrent()
+        assertFalse(viewModel.state.value.studentsCanDraw)
+    }
+
+    @Test
+    fun `a student's leave asks first and save and leave keeps a copy`() = liveTest {
+        val session = sessions.join(SessionId("physics-2b")).getOrThrow()
+        boards.upsert(session.boardId, org.abdat.syncboard.board.domain.TestItems.text("a"))
+        navigator.navigate(Route.Board(session.boardId, session.id))
+        val viewModel = viewModel(Route.Board(session.boardId, session.id))
+        runCurrent()
+
+        viewModel.onAction(BoardAction.RequestLeave)
+        runCurrent()
+        assertTrue(viewModel.state.value.isLeaveConfirmationOpen)
+        assertEquals(Route.Board(session.boardId, session.id), navigator.current)
+
+        viewModel.onAction(BoardAction.SaveCopyAndLeave)
+        runCurrent()
+        val copy = boards.observeBoards().first().single { it.title.value == session.name.value }
+        assertEquals(1, boards.observeBoard(copy.id).first().items.size)
+        assertEquals(Route.Home, navigator.current)
+    }
+
+    @Test
+    fun `saving a copy says so`() = liveTest {
+        val (viewModel, _) = joinedViewModel("physics-2b")
+        viewModel.onAction(BoardAction.SaveCopy)
+        runCurrent()
+        assertEquals(BoardNotice.CopySaved, viewModel.state.value.notice)
+    }
+
+    @Test
+    fun `a join shows a presence notice that goes away`() = liveTest {
+        val (viewModel, _) = hostedViewModel()
+        assertNull(viewModel.state.value.presenceNotice)
+        advanceTimeBy(4_600) // Amina joins at 2.5 s; the burst is gathered for 2 s
+        runCurrent()
+        val change = assertIs<PresenceChange.Joined>(viewModel.state.value.presenceNotice)
+        assertEquals(listOf("Amina"), change.names.map { it.value })
+        advanceTimeBy(400) // Yacine joins at 5 s and starts a new burst
+        runCurrent()
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(listOf("Yacine"), assertIs<PresenceChange.Joined>(viewModel.state.value.presenceNotice).names.map { it.value })
+    }
+
+    @Test
+    fun `joining a full room shows no presence notice`() = liveTest {
+        val (viewModel, _) = joinedViewModel("physics-2b")
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertNull(viewModel.state.value.presenceNotice)
+    }
+
+    @Test
+    fun `a join during a drawing notice keeps both`() = liveTest {
+        val (viewModel, _) = hostedViewModel()
+        sessions.emitNotice(SessionNotice.EditRefused(ErrorCode.LOCKED))
+        runCurrent()
+        advanceTimeBy(4_600)
+        runCurrent()
+        assertEquals(BoardNotice.DrawingDisabledByHost, viewModel.state.value.notice)
+        assertIs<PresenceChange.Joined>(viewModel.state.value.presenceNotice)
+    }
+
+    // endregion
 }

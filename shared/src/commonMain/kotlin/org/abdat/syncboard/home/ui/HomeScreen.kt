@@ -85,6 +85,10 @@ import org.abdat.syncboard.designsystem.preview.PreviewDims
 import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.jetbrains.compose.resources.stringResource
 import syncboard.shared.generated.resources.Res
+import syncboard.shared.generated.resources.join_error_full
+import syncboard.shared.generated.resources.join_error_rejected
+import syncboard.shared.generated.resources.join_error_removed
+import syncboard.shared.generated.resources.join_error_version
 import syncboard.shared.generated.resources.nearby_blocked_permission_body
 import syncboard.shared.generated.resources.nearby_blocked_title
 import syncboard.shared.generated.resources.nearby_blocked_unavailable_body
@@ -138,7 +142,9 @@ fun HomeScreenContent(state: HomeUiState, onAction: (HomeAction) -> Unit = {}, o
     }
     state.rename?.let { RenameBoardDialog(it, onAction) }
     state.deleteConfirmation?.let { DeleteBoardDialog(it, onAction) }
-    state.joinLink?.let { JoinLinkDialog(it, onAction) }
+    // The PIN prompt takes the join link's place while it is open (design D6).
+    state.joinLink?.takeIf { state.pinPrompt == null }?.let { JoinLinkDialog(it, onAction) }
+    state.pinPrompt?.let { PinPrompt(it, layoutMode, onAction) }
 }
 
 /** Phones: two tabs replace a bottom bar; Nearby is first because joining a class is the common task. */
@@ -332,6 +338,14 @@ private fun NearbySessionCard(item: NearbySessionUi, dense: Boolean, onAction: (
         dense = dense,
         note = note,
         joinable = item.compatibility == NearbySession.Compatibility.Compatible,
+        locked = item.requiresPin,
+        failureText = when (item.failure) {
+            ManualJoinError.Removed -> stringResource(Res.string.join_error_removed)
+            ManualJoinError.Full -> stringResource(Res.string.join_error_full)
+            ManualJoinError.VersionMismatch -> stringResource(Res.string.join_error_version)
+            ManualJoinError.Rejected -> stringResource(Res.string.join_error_rejected)
+            else -> null
+        },
     )
 }
 
@@ -427,6 +441,7 @@ private fun ManualJoin(state: HomeUiState, onAction: (HomeAction) -> Unit) {
             ManualJoinError.VersionMismatch -> FieldError("The host runs a different version of SyncBoard. Update both apps.")
             ManualJoinError.Full -> FieldError("This session is full.")
             ManualJoinError.Rejected -> FieldError("The host didn't let you join.")
+            ManualJoinError.Removed -> FieldError(stringResource(Res.string.join_error_removed))
             null -> Unit
         }
     }

@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
@@ -46,6 +47,8 @@ import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.InvalidText
 import org.abdat.syncboard.kernel.TextLimits
 import org.abdat.syncboard.session.domain.DisplayName
+import org.abdat.syncboard.session.domain.InvalidPin
+import org.abdat.syncboard.session.domain.SessionPin
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,8 +61,8 @@ import syncboard.shared.generated.resources.host_permission_title
 import syncboard.shared.generated.resources.open_settings
 
 /**
- * Hosting asks two questions only: a name and whether students can draw. The address is shown up
- * front as the manual-join fallback. A sheet on phones, a 480dp dialog on desktop.
+ * Hosting asks for a name, whether students can draw, and an optional PIN. The address is shown
+ * up front as the manual-join fallback. A sheet on phones, a 480dp dialog on desktop.
  */
 @Composable
 internal fun HostSession(form: HostFormUi, device: LocalDevice, layoutMode: LayoutMode, onAction: (HomeAction) -> Unit) {
@@ -173,6 +176,31 @@ private fun HostForm(
             form.studentsCanDraw,
             { onAction(HomeAction.StudentsCanDrawChanged(it)) },
         )
+        SwitchRow(
+            "Require a PIN",
+            "Students type it to join. It is never shown in the QR code.",
+            form.pinEnabled,
+            { onAction(HomeAction.HostPinEnabledChanged(it)) },
+        )
+        if (form.pinEnabled) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SbTextField(
+                    value = form.pin,
+                    onValueChange = { onAction(HomeAction.HostPinChanged(it)) },
+                    placeholder = "4 to 6 digits",
+                    isError = form.pinError != null,
+                    mono = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onAction(HomeAction.StartHosting) }),
+                )
+                when (form.pinError) {
+                    InvalidPin.Reason.TooShort -> FieldError("Use at least ${SessionPin.MIN_LENGTH} digits")
+                    InvalidPin.Reason.TooLong -> FieldError("Use at most ${SessionPin.MAX_LENGTH} digits")
+                    InvalidPin.Reason.NotDigits -> FieldError("Use digits only")
+                    null -> Unit
+                }
+            }
+        }
         Row(
             Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -241,6 +269,22 @@ private fun HostSessionPreviewDesktopLight() = SyncBoardPreview(dark = false, La
 private fun HostSessionPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
         HostSessionDialogContent(sampleHostForm(), sampleHostDevice())
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun HostSessionPreviewPinMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    Box(Modifier.fillMaxWidth().background(SyncBoardTheme.colors.surface)) {
+        HostSessionSheetContent(sampleHostForm().copy(pinEnabled = true, pin = "48", pinError = InvalidPin.Reason.TooShort), sampleHostDevice())
+    }
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_DIALOG_WIDTH, heightDp = PreviewDims.DESKTOP_DIALOG_HEIGHT)
+@Composable
+private fun HostSessionPreviewPinDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+        HostSessionDialogContent(sampleHostForm().copy(pinEnabled = true, pin = "4821"), sampleHostDevice())
     }
 }
 

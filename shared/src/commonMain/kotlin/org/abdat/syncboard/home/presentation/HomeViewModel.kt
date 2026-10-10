@@ -43,8 +43,12 @@ import org.abdat.syncboard.session.application.JoinByAddressUseCase
 import org.abdat.syncboard.session.application.JoinSessionUseCase
 import org.abdat.syncboard.session.application.PreviewHostUseCase
 import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
+import org.abdat.syncboard.session.domain.InvalidPin
 import org.abdat.syncboard.session.domain.RejectReason
+import org.abdat.syncboard.session.domain.Session
 import org.abdat.syncboard.session.domain.SessionError
+import org.abdat.syncboard.session.domain.SessionName
+import org.abdat.syncboard.session.domain.SessionPin
 
 /** The board library actions on Home (REQ-3.9.2, REQ-3.9.4). */
 class LibraryUseCases(
@@ -77,6 +81,7 @@ class HomeViewModel(
     private data class LocalState(
         val tab: HomeTab = HomeTab.Nearby,
         val joinStatus: Map<SessionId, JoinStatus> = emptyMap(),
+        val joinFailure: Map<SessionId, ManualJoinError> = emptyMap(),
         val isManualJoinOpen: Boolean = false,
         val manualJoin: ManualJoinUi = ManualJoinUi(),
         val hostForm: HostFormUi? = null,
@@ -88,6 +93,7 @@ class HomeViewModel(
         val joinLink: JoinLinkUi? = null,
         /** The session board a join link took the user away from; Cancel goes back to it. */
         val returnTo: Route.Board? = null,
+        val pinPrompt: PinPromptUi? = null,
     )
 
     private val local = MutableStateFlow(LocalState())
@@ -130,6 +136,8 @@ class HomeViewModel(
                         status = local.joinStatus[found.session.id] ?: JoinStatus.Idle,
                         reachable = found.reachable,
                         compatibility = found.compatibility(PROTOCOL_VERSION),
+                        requiresPin = found.requiresPin,
+                        failure = local.joinFailure[found.session.id],
                     )
                 }
                 .toImmutableList(),
@@ -143,6 +151,7 @@ class HomeViewModel(
             isImporting = local.isImporting,
             importError = local.importError,
             joinLink = local.joinLink,
+            pinPrompt = local.pinPrompt,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(device = device))
 
@@ -170,6 +179,13 @@ class HomeViewModel(
             HomeAction.DismissHostForm -> local.update { it.copy(hostForm = null) }
             is HomeAction.HostNameChanged -> updateHostForm { it.copy(name = action.name, nameError = null) }
             is HomeAction.StudentsCanDrawChanged -> updateHostForm { it.copy(studentsCanDraw = action.enabled) }
+            is HomeAction.HostPinEnabledChanged -> updateHostForm { it.copy(pinEnabled = action.enabled, pin = "", pinError = null) }
+            is HomeAction.HostPinChanged -> updateHostForm { it.copy(pin = digits(action.pin), pinError = null) }
+            is HomeAction.PromptPinChanged -> local.update { state ->
+                state.copy(pinPrompt = state.pinPrompt?.copy(pin = digits(action.pin)))
+            }
+            HomeAction.SubmitPin -> submitPin()
+            HomeAction.CancelPin -> cancelPin()
             HomeAction.StartHosting -> startHosting()
             is HomeAction.OpenBoard -> navigator.navigate(Route.Board(action.boardId, sessionId = null))
             HomeAction.NewBoard -> viewModelScope.launch {
@@ -250,12 +266,91 @@ class HomeViewModel(
         if (local.value.joinStatus.values.any { it == JoinStatus.Connecting }) return
         setJoinStatus(sessionId, JoinStatus.Connecting)
         viewModelScope.launch {
+            val target = JoinTarget.Nearby(sessionId)
             joinSession(sessionId)
                 .onSuccess { session ->
                     setJoinStatus(sessionId, JoinStatus.Idle)
                     navigator.navigate(Route.Board(session.boardId, session.id))
                 }
-                .onFailure { setJoinStatus(sessionId, JoinStatus.Failed) }
+                .onFailure { error ->
+                    if (needsPin(error, pinSent = false)) {
+                        setJoinStatus(sessionId, JoinStatus.Idle)
+                        openPinPrompt(target)
+                    } else {
+                        failJoin(target, error)
+                    }
+                }
+        }
+    }
+
+    // ---- PIN (session-pin spec, design D6) ----
+
+    /** The host wants a PIN: none was sent, or an older host refused the missing one. */
+    private fun needsPin(error: Throwable, pinSent: Boolean): Boolean =
+        error is SessionError.PinRequired || (!pinSent && (error as? SessionError.Rejected)?.reason == RejectReason.BAD_PIN)
+
+    private fun openPinPrompt(target: JoinTarget) {
+        val name = when (target) {
+            is JoinTarget.Nearby -> state.value.sessions.firstOrNull { it.session.id == target.sessionId }?.session?.name?.value
+            is JoinTarget.Link -> (local.value.joinLink?.phase as? JoinLinkPhase.Ready)?.sessionName
+            is JoinTarget.Address -> null
+        }
+        local.update { it.copy(pinPrompt = PinPromptUi(target, name)) }
+    }
+
+    private suspend fun runJoin(target: JoinTarget, pin: SessionPin?): Result<Session> = when (target) {
+        is JoinTarget.Nearby -> joinSession(target.sessionId, pin)
+        is JoinTarget.Address -> joinByAddress(target.input, pin)
+        is JoinTarget.Link -> joinByAddress(target.address.toString(), pin)
+    }
+
+    private fun submitPin() {
+        val prompt = local.value.pinPrompt ?: return
+        if (!prompt.canSubmit) return
+        val pin = SessionPin.parse(prompt.pin).getOrNull() ?: return
+        local.update { it.copy(pinPrompt = prompt.copy(isConnecting = true, wrongPin = false)) }
+        viewModelScope.launch {
+            runJoin(prompt.target, pin)
+                .onSuccess { session ->
+                    local.update {
+                        it.copy(pinPrompt = null, joinLink = null, returnTo = null, isManualJoinOpen = false, manualJoin = ManualJoinUi())
+                    }
+                    navigator.navigate(Route.Board(session.boardId, session.id))
+                }
+                .onFailure { error ->
+                    if (error is SessionError.PinRequired || (error as? SessionError.Rejected)?.reason == RejectReason.BAD_PIN) {
+                        // The host refused this PIN; lockout is the host's business, not ours.
+                        local.update { it.copy(pinPrompt = prompt.copy(pin = "", wrongPin = true, isConnecting = false)) }
+                    } else {
+                        local.update { it.copy(pinPrompt = null) }
+                        failJoin(prompt.target, error)
+                    }
+                }
+        }
+    }
+
+    private fun cancelPin() {
+        val prompt = local.value.pinPrompt ?: return
+        local.update { it.copy(pinPrompt = null) }
+        if (prompt.target is JoinTarget.Link) cancelJoinLink()
+    }
+
+    /** Shows a join failure where the join started: on the card, in the manual form, or in the link confirmation. */
+    private fun failJoin(target: JoinTarget, error: Throwable) {
+        val reason = manualJoinError(error)
+        when (target) {
+            is JoinTarget.Nearby -> local.update {
+                it.copy(
+                    joinStatus = it.joinStatus + (target.sessionId to JoinStatus.Failed),
+                    joinFailure = it.joinFailure + (target.sessionId to reason),
+                )
+            }
+            is JoinTarget.Address -> local.update {
+                it.copy(isManualJoinOpen = true, manualJoin = ManualJoinUi(target.input, reason, isConnecting = false))
+            }
+            is JoinTarget.Link -> local.update { state ->
+                state.copy(joinLink = state.joinLink?.copy(phase = JoinLinkPhase.Failed(reason), isConnecting = false))
+            }
         }
     }
 
@@ -269,8 +364,13 @@ class HomeViewModel(
                     navigator.navigate(Route.Board(session.boardId, session.id))
                 }
                 .onFailure { error ->
-                    val reason = manualJoinError(error)
-                    local.update { it.copy(manualJoin = it.manualJoin.copy(error = reason, isConnecting = false)) }
+                    if (needsPin(error, pinSent = false)) {
+                        // The prompt takes over from the address form.
+                        local.update { it.copy(isManualJoinOpen = false, manualJoin = ManualJoinUi(input)) }
+                        openPinPrompt(JoinTarget.Address(input))
+                    } else {
+                        failJoin(JoinTarget.Address(input), error)
+                    }
                 }
         }
     }
@@ -281,6 +381,7 @@ class HomeViewModel(
         is SessionError.Rejected -> when (error.reason) {
             RejectReason.VERSION_MISMATCH -> ManualJoinError.VersionMismatch
             RejectReason.SESSION_FULL -> ManualJoinError.Full
+            RejectReason.REMOVED -> ManualJoinError.Removed
             else -> ManualJoinError.Rejected
         }
         else -> ManualJoinError.Unreachable
@@ -289,15 +390,23 @@ class HomeViewModel(
     private fun startHosting() {
         val form = local.value.hostForm ?: return
         if (form.isStarting) return
+        // Both fields are checked at once, so the host sees every error in one go.
+        val pinError = if (form.pinEnabled) (SessionPin.parse(form.pin).exceptionOrNull() as? InvalidPin)?.reason else null
+        if (pinError != null) {
+            updateHostForm { it.copy(pinError = pinError, nameError = (SessionName.parse(form.name).exceptionOrNull() as? InvalidText)?.reason) }
+            return
+        }
         updateHostForm { it.copy(isStarting = true) }
         viewModelScope.launch {
-            hostSession(form.name, form.studentsCanDraw, form.boardId)
+            hostSession(form.name, form.studentsCanDraw, form.boardId, pin = form.pin.takeIf { form.pinEnabled })
                 .onSuccess { session ->
                     local.update { it.copy(hostForm = null) }
                     navigator.navigate(Route.Board(session.boardId, session.id))
                 }
                 .onFailure { error ->
-                    updateHostForm { it.copy(isStarting = false, nameError = (error as? InvalidText)?.reason) }
+                    updateHostForm {
+                        it.copy(isStarting = false, nameError = (error as? InvalidText)?.reason, pinError = (error as? InvalidPin)?.reason)
+                    }
                 }
         }
     }
@@ -339,7 +448,12 @@ class HomeViewModel(
                     navigator.navigate(Route.Board(session.boardId, session.id))
                 }
                 .onFailure { error ->
-                    local.update { it.copy(joinLink = link.copy(phase = JoinLinkPhase.Failed(manualJoinError(error)), isConnecting = false)) }
+                    if (needsPin(error, pinSent = false)) {
+                        local.update { it.copy(joinLink = link.copy(isConnecting = false)) }
+                        openPinPrompt(JoinTarget.Link(link.address))
+                    } else {
+                        failJoin(JoinTarget.Link(link.address), error)
+                    }
                 }
         }
     }
@@ -353,7 +467,10 @@ class HomeViewModel(
     private fun defaultSessionName() = "My class"
 
     private fun setJoinStatus(id: SessionId, status: JoinStatus) =
-        local.update { it.copy(joinStatus = it.joinStatus + (id to status)) }
+        local.update { it.copy(joinStatus = it.joinStatus + (id to status), joinFailure = it.joinFailure - id) }
+
+    /** What a PIN field keeps of typed text: ASCII digits, at most 6. */
+    private fun digits(raw: String) = raw.filter { it in '0'..'9' }.take(SessionPin.MAX_LENGTH)
 
     private fun updateHostForm(transform: (HostFormUi) -> HostFormUi) =
         local.update { state -> state.copy(hostForm = state.hostForm?.let(transform)) }

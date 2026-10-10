@@ -4,6 +4,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -44,8 +45,10 @@ import org.abdat.syncboard.session.application.PreviewHostUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
 import kotlin.test.assertTrue
+import org.abdat.syncboard.session.domain.InvalidPin
 import org.abdat.syncboard.session.domain.SessionError
 import org.abdat.syncboard.session.domain.Session
+import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.RejectReason
 import org.abdat.syncboard.session.application.SessionRepository
 import org.abdat.syncboard.kernel.HostAddress
@@ -68,7 +71,7 @@ class HomeViewModelTest {
         val devices = FakeDeviceRepository("Test device")
         val fake = FakeSessionRepository(devices, now = { 0L }, FakeSessionRepository.Timing(dropAfterMillis = 1_000_000_000))
         val sessions: SessionRepository = if (joinFailure == null) fake else object : SessionRepository by fake {
-            override suspend fun joinByAddress(address: HostAddress): Result<Session> = Result.failure(joinFailure)
+            override suspend fun joinByAddress(address: HostAddress, pin: SessionPin?): Result<Session> = Result.failure(joinFailure)
         }
         val viewModel = HomeViewModel(
             observeNearbySessions = ObserveNearbySessionsUseCase(FakeDiscoveryRepository(stepMillis = 10)),
@@ -209,7 +212,7 @@ class HomeViewModelTest {
         val viewModel = viewModel()
         advanceTimeBy(100)
         runCurrent()
-        assertEquals(4, viewModel.state.value.sessions.size)
+        assertEquals(5, viewModel.state.value.sessions.size)
         assertEquals(false, viewModel.state.value.scanFoundNothing)
     }
 
@@ -288,7 +291,7 @@ class HomeViewModelTest {
             SessionError.NotSyncBoard(address) to ManualJoinError.NotSyncBoard,
             SessionError.Rejected(RejectReason.VERSION_MISMATCH) to ManualJoinError.VersionMismatch,
             SessionError.Rejected(RejectReason.SESSION_FULL) to ManualJoinError.Full,
-            SessionError.Rejected(RejectReason.REMOVED) to ManualJoinError.Rejected,
+            SessionError.Rejected(RejectReason.REMOVED) to ManualJoinError.Removed,
         )
         cases.forEach { (failure, reason) ->
             val viewModel = viewModel(joinFailure = failure)
@@ -300,5 +303,127 @@ class HomeViewModelTest {
             assertTrue(viewModel.state.value.isManualJoinOpen)
             assertEquals(listOf<Route>(Route.Home), navigator.backStack.value)
         }
+    }
+
+    // ---- PIN (session-pin spec) ----
+
+    private fun HomeViewModel.typeAndSubmit(pin: String) {
+        onAction(HomeAction.PromptPinChanged(pin))
+        onAction(HomeAction.SubmitPin)
+    }
+
+    @Test
+    fun `a nearby session with a pin asks first then joins with the right pin`() = runTest {
+        val viewModel = viewModel()
+        advanceTimeBy(100)
+        runCurrent()
+        assertTrue(viewModel.state.value.sessions.first { it.session.id == SessionId("robotics-club") }.requiresPin)
+
+        viewModel.onAction(HomeAction.Join(SessionId("robotics-club")))
+        runCurrent()
+        val prompt = assertNotNull(viewModel.state.value.pinPrompt)
+        assertEquals(JoinTarget.Nearby(SessionId("robotics-club")), prompt.target)
+        assertEquals("Robotics club", prompt.sessionName)
+        assertFalse(prompt.wrongPin)
+        assertEquals(JoinStatus.Idle, status(viewModel, "robotics-club"))
+
+        viewModel.typeAndSubmit("0000")
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertTrue(viewModel.state.value.pinPrompt!!.wrongPin)
+        assertEquals("", viewModel.state.value.pinPrompt!!.pin)
+        assertEquals(Route.Home, navigator.current)
+
+        viewModel.typeAndSubmit("2468")
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertNull(viewModel.state.value.pinPrompt)
+        assertIs<Route.Board>(navigator.current)
+    }
+
+    @Test
+    fun `the pin field keeps six digits at most`() = runTest {
+        val viewModel = viewModel()
+        advanceTimeBy(100)
+        viewModel.onAction(HomeAction.Join(SessionId("robotics-club")))
+        runCurrent()
+        viewModel.onAction(HomeAction.PromptPinChanged("12a 3456789"))
+        runCurrent()
+        assertEquals("123456", viewModel.state.value.pinPrompt!!.pin)
+        viewModel.onAction(HomeAction.PromptPinChanged("123"))
+        runCurrent()
+        assertFalse(viewModel.state.value.pinPrompt!!.canSubmit)
+    }
+
+    @Test
+    fun `a manual join to a pin session opens the prompt and cancel leaves no session`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenManualJoin)
+        viewModel.onAction(HomeAction.ManualAddressChanged("192.168.1.73:8080"))
+        viewModel.onAction(HomeAction.SubmitManualAddress)
+        runCurrent()
+        assertEquals(JoinTarget.Address("192.168.1.73:8080"), viewModel.state.value.pinPrompt?.target)
+        viewModel.onAction(HomeAction.CancelPin)
+        runCurrent()
+        assertNull(viewModel.state.value.pinPrompt)
+        assertEquals(listOf<Route>(Route.Home), navigator.backStack.value)
+    }
+
+    @Test
+    fun `an older host refusing a missing pin opens the prompt without an error`() = runTest {
+        val viewModel = viewModel(joinFailure = SessionError.Rejected(RejectReason.BAD_PIN))
+        viewModel.onAction(HomeAction.OpenManualJoin)
+        viewModel.onAction(HomeAction.ManualAddressChanged("192.168.1.20:8080"))
+        viewModel.onAction(HomeAction.SubmitManualAddress)
+        runCurrent()
+        val prompt = assertNotNull(viewModel.state.value.pinPrompt)
+        assertFalse(prompt.wrongPin)
+        assertNull(viewModel.state.value.manualJoin.error)
+    }
+
+    @Test
+    fun `hosting with a short pin shows the error and starts nothing`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenHostForm)
+        viewModel.onAction(HomeAction.HostPinEnabledChanged(true))
+        viewModel.onAction(HomeAction.HostPinChanged("4x8"))
+        runCurrent()
+        assertEquals("48", viewModel.state.value.hostForm?.pin)
+        viewModel.onAction(HomeAction.StartHosting)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(InvalidPin.Reason.TooShort, viewModel.state.value.hostForm?.pinError)
+        assertEquals(Route.Home, navigator.current)
+    }
+
+    @Test
+    fun `turning the pin off clears it`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenHostForm)
+        viewModel.onAction(HomeAction.HostPinEnabledChanged(true))
+        viewModel.onAction(HomeAction.HostPinChanged("4821"))
+        viewModel.onAction(HomeAction.HostPinEnabledChanged(false))
+        runCurrent()
+        assertEquals("", viewModel.state.value.hostForm?.pin)
+        assertFalse(viewModel.state.value.hostForm!!.pinEnabled)
+    }
+
+    @Test
+    fun `hosting with a pin opens the board`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenHostForm)
+        viewModel.onAction(HomeAction.HostPinEnabledChanged(true))
+        viewModel.onAction(HomeAction.HostPinChanged("4821"))
+        viewModel.onAction(HomeAction.StartHosting)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertNotNull(assertIs<Route.Board>(navigator.current).sessionId)
+        assertNull(viewModel.state.value.hostForm)
+    }
+
+    @Test
+    fun `the host form never prints the pin`() {
+        assertFalse("4821" in HostFormUi(name = "x", pinEnabled = true, pin = "4821").toString())
+        assertFalse("4821" in PinPromptUi(JoinTarget.Address("a"), null, pin = "4821").toString())
     }
 }

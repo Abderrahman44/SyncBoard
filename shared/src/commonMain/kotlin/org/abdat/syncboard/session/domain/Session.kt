@@ -65,6 +65,8 @@ data class BoardSession(
     val cursors: List<PeerCursor> = emptyList(),
     /** Set while the board is read-only for a reason other than permission (design D13). */
     val readOnlyReason: ReadOnlyReason? = null,
+    /** The session PIN, for the host's Session info only; always null for a student. */
+    val pin: SessionPin? = null,
 ) {
     val localPeer: Peer? get() = peers.firstOrNull { it.id == localPeerId }
 

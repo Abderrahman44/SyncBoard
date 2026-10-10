@@ -11,8 +11,10 @@ import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.InvalidText
 import org.abdat.syncboard.kernel.SessionId
+import org.abdat.syncboard.session.domain.InvalidPin
 import org.abdat.syncboard.session.domain.LocalDevice
 import org.abdat.syncboard.session.domain.Session
+import org.abdat.syncboard.session.domain.SessionPin
 
 enum class HomeTab { Nearby, MyBoards }
 
@@ -25,9 +27,36 @@ data class NearbySessionUi(
     val reachable: Boolean = true,
     /** Anything but Compatible shows a version label and no Join action. */
     val compatibility: NearbySession.Compatibility = NearbySession.Compatibility.Compatible,
+    /** The host asks for a PIN; the card shows a lock (session-pin spec). */
+    val requiresPin: Boolean = false,
+    /** Why the last join failed, while [status] is Failed. */
+    val failure: ManualJoinError? = null,
 )
 
-enum class ManualJoinError { InvalidFormat, Unreachable, NotSyncBoard, VersionMismatch, Full, Rejected }
+enum class ManualJoinError { InvalidFormat, Unreachable, NotSyncBoard, VersionMismatch, Full, Removed, Rejected }
+
+/** Where a join started, so the PIN prompt can retry it the same way (design D6). */
+sealed interface JoinTarget {
+    data class Nearby(val sessionId: SessionId) : JoinTarget
+    data class Address(val input: String) : JoinTarget
+    data class Link(val address: HostAddress) : JoinTarget
+}
+
+/**
+ * The PIN prompt, opened before connecting to a host that needs one. [pin] is what is typed, digits
+ * only; [wrongPin] is set after the host refused the last one. Never stored.
+ */
+data class PinPromptUi(
+    val target: JoinTarget,
+    val sessionName: String?,
+    val pin: String = "",
+    val wrongPin: Boolean = false,
+    val isConnecting: Boolean = false,
+) {
+    val canSubmit: Boolean get() = pin.length >= SessionPin.MIN_LENGTH && !isConnecting
+
+    override fun toString(): String = "PinPromptUi(target=$target, pin=***, wrongPin=$wrongPin, isConnecting=$isConnecting)"
+}
 
 data class ManualJoinUi(
     val input: String = "",
@@ -42,7 +71,14 @@ data class HostFormUi(
     val isStarting: Boolean = false,
     /** Set by "Host from this board": the session uses this board instead of a new one. */
     val boardId: BoardId? = null,
-)
+    val pinEnabled: Boolean = false,
+    /** Digits only, at most 6; validated when the session starts. */
+    val pin: String = "",
+    val pinError: InvalidPin.Reason? = null,
+) {
+    override fun toString(): String =
+        "HostFormUi(name=$name, studentsCanDraw=$studentsCanDraw, nameError=$nameError, isStarting=$isStarting, boardId=$boardId, pinEnabled=$pinEnabled, pin=***, pinError=$pinError)"
+}
 
 /** The Rename dialog. [title] is the text being edited, not yet validated. */
 data class RenameBoardUi(
@@ -98,6 +134,7 @@ data class HomeUiState(
     val isImporting: Boolean = false,
     val importError: ImportError? = null,
     val joinLink: JoinLinkUi? = null,
+    val pinPrompt: PinPromptUi? = null,
 ) {
     val networkName: String? get() = device.networkName
 }
@@ -117,6 +154,11 @@ sealed interface HomeAction {
     data object DismissHostForm : HomeAction
     data class HostNameChanged(val name: String) : HomeAction
     data class StudentsCanDrawChanged(val enabled: Boolean) : HomeAction
+    data class HostPinEnabledChanged(val enabled: Boolean) : HomeAction
+    data class HostPinChanged(val pin: String) : HomeAction
+    data class PromptPinChanged(val pin: String) : HomeAction
+    data object SubmitPin : HomeAction
+    data object CancelPin : HomeAction
     data object StartHosting : HomeAction
     data class OpenBoard(val boardId: BoardId) : HomeAction
     data object NewBoard : HomeAction

@@ -37,6 +37,7 @@ import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.ReconnectPolicy
 import org.abdat.syncboard.session.domain.SessionLimits
+import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.SessionRole
 
 /**
@@ -47,6 +48,8 @@ import org.abdat.syncboard.session.domain.SessionRole
 class LoopbackHarness(
     private val preferredPort: Int = 0,
     val limits: SessionLimits = SessionLimits(),
+    /** The session PIN; students added with [addStudent] give it. */
+    val pin: String? = null,
 ) {
     val now: () -> Long = { System.currentTimeMillis() }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -65,6 +68,7 @@ class LoopbackHarness(
         override val sessionId = "sid-1"
         override val sessionName = "Algebra"
         override fun participants(): Int = if (::host.isInitialized) host.peers.value.size else 1
+        override val pinRequired = pin != null
     }
 
     /** One device: its board and its use cases. */
@@ -94,7 +98,7 @@ class LoopbackHarness(
             .start(limits)
         port = server.port
         host = HostSession(
-            server, hostBoards, hostPeer, studentsCanDraw = true, pin = null, writer = hostWriter, scope = scope, now = now, limits = limits,
+            server, hostBoards, hostPeer, studentsCanDraw = true, pin = pin?.let { SessionPin.parse(it).getOrThrow() }, writer = hostWriter, scope = scope, now = now, limits = limits,
             log = { events += "t=${now()} $it" },
         )
         host.start()
@@ -112,7 +116,7 @@ class LoopbackHarness(
         )
         val session = StudentSession(
             FramedSyncClientTransport(recording, limits, decodeContext = Dispatchers.Default),
-            address, peerId, name("Student $label"), null, repo, ReconnectPolicy(Random(label.hashCode()), limits), scope, now, limits,
+            address, peerId, name("Student $label"), pin, repo, ReconnectPolicy(Random(label.hashCode()), limits), scope, now, limits,
         )
         session.start()
         return Device(label, repo, session).also { students += it }

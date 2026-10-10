@@ -36,6 +36,7 @@ import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
 import org.abdat.syncboard.session.domain.SessionError
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionName
+import org.abdat.syncboard.session.domain.SessionPin
 
 /**
  * Several devices, each with its own `LanSessionRepository`, router and local store, on one
@@ -87,7 +88,7 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
         when {
             address in notSyncBoard -> Result.failure(SessionError.NotSyncBoard(address))
             health == null -> Result.failure(SessionError.HostUnreachable(address))
-            else -> Result.success(HostHealth(versions[address] ?: PROTOCOL_VERSION, health.sessionId, health.sessionName, health.participants()))
+            else -> Result.success(HostHealth(versions[address] ?: PROTOCOL_VERSION, health.sessionId, health.sessionName, health.participants(), health.pinRequired))
         }
     }
 
@@ -135,8 +136,10 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
 
         suspend fun newBoard(): BoardId = router.createBoard(BoardTitle.UNTITLED)
 
-        suspend fun host(board: BoardId? = null) =
-            sessions.host(SessionName.parse("Algebra").getOrThrow(), studentsCanDraw = true, boardId = board ?: newBoard())
+        suspend fun host(board: BoardId? = null, pin: String? = null) = sessions.host(
+            SessionName.parse("Algebra").getOrThrow(), studentsCanDraw = true, boardId = board ?: newBoard(),
+            pin = pin?.let { SessionPin.parse(it).getOrThrow() },
+        )
 
         suspend fun board(id: BoardId): BoardContent = router.observeBoard(id).first()
 

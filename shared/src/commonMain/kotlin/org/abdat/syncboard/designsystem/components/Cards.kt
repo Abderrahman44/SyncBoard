@@ -49,6 +49,10 @@ fun SessionCard(
     note: String? = null,
     /** False hides Join, for a session this app cannot join (another protocol version). */
     joinable: Boolean = true,
+    /** Shows a lock after the title: joining asks for a PIN. */
+    locked: Boolean = false,
+    /** Replaces "Couldn't reach host" when the failure has another cause. */
+    failureText: String? = null,
 ) {
     val colors = SyncBoardTheme.colors
     val type = SyncBoardTheme.typography
@@ -64,14 +68,23 @@ fun SessionCard(
     ) {
         Avatar(avatar.label, avatar.color, size = if (dense) 32.dp else 40.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = if (dense) type.label.copy(fontSize = type.body.fontSize) else type.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title,
+                    style = if (dense) type.label.copy(fontSize = type.body.fontSize) else type.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (locked) SbIcon(SbIcons.Lock, "PIN required", tint = colors.onSurfaceMuted, size = 14.dp)
+            }
             Text(subtitle, style = type.bodySmall, color = colors.onSurfaceMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             when (status) {
                 SessionCardStatus.Connecting -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.primary)
                     Text("Connecting…", style = type.caption, color = colors.primary)
                 }
-                SessionCardStatus.Failed -> Text("Couldn't reach host", style = type.caption, color = colors.error)
+                SessionCardStatus.Failed -> Text(failureText ?: "Couldn't reach host", style = type.caption, color = colors.error)
                 SessionCardStatus.Idle -> when {
                     note != null -> Text(note, style = type.caption, color = colors.onSurfaceMuted)
                     live && !dense -> StatusChip("Live", ChipTone.Success, dot = true, modifier = Modifier.padding(top = 4.dp))

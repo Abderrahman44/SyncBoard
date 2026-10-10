@@ -33,6 +33,7 @@
     <string name="join_error_version">This session runs a different version of SyncBoard.</string>
     <string name="join_error_full">This session is full.</string>
     <string name="join_error_rejected">The host didn't let this device join.</string>
+    <string name="join_error_removed">The host removed you from this session.</string>
     <string name="join_error_invalid">This link isn't a valid SyncBoard address.</string>
 
     <!-- Host join info (join-link spec, app-screens) -->

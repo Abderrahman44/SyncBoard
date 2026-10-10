@@ -51,6 +51,17 @@ options:
     - Standard run: `./gradlew :desktopApp:run`
 - iOS app: open the [/iosApp](./iosApp) directory in Xcode and run it from there.
 
+### iOS build (CI)
+
+No Mac needed: GitHub Actions builds the iOS simulator app on demand.
+
+- Start it from **Actions → iOS build → Run workflow** and pick a branch. "Re-run" on an old run rebuilds that
+  run's commit, not the latest one.
+- A green run has a `SyncBoard-ios-simulator` artifact (kept 7 days): a zip of `SyncBoard.app` for the arm64 iOS
+  Simulator, unsigned. Upload it to Appetize or install it with `xcrun simctl install` on a Mac.
+- The repo is private, so macOS minutes count 10× against the 2,000 free Actions minutes a month (about 200 real
+  minutes). The workflow only runs when started by hand.
+
 ### Running tests
 
 Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:

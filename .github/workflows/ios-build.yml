@@ -48,6 +48,9 @@ jobs:
 
       - name: Build iOS app
         run: |
+          git log -1 --oneline
+          xcodebuild -project iosApp/iosApp.xcodeproj -target iosApp -sdk iphonesimulator -configuration Debug \
+            -showBuildSettings | grep -E ' (OTHER_LDFLAGS|PRODUCT_BUNDLE_IDENTIFIER) ='
           xcodebuild \
             -project iosApp/iosApp.xcodeproj \
             -target iosApp \

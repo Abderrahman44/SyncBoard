@@ -13,15 +13,21 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.app.di.AppGraph
+import org.abdat.syncboard.assistant.data.desktopAssistant
 import org.abdat.syncboard.discovery.data.JmdnsMdnsPlatform
 import org.abdat.syncboard.session.application.HostingKeepAlive
 import org.abdat.syncboard.storage.DatabaseDriverFactory
 
+/** Matches `packageVersion` in build.gradle.kts; MCP clients see it in `initialize`. */
+private const val APP_VERSION = "1.0.0"
+
 fun main() = application {
     val windowState = rememberWindowState(size = DpSize(1280.dp, 800.dp))
     val graph = remember {
-        // A desktop always hosts in the foreground, so it needs no keep-alive (SRS §4.3).
-        AppGraph(getPlatform().deviceName, DatabaseDriverFactory(), PlatformServices(JmdnsMdnsPlatform(), HostingKeepAlive.None))
+        // A desktop always hosts in the foreground, so it needs no keep-alive (SRS §4.3). Only the
+        // desktop serves board tools to local AI agents (mcp-server spec).
+        val services = PlatformServices(JmdnsMdnsPlatform(), HostingKeepAlive.None, assistant = desktopAssistant(APP_VERSION))
+        AppGraph(getPlatform().deviceName, DatabaseDriverFactory(), services)
     }
     Window(
         onCloseRequest = {

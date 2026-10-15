@@ -9,6 +9,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.abdat.syncboard.assistant.application.ActiveBoard
+import org.abdat.syncboard.assistant.application.AiEditJournal
+import org.abdat.syncboard.assistant.application.AiGuard
+import org.abdat.syncboard.assistant.application.AssistantScreenLink
+import org.abdat.syncboard.assistant.application.BoardTools
+import org.abdat.syncboard.assistant.application.ItemMeasurer
+import org.abdat.syncboard.assistant.application.McpEndpoint
+import org.abdat.syncboard.assistant.application.McpServerController
+import org.abdat.syncboard.assistant.data.SqlDelightAssistantSettings
+import org.abdat.syncboard.assistant.domain.AiPolicy
+import org.abdat.syncboard.assistant.presentation.AssistantSettingsViewModel
 import org.abdat.syncboard.board.data.PlatformSoundProbe
 import org.abdat.syncboard.app.DeepLinkInbox
 import org.abdat.syncboard.app.PlatformServices
@@ -177,6 +188,30 @@ class AppGraph(
     private val validateLatex = ValidateLatexUseCase()
     private val parseExpression = ParseExpressionUseCase()
 
+    // Board tools for AI agents on this computer (board-tools and mcp-server specs).
+    private val aiPolicy = AiPolicy()
+    private val activeBoard = ActiveBoard(sessions, appScope)
+    private val aiJournal = AiEditJournal(aiPolicy, now)
+    private val assistantSettings = SqlDelightAssistantSettings(database, appScope)
+    private val boardTools = BoardTools(
+        targets = activeBoard,
+        observeBoard = ObserveBoardUseCase(boards),
+        addItem = addItem,
+        updateItem = UpdateItemUseCase(boards),
+        deleteItem = DeleteItemUseCase(boards),
+        validateLatex = validateLatex,
+        parseExpression = parseExpression,
+        measurer = platform.assistant?.measurer ?: ItemMeasurer.Estimating,
+        guard = AiGuard(aiPolicy, now),
+        journal = aiJournal,
+        policy = aiPolicy,
+    )
+    private val mcpEndpoint: McpEndpoint? = platform.assistant?.endpoint?.invoke(boardTools)
+
+    init {
+        mcpEndpoint?.let { McpServerController(assistantSettings, it).launchIn(appScope) }
+    }
+
     private val boardUseCases = BoardUseCases(
         observeBoard = ObserveBoardUseCase(boards),
         observeBoardSession = ObserveBoardSessionUseCase(sessions),
@@ -203,6 +238,7 @@ class AppGraph(
             clearBoard = ClearBoardUseCase(sessions),
             saveCopy = SaveSessionCopyUseCase(boards, library),
         ),
+        screenLink = AssistantScreenLink(activeBoard, aiJournal),
     )
 
     // Presentation layer factories
@@ -234,6 +270,11 @@ class AppGraph(
 
     fun grapherViewModel() = GrapherViewModel(parseExpression, InsertGraphUseCase(parseExpression, addItem))
 
+    /** True where the Connect AI panel exists (desktop). */
+    val hasAssistant: Boolean get() = mcpEndpoint != null
+
+    fun assistantSettingsViewModel() = AssistantSettingsViewModel(assistantSettings, checkNotNull(mcpEndpoint) { "No MCP endpoint on this platform" })
+
     /** Writes every unsaved edit now (REQ-3.9.1). */
     suspend fun flushAll() = flushBoards()
 
@@ -248,6 +289,7 @@ class AppGraph(
     /** The app is finishing: save what is left, then release the database. */
     fun close() {
         appScope.launch {
+            mcpEndpoint?.stop()
             shutdownSessions()
             flushAll()
             driver.close()

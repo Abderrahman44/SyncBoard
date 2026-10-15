@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.abdat.syncboard.app.di.AppGraph
 import org.abdat.syncboard.app.navigation.Route
+import org.abdat.syncboard.assistant.ui.ConnectAiPanel
 import org.abdat.syncboard.board.ui.BoardScreen
 import org.abdat.syncboard.home.ui.HomeScreen
 
@@ -53,7 +54,10 @@ fun AppRoot(shell: AppShellViewModel) {
     key(route) {
         CompositionLocalProvider(LocalViewModelStoreOwner provides shell.ownerFor(route)) {
             when (route) {
-                Route.Home -> HomeScreen(viewModel { graph.homeViewModel() })
+                Route.Home -> HomeScreen(
+                    viewModel { graph.homeViewModel() },
+                    connectAi = if (graph.hasAssistant) { onClose -> ConnectAiPanel(viewModel { graph.assistantSettingsViewModel() }, onClose) } else null,
+                )
                 is Route.Board -> BoardScreen(
                     viewModel = viewModel { graph.boardViewModel(route) },
                     latexViewModel = { viewModel { graph.latexEditorViewModel() } },

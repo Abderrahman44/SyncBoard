@@ -115,21 +115,26 @@ import org.jetbrains.compose.resources.DrawableResource
  * Host. No sign-in, no paywall, no bottom navigation (app-screens spec).
  */
 @Composable
-fun HomeScreen(viewModel: HomeViewModel) {
+fun HomeScreen(viewModel: HomeViewModel, connectAi: (@Composable (onClose: () -> Unit) -> Unit)? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val onAction: (HomeAction) -> Unit = viewModel::onAction
     val importBoard = rememberBoardFiles(state.pendingExport, onAction)
-    HomeScreenContent(state, onAction, importBoard)
+    var connectAiOpen by remember { mutableStateOf(false) }
+    HomeScreenContent(state, onAction, importBoard, onConnectAi = connectAi?.let { { connectAiOpen = true } })
+    if (connectAiOpen) connectAi?.invoke { connectAiOpen = false }
 }
 
-/** [onImport] opens the platform file picker; previews leave it empty. */
+/**
+ * [onImport] opens the platform file picker; previews leave it empty. [onConnectAi] opens the
+ * Connect AI panel; it is null where there is none (Android, iOS), so no control points at it.
+ */
 @Composable
-fun HomeScreenContent(state: HomeUiState, onAction: (HomeAction) -> Unit = {}, onImport: () -> Unit = {}) {
+fun HomeScreenContent(state: HomeUiState, onAction: (HomeAction) -> Unit = {}, onImport: () -> Unit = {}, onConnectAi: (() -> Unit)? = null) {
     val layoutMode = LocalLayoutMode.current
     Box(Modifier.fillMaxSize()) {
         when (layoutMode) {
-            LayoutMode.Compact -> HomeCompact(state, onAction, onImport)
-            LayoutMode.Expanded -> HomeExpanded(state, onAction, onImport)
+            LayoutMode.Compact -> HomeCompact(state, onAction, onImport, onConnectAi)
+            LayoutMode.Expanded -> HomeExpanded(state, onAction, onImport, onConnectAi)
         }
         ImportErrorToast(
             state.importError,
@@ -149,13 +154,13 @@ fun HomeScreenContent(state: HomeUiState, onAction: (HomeAction) -> Unit = {}, o
 
 /** Phones: two tabs replace a bottom bar; Nearby is first because joining a class is the common task. */
 @Composable
-private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit, onImport: () -> Unit) {
+private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit, onImport: () -> Unit, onConnectAi: (() -> Unit)?) {
     val colors = SyncBoardTheme.colors
     Box(Modifier.fillMaxSize().background(colors.chrome).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppMark(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp))
-                TopBarMenu(state.isImporting, onImport)
+                TopBarMenu(state.isImporting, onImport, onConnectAi)
             }
             SegmentedTabs(
                 persistentListOf(HomeTab.Nearby, HomeTab.MyBoards),
@@ -179,10 +184,10 @@ private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit, onIm
  * while browsing boards, so joining is never more than one click away.
  */
 @Composable
-private fun HomeExpanded(state: HomeUiState, onAction: (HomeAction) -> Unit, onImport: () -> Unit) {
+private fun HomeExpanded(state: HomeUiState, onAction: (HomeAction) -> Unit, onImport: () -> Unit, onConnectAi: (() -> Unit)?) {
     val colors = SyncBoardTheme.colors
     Row(Modifier.fillMaxSize().background(colors.chrome).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        Sidebar(state, onAction, Modifier.width(240.dp).fillMaxHeight())
+        Sidebar(state, onAction, onConnectAi, Modifier.width(240.dp).fillMaxHeight())
         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -210,14 +215,15 @@ private fun HomeExpanded(state: HomeUiState, onAction: (HomeAction) -> Unit, onI
     }
 }
 
-/** Compact has no room for an Import tile, so Import lives in the top bar's menu (app-screens spec). */
+/** Compact has no room for an Import tile or a sidebar, so Import and Connect AI live in the top bar's menu (app-screens spec). */
 @Composable
-private fun TopBarMenu(isImporting: Boolean, onImport: () -> Unit) {
+private fun TopBarMenu(isImporting: Boolean, onImport: () -> Unit, onConnectAi: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
     Box {
         SbIconButton(SbIcons.More, "More options", { open = true }, size = 48.dp, enabled = !isImporting)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = SyncBoardTheme.colors.surface) {
             LibraryMenuItem("Import board", SbIcons.Folder, { open = false; onImport() })
+            onConnectAi?.let { LibraryMenuItem("Connect AI", SbIcons.Link, { open = false; it() }) }
         }
     }
 }
@@ -234,13 +240,14 @@ private fun AppMark(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Sidebar(state: HomeUiState, onAction: (HomeAction) -> Unit, modifier: Modifier) {
+private fun Sidebar(state: HomeUiState, onAction: (HomeAction) -> Unit, onConnectAi: (() -> Unit)?, modifier: Modifier) {
     val colors = SyncBoardTheme.colors
     Column(modifier.background(colors.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         AppMark(Modifier.padding(bottom = 20.dp))
         NavItem("My boards", SbIcons.Grid, state.boards.size, state.tab == HomeTab.MyBoards) { onAction(HomeAction.SelectTab(HomeTab.MyBoards)) }
         NavItem("Nearby", SbIcons.Wifi, state.sessions.size, state.tab == HomeTab.Nearby) { onAction(HomeAction.SelectTab(HomeTab.Nearby)) }
         Spacer(Modifier.weight(1f))
+        onConnectAi?.let { NavItem("Connect AI", SbIcons.Link, count = null, selected = false, role = Role.Button, onClick = it) }
         Row(
             Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -257,21 +264,21 @@ private fun Sidebar(state: HomeUiState, onAction: (HomeAction) -> Unit, modifier
 }
 
 @Composable
-private fun NavItem(label: String, icon: DrawableResource, count: Int, selected: Boolean, onClick: () -> Unit) {
+private fun NavItem(label: String, icon: DrawableResource, count: Int?, selected: Boolean, role: Role = Role.Tab, onClick: () -> Unit) {
     val colors = SyncBoardTheme.colors
     Row(
         Modifier
             .fillMaxWidth()
             .clip(SyncBoardTheme.shapes.md)
             .background(if (selected) colors.primaryContainer else colors.surface)
-            .clickable(role = Role.Tab, onClick = onClick)
+            .clickable(role = role, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SbIcon(icon, null, tint = if (selected) colors.primary else colors.onSurfaceMuted, size = 20.dp)
         Text(label, style = SyncBoardTheme.typography.label, color = if (selected) colors.onPrimaryContainer else colors.onSurface, modifier = Modifier.weight(1f))
-        Text("$count", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
+        if (count != null) Text("$count", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
     }
 }
 

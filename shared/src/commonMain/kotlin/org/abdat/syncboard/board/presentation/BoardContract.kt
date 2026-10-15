@@ -260,6 +260,9 @@ sealed interface BoardAction {
     data object ConfirmLeave : BoardAction
     data object CancelLeave : BoardAction
 
+    /** The world rectangle now on screen, for board tools (board-tools spec); not an edit. */
+    data class ViewChanged(val visibleArea: Bounds) : BoardAction
+
     /** System back / Esc: closes the innermost overlay first (design D7). */
     data object Back : BoardAction
 }

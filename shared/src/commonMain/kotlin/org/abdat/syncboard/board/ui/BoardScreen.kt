@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -48,6 +49,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.abdat.syncboard.board.application.MediaSource
 import org.abdat.syncboard.board.domain.BoardEdit
@@ -156,6 +158,15 @@ fun BoardScreen(
     // System back closes the innermost overlay first; the ViewModel decides (design D7).
     NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), onBackCompleted = { onAction(BoardAction.Back) })
 
+    // Board tools place items where the user is looking (board-tools spec). snapshotFlow conflates,
+    // so the pause sends at most four rectangles a second, always ending on the latest one.
+    LaunchedEffect(viewport) {
+        snapshotFlow { if (viewport.isInitialized && boardSize != Size.Zero) visibleWorld() else null }
+            .collect { area ->
+                if (area != null) onAction(BoardAction.ViewChanged(area))
+                delay(VIEW_REPORT_MILLIS)
+            }
+    }
     LaunchedEffect(state.isLoading, boardSize) {
         if (!state.isLoading && !viewport.isInitialized && boardSize != Size.Zero) fit()
     }
@@ -475,6 +486,9 @@ private fun BoardScreenPreviewDesktopTextEdit() = SyncBoardPreview(dark = true, 
 }
 
 /** The sample board's "Vectors & Planes" label, open in the editor. */
+/** How often the board reports what it shows to board tools, at most. */
+private const val VIEW_REPORT_MILLIS = 250L
+
 private val sampleTextEdit = TextEditState(ItemId("item-4"), Point(290f, 70f), "Vectors & Planes", 22f, InkColor.Purple)
 
 private fun previewName(raw: String) = DisplayName.parse(raw).getOrThrow()

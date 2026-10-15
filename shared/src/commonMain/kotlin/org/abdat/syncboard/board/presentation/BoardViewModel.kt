@@ -28,6 +28,7 @@ import org.abdat.syncboard.board.application.AddItemUseCase
 import org.abdat.syncboard.board.application.ApplyEditUseCase
 import org.abdat.syncboard.board.application.AssetFetchState
 import org.abdat.syncboard.board.application.AssetStore
+import org.abdat.syncboard.board.application.BoardScreenLink
 import org.abdat.syncboard.board.application.DeleteItemUseCase
 import org.abdat.syncboard.board.application.DuplicateItemUseCase
 import org.abdat.syncboard.board.application.EditContext
@@ -115,6 +116,8 @@ class BoardUseCases(
     val observeAssetFetches: ObserveAssetFetchesUseCase? = null,
     /** Null where sessions can't be moderated (some previews and tests). */
     val moderation: ModerationUseCases? = null,
+    /** Board tools follow the open board through this, and hand their edits back for undo. */
+    val screenLink: BoardScreenLink = BoardScreenLink.None,
 )
 
 class BoardViewModel(
@@ -210,6 +213,7 @@ class BoardViewModel(
         watchHosting()
         watchEditedText()
         watchPresence()
+        followDelegatedEdits()
     }
 
     /**
@@ -278,6 +282,7 @@ class BoardViewModel(
             is BoardAction.ImportMedia -> importMedia(action)
             // Local playback, not an edit: allowed on read-only boards.
             is BoardAction.SeekSound -> sounds?.seekTo(action.itemId, action.millis)
+            is BoardAction.ViewChanged -> useCases.screenLink.viewed(route.boardId, action.visibleArea)
 
             BoardAction.OpenParticipants -> local.update { it.copy(panel = BoardPanel.Participants, isToolOptionsOpen = false) }
             BoardAction.ClosePanel -> local.update { it.copy(panel = null) }
@@ -657,6 +662,7 @@ class BoardViewModel(
     /** Everything except typing itself and passive events closes the editor first. */
     private fun commitsTextEdit(action: BoardAction): Boolean = when (action) {
         is BoardAction.TextEditChanged, is BoardAction.PointerMoved, is BoardAction.StrokeProgress, is BoardAction.DoubleTapCanvas, is BoardAction.SeekSound,
+        is BoardAction.ViewChanged,
         BoardAction.DismissNotice, BoardAction.DismissToolOptions, BoardAction.EditSelectedText -> false
         else -> true
     }
@@ -722,6 +728,17 @@ class BoardViewModel(
     private fun record(edit: BoardEdit) {
         history.record(edit)
         syncHistoryFlags()
+    }
+
+    /** Edits the user's AI agent made here are the user's own, grouped into answers (board-undo spec). */
+    private fun followDelegatedEdits() {
+        useCases.screenLink.shown(route.boardId, route.sessionId)
+        viewModelScope.launch {
+            useCases.screenLink.delegatedEdits(route.boardId).collect { delegated ->
+                history.recordGrouped(delegated.edit, delegated.group)
+                syncHistoryFlags()
+            }
+        }
     }
 
     private fun undo() {
@@ -858,6 +875,7 @@ class BoardViewModel(
 
     override fun onCleared() {
         sounds?.stop()
+        useCases.screenLink.hidden(route.boardId)
     }
 
     private companion object {

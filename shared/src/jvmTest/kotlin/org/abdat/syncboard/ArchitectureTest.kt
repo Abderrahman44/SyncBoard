@@ -24,7 +24,7 @@ class ArchitectureTest {
 
     private val root = File("src/commonMain/kotlin/org/abdat/syncboard")
     private val app = "org.abdat.syncboard"
-    private val features = listOf("board", "session", "discovery", "home", "latex", "grapher")
+    private val features = listOf("board", "session", "discovery", "home", "latex", "grapher", "assistant")
     private val layers = listOf("domain", "application", "data", "presentation", "ui")
 
     private fun anyFeature(vararg layer: String) = features.flatMap { f -> layer.map { "$app.$f.$it" } }

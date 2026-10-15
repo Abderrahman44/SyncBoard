@@ -63,6 +63,8 @@ kotlin {
             implementation(libs.jmdns)
             // MP3 decoding for javax.sound, which plays only WAV by itself (media-items: sound playback).
             implementation(libs.mp3spi)
+            // Local MCP endpoint for AI agents (assistant/mcp, mcp-server spec).
+            implementation(libs.mcp.server)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)

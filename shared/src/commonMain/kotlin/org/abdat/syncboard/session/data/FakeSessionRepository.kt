@@ -137,6 +137,8 @@ class FakeSessionRepository(
         return Result.success(HostPreview(remote.id, remote.name, remote.participantCount + 1, PROTOCOL_VERSION))
     }
 
+    override fun observeActiveSession(): Flow<Session?> = active.map { it.values.firstOrNull()?.session }.distinctUntilChanged()
+
     override fun observeBoardSession(sessionId: SessionId): Flow<BoardSession> = channelFlow {
         val role = active.value[sessionId]?.role
         if (role == SessionRole.Host) launch { simulateStudentsJoining(sessionId) }

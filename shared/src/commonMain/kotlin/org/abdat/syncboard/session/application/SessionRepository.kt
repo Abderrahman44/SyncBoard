@@ -58,4 +58,7 @@ interface SessionRepository {
 
     /** A student's media downloads (asset-transfer spec); always empty for a host or a fake. */
     fun observeAssetFetches(sessionId: SessionId): Flow<Map<AssetId, AssetFetchState>> = flowOf(emptyMap())
+
+    /** The session this device hosts or has joined, or null; board tools act on its board (board-tools spec). */
+    fun observeActiveSession(): Flow<Session?> = flowOf(null)
 }

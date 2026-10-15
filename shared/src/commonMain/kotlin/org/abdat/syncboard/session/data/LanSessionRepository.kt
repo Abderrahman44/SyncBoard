@@ -278,6 +278,8 @@ class LanSessionRepository(
     // ---- observing ----
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeActiveSession(): Flow<Session?> = active.map { it?.session }
+
     override fun observeBoardSession(sessionId: SessionId): Flow<BoardSession> = active.flatMapLatest { current ->
         when {
             current == null || current.session.id != sessionId -> emptyFlow()

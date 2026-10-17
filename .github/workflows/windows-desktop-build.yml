@@ -1,0 +1,40 @@
+# Builds the Windows desktop application (.msi) on demand (Actions → "Windows desktop build" → "Run workflow").
+# Manual only: Windows runner minutes are preserved, see openspec change add-windows-desktop-ci-build.
+name: Windows desktop build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-desktop-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Package Windows MSI
+        run: ./gradlew :desktopApp:packageMsi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SyncBoard-windows-msi
+          path: desktopApp/build/compose/binaries/main/msi/*.msi
+          retention-days: 7
+          if-no-files-found: error

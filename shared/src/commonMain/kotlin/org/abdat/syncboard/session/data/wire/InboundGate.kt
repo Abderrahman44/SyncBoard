@@ -42,11 +42,11 @@ class InboundGate(
             is Decoded.Message -> decoded.msg
         }
         val inbound = when (side) {
-            LinkSide.Host -> mapper.fromStudent(msg).map(Inbound::Message)
+            LinkSide.Host -> mapper.fromStudent(msg).map { if (it == null) Inbound.Ignored else Inbound.Message(it) }
             LinkSide.Student -> mapper.fromHost(msg)
         }
         return inbound.fold(
-            onSuccess = { GateResult.Pass(it) },
+            onSuccess = { if (it is Inbound.Ignored) GateResult.Drop else GateResult.Pass(it) },
             onFailure = { GateResult.Reply((it as? WireError)?.code ?: ErrorCode.INVALID) },
         )
     }

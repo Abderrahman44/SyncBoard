@@ -166,6 +166,7 @@ class FramedSyncLink(
                         head = inbound
                         complete()
                     }
+                    Inbound.Ignored -> Step.Wait
                 }
             }
             if (pending.board) {

@@ -8,6 +8,9 @@ import org.abdat.syncboard.kernel.SessionId
 
 enum class SessionRole { Host, Student }
 
+/** Board is the default session; Game opens the Draw & Guess screen. */
+enum class SessionKind { Board, Game }
+
 /** A collaborative session advertised on the LAN. One session edits exactly one board. */
 data class Session(
     val id: SessionId,
@@ -17,6 +20,7 @@ data class Session(
     val address: HostAddress,
     val boardId: BoardId,
     val studentsCanDraw: Boolean = true,
+    val kind: SessionKind = SessionKind.Board,
     /** Other addresses of the host, in ranked order, for networks where [address] is not the reachable one. */
     val otherAddresses: List<HostAddress> = emptyList(),
 )

@@ -72,12 +72,14 @@ class CollectUnusedAssetsUseCase(
     private val boards: BoardRepository,
     private val library: BoardLibrary,
     private val assets: AssetStore,
+    private val decks: DeckAssets? = null,
 ) {
     suspend operator fun invoke(): Int {
         val referenced = HashSet<AssetId>()
         for (summary in boards.observeBoards().first()) {
             library.content(summary.id)?.items?.mapNotNullTo(referenced) { it.assetId }
         }
+        decks?.referenced()?.let { referenced.addAll(it) }
         return assets.retainOnly(referenced)
     }
 }

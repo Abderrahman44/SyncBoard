@@ -1,0 +1,16 @@
+-- Version 3 → 4: game decks and objects (add-draw-and-guess-game).
+CREATE TABLE game_deck (
+  id        TEXT NOT NULL PRIMARY KEY,
+  name      TEXT NOT NULL,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE TABLE game_object (
+  deckId   TEXT NOT NULL REFERENCES game_deck(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  name     TEXT NOT NULL,
+  aliases  TEXT NOT NULL,
+  emoji    TEXT,
+  asset    TEXT,
+  PRIMARY KEY (deckId, position)
+);

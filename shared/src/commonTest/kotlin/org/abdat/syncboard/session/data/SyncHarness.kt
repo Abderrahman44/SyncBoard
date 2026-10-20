@@ -26,6 +26,7 @@ import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.session.application.OutboxStore
+import org.abdat.syncboard.session.application.HostGameHooks
 import org.abdat.syncboard.session.application.SyncClientTransport
 import org.abdat.syncboard.session.application.SyncHostTransport
 import org.abdat.syncboard.session.data.wire.FramedSyncClientTransport
@@ -35,6 +36,7 @@ import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.ReconnectPolicy
+import org.abdat.syncboard.session.domain.SessionKind
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.SessionRole
@@ -53,6 +55,8 @@ class SyncHarness(
     hostRepository: BoardRepository? = null,
     /** Connect the sessions through the real codec, gate and mapper over a frame network (task 4.2). */
     val framed: Boolean = false,
+    val kind: SessionKind = SessionKind.Board,
+    var hooks: HostGameHooks? = null,
 ) {
     val random = Random(seed)
     val now: () -> Long = { test.testScheduler.currentTime }
@@ -127,7 +131,11 @@ class SyncHarness(
 
     suspend fun startHost() {
         val server = hostTransport().start(limits)
-        host = HostSession(server, hostBoards, hostPeer, studentsCanDraw, pin?.let { SessionPin.parse(it).getOrThrow() }, hostWriter, test.backgroundScope, now, limits, log = ::note)
+        host = HostSession(
+            server, hostBoards, hostPeer, studentsCanDraw, pin?.let { SessionPin.parse(it).getOrThrow() },
+            hostWriter, test.backgroundScope, now, limits, log = ::note,
+            kind = kind, hooks = hooks,
+        )
         host.start()
     }
 

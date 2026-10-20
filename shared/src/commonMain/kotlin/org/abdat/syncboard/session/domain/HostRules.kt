@@ -6,6 +6,7 @@ import org.abdat.syncboard.board.domain.BoardLimits
 import org.abdat.syncboard.board.domain.CanvasItem
 import org.abdat.syncboard.board.domain.ChangeId
 import org.abdat.syncboard.board.domain.ChangeRules
+import org.abdat.syncboard.board.domain.FreehandStroke
 import org.abdat.syncboard.board.domain.check
 import org.abdat.syncboard.board.domain.itemId
 import org.abdat.syncboard.kernel.PeerId
@@ -15,6 +16,7 @@ import org.abdat.syncboard.session.domain.ChangeVerdict.Refuse
 class HostRules(
     private val limits: SessionLimits = SessionLimits(),
     private val boardLimits: BoardLimits = BoardLimits(),
+    val kind: SessionKind = SessionKind.Board,
 ) {
 
     /**
@@ -33,6 +35,10 @@ class HostRules(
         // 2 Permission.
         val isHost = sender.role == SessionRole.Host
         if (!isHost && (!sender.canDraw || change is BoardChange.Clear)) return Refuse(ErrorCode.LOCKED)
+        if (!isHost && kind == SessionKind.Game) {
+            val allowed = (change is BoardChange.Add && change.item is FreehandStroke) || change is BoardChange.Remove
+            if (!allowed) return Refuse(ErrorCode.LOCKED)
+        }
         // 3 Duplicate.
         applied(change.id)?.let { return ChangeVerdict.Duplicate(it) }
         if (change.id.n <= highestApplied(sender.id)) return ChangeVerdict.Duplicate(null)

@@ -15,6 +15,12 @@ import org.abdat.syncboard.board.domain.ImageItem
 import org.abdat.syncboard.board.domain.MediaType
 import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.Bounds
+import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.session.application.HostGameHooks
+import org.abdat.syncboard.session.application.HostedGame
+import org.abdat.syncboard.session.domain.GameMessage
+import org.abdat.syncboard.session.domain.ObjectPicture
+import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.SyncMessage
 
 /** Media between devices over the session, through the real host routes (asset-transfer spec). */
@@ -128,5 +134,43 @@ class AssetTransferTest {
         raw.link.close(org.abdat.syncboard.session.application.CloseCode.NORMAL)
         h.advance(500)
         assertNull(h.host.assetAccess(token))
+    }
+
+    @Test
+    fun `drawer downloads the secret picture`() = runTest {
+        val bed = LanTestbed(this)
+        val host = bed.device("laptop", "10.0.0.1")
+        val secretBytes = png(42)
+        val secretAsset = host.assets.put(secretBytes, MediaType.Png)
+        var hostedGameRef: HostedGame? = null
+        val hosted = host.hostGame { game ->
+            hostedGameRef = game
+            object : HostGameHooks {
+                override fun admitted(peer: Peer) {}
+                override fun left(peerId: PeerId) {}
+                override fun removed(peerId: PeerId) {}
+                override fun received(from: Peer, message: GameMessage) {}
+            }
+        }.getOrThrow()
+
+        val student = bed.device("phone", "10.0.0.2")
+        val joined = student.sessions.joinByAddress(hosted.address).getOrThrow()
+        bed.advance(500)
+
+        assertFalse(student.assets.has(secretAsset))
+
+        val secretMsg = GameMessage.Secret(
+            round = 1,
+            name = "Cat",
+            picture = ObjectPicture.Asset(secretAsset),
+        )
+        val me = student.sessions.observeBoardSession(joined.id).first().localPeerId
+        hostedGameRef?.send(me, secretMsg)
+
+        awaitUntil(bed, "the drawer downloads the secret picture") {
+            student.assets.has(secretAsset)
+        }
+        assertTrue(student.assets.has(secretAsset))
+        assertTrue(bed.assetLog.any { it.startsWith("get phone") && it.contains(secretAsset.value.take(8)) })
     }
 }

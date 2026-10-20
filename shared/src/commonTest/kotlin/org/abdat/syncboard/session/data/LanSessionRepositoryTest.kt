@@ -23,6 +23,7 @@ import org.abdat.syncboard.session.domain.SessionError
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionNotice
 import org.abdat.syncboard.session.domain.SessionRole
+import org.abdat.syncboard.session.domain.SessionKind
 
 /** `LanSessionRepository` over the in-memory frame network, through the real codec (task 5.6). */
 class LanSessionRepositoryTest {
@@ -148,5 +149,43 @@ class LanSessionRepositoryTest {
         assertEquals(1, host.board(board).items.size)
         assertEquals(after.board(again.boardId).items, host.board(board).items)
         assertTrue(outbox.load(again.boardId).isEmpty())
+    }
+
+    @Test
+    fun `game board stays out of the library`() = runTest {
+        val bed = LanTestbed(this)
+        val host = bed.device("laptop", "10.0.0.1")
+        val hosted = host.hostGame().getOrThrow()
+        val student = bed.device("phone", "10.0.0.2")
+        val joined = student.sessions.joinByAddress(hosted.address).getOrThrow()
+        bed.advance(500)
+
+        assertEquals(emptyList(), host.router.observeBoards().first())
+        assertEquals(emptyList(), student.router.observeBoards().first())
+    }
+
+    @Test
+    fun `student joins a game`() = runTest {
+        val bed = LanTestbed(this)
+        val host = bed.device("laptop", "10.0.0.1")
+        val hosted = host.hostGame().getOrThrow()
+        assertEquals(SessionKind.Game, hosted.kind)
+
+        val student = bed.device("phone", "10.0.0.2")
+        val joined = student.sessions.joinByAddress(hosted.address).getOrThrow()
+        assertEquals(SessionKind.Game, joined.kind)
+    }
+
+    @Test
+    fun `older host defaults to board kind`() = runTest {
+        val bed = LanTestbed(this)
+        val host = bed.device("laptop", "10.0.0.1")
+        val board = host.newBoard()
+        val hosted = host.host(board).getOrThrow()
+        assertEquals(SessionKind.Board, hosted.kind)
+
+        val student = bed.device("phone", "10.0.0.2")
+        val joined = student.sessions.joinByAddress(hosted.address).getOrThrow()
+        assertEquals(SessionKind.Board, joined.kind)
     }
 }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -15,7 +16,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
@@ -39,15 +42,18 @@ import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.ErrorCode
 import org.abdat.syncboard.session.domain.FloodGuard
+import org.abdat.syncboard.session.domain.GameMessage
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.LivePreviews
 import org.abdat.syncboard.session.domain.LiveStroke
+import org.abdat.syncboard.session.domain.ObjectPicture
 import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.PeerCursor
 import org.abdat.syncboard.session.domain.ReadOnlyReason
 import org.abdat.syncboard.session.domain.ReconnectPolicy
 import org.abdat.syncboard.session.domain.RejectReason
+import org.abdat.syncboard.session.domain.SessionKind
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionNotice
 import org.abdat.syncboard.session.domain.SyncMessage
@@ -129,7 +135,30 @@ class StudentSession(
     /** Media being downloaded, or given up on until the next reconnect (asset-transfer spec). */
     val assetFetches: StateFlow<Map<AssetId, AssetFetchState>> = fetcher?.states ?: MutableStateFlow(emptyMap())
 
+    private val _kind = MutableStateFlow(SessionKind.Board)
+    val kind: StateFlow<SessionKind> = _kind.asStateFlow()
+
+    private val _gameState = MutableStateFlow<GameMessage.State?>(null)
+    val gameState: StateFlow<GameMessage.State?> = _gameState.asStateFlow()
+
+    private val _gameSecret = MutableStateFlow<GameMessage.Secret?>(null)
+    val gameSecret: StateFlow<GameMessage.Secret?> = _gameSecret.asStateFlow()
+
+    private val _gameEvents = MutableSharedFlow<GameMessage>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    val gameMessages: Flow<GameMessage> = merge(
+        _gameState.filterNotNull(),
+        _gameSecret.filterNotNull(),
+        _gameEvents,
+    )
+
     @kotlin.concurrent.Volatile private var link: SyncLink? = null
+
+    /** Sends a game message (guess, clear) directly to the link, never through the outbox (design D6). */
+    suspend fun sendGame(message: GameMessage) {
+        link?.send(SyncMessage.Game(message))
+    }
+
     private val outgoingLive = mutableListOf<LiveEvent>()
     private val liveLock = Mutex()
     private var job: Job? = null
@@ -175,6 +204,7 @@ class StudentSession(
             link = null
             when (end) {
                 End.Dropped -> {
+                    _gameSecret.value = null
                     offlineSince = offlineSince ?: now()
                     if (_status.value is ConnectionStatus.Live) {
                         offlineSince = now()
@@ -242,13 +272,22 @@ class StudentSession(
                 is SyncMessage.Welcome -> {
                     if (boards.applyWelcome(message) == Outcome.Ok) {
                         welcomed = true
+                        _kind.value = message.kind
                         _peers.value = message.peers.map { it.copy(isLocal = it.id == me) }
                         _status.value = ConnectionStatus.Live(message.peers.size)
                         val token = message.assetToken
                         val address = lastAddress
                         launch { sendChanges(link, address, token) }
                         launch { sendLiveTicks(link) }
-                        fetcher?.let { launch { it.run(address, token, boards.observeBoard(boards.boardId).map { board -> board.items }) } }
+                        fetcher?.let {
+                            val wanted = combine(
+                                boards.observeBoard(boards.boardId).map { board -> board.items.mapNotNullTo(LinkedHashSet()) { it.assetId } },
+                                _gameSecret.map { it?.picture?.let { p -> (p as? ObjectPicture.Asset)?.id } },
+                            ) { boardAssets, secretAsset ->
+                                if (secretAsset != null) boardAssets + secretAsset else boardAssets
+                            }
+                            launch { it.run(address, token, wanted) }
+                        }
                         true
                     } else {
                         false
@@ -310,6 +349,15 @@ class StudentSession(
             val t = now()
             previewLock.withLock { message.events.filter { it.from != me }.forEach { previews.onEvent(it, t) } }
             publishLive()
+            true
+        }
+        is SyncMessage.Game -> {
+            when (val gm = message.message) {
+                is GameMessage.State -> _gameState.value = gm
+                is GameMessage.Secret -> _gameSecret.value = gm
+                is GameMessage.Feed, is GameMessage.Close -> _gameEvents.tryEmit(gm)
+                is GameMessage.Guess, is GameMessage.ClearRequest -> Unit
+            }
             true
         }
         else -> true

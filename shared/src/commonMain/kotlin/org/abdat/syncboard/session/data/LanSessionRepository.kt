@@ -41,6 +41,8 @@ import org.abdat.syncboard.session.application.AssetClient
 import org.abdat.syncboard.session.application.AssetGate
 import org.abdat.syncboard.session.application.DeviceRepository
 import org.abdat.syncboard.session.application.EmptySessionDirectory
+import org.abdat.syncboard.session.application.HostGameHooks
+import org.abdat.syncboard.session.application.HostedGame
 import org.abdat.syncboard.session.application.HostingKeepAlive
 import org.abdat.syncboard.session.application.NoAdvertising
 import org.abdat.syncboard.session.application.OutboxStore
@@ -54,6 +56,7 @@ import org.abdat.syncboard.session.domain.BoardSession
 import org.abdat.syncboard.session.domain.ChangeLog
 import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.DisplayName
+import org.abdat.syncboard.session.domain.GameMessage
 import org.abdat.syncboard.session.domain.HostPreview
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.LiveStroke
@@ -63,6 +66,7 @@ import org.abdat.syncboard.session.domain.ReconnectPolicy
 import org.abdat.syncboard.session.domain.RejectReason
 import org.abdat.syncboard.session.domain.Session
 import org.abdat.syncboard.session.domain.SessionError
+import org.abdat.syncboard.session.domain.SessionKind
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionName
 import org.abdat.syncboard.session.domain.SessionNotice
@@ -196,6 +200,73 @@ class LanSessionRepository(
         Result.success(session)
     }
 
+    @OptIn(ExperimentalUuidApi::class)
+    override suspend fun hostGame(name: SessionName, pin: SessionPin?, attach: (HostedGame) -> HostGameHooks): Result<Session> = lifecycle.withLock {
+        if (active.value is Joined) return@withLock Result.failure(SessionError.NotHost())
+        leaveActive()
+        val sessionId = SessionId(Uuid.random().toString())
+        val me = settings.peerId()
+        val device = devices.localDevice()
+        val sessionScope = childScope()
+        val writer = SessionWriter(dispatcher)
+        val boardId = BoardId(InMemoryBoardRepository.SESSION_BOARD_PREFIX + sessionId.value)
+        val gameBoardRepo = InMemoryBoardRepository(now, seed = false)
+        val boards = HostBoardRepository(gameBoardRepo, boardId, me, ChangeLog(limits), writer, sessionScope, limits)
+        var host: HostSession? = null
+        val gate = assets?.let { store ->
+            object : AssetGate {
+                override suspend fun access(token: String) = host?.assetAccess(token)
+                override suspend fun tryUpload(peer: PeerId) = host?.tryUpload(peer) ?: false
+                override suspend fun read(id: AssetId) = store.get(id)
+                override suspend fun store(bytes: ByteArray, type: MediaType) {
+                    store.put(bytes, type)
+                }
+            }
+        }
+        val health = object : HealthInfo {
+            override val sessionId = sessionId.value
+            override val sessionName = name.value
+            override fun participants(): Int = host?.peers?.value?.size ?: 1
+            override val pinRequired = pin != null
+            override val assets: AssetGate? = gate
+        }
+        val server = try {
+            hostTransport(health).start(limits)
+        } catch (e: CancellationException) {
+            sessionScope.cancel()
+            throw e
+        } catch (e: Exception) {
+            sessionScope.cancel()
+            return@withLock Result.failure(e)
+        }
+        val hostPeer = Peer(me, device.name, SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = true)
+        host = HostSession(
+            server, boards, hostPeer, studentsCanDraw = false, pin = pin, writer = writer, scope = sessionScope, now = now, limits = limits,
+            useCases = HostUseCases.over(boards, assets = assets),
+            kind = SessionKind.Game,
+        )
+        val hooks = attach(host.asHostedGame())
+        host.hooks = hooks
+        host.start()
+        router.activate(boardId, boards)
+        val session = Session(
+            id = sessionId,
+            name = name,
+            hostName = device.name,
+            participantCount = 0,
+            address = device.address.copy(port = server.port),
+            boardId = boardId,
+            studentsCanDraw = false,
+            kind = SessionKind.Game,
+            otherAddresses = device.otherAddresses.map { it.copy(port = server.port) },
+        )
+        val advertisement = advertiser.advertise(session, pinRequired = pin != null)
+        val students = host.peers.map { (it.size - 1).coerceAtLeast(0) }.stateIn(sessionScope, SharingStarted.Eagerly, 0)
+        keepAlive.start(name, students) { scope.launch { leave(sessionId) } }
+        active.value = Hosting(session, me, sessionScope, host, boards, advertisement, pin)
+        Result.success(session)
+    }
+
     // ---- joining ----
 
     /**
@@ -270,6 +341,7 @@ class LanSessionRepository(
             address = address,
             boardId = boardId,
             studentsCanDraw = peers.firstOrNull { it.id == me }?.canDraw ?: true,
+            kind = student.kind.value,
         )
         active.value = Joined(session, me, sessionScope, student)
         return Result.success(session)
@@ -280,6 +352,7 @@ class LanSessionRepository(
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeActiveSession(): Flow<Session?> = active.map { it?.session }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeBoardSession(sessionId: SessionId): Flow<BoardSession> = active.flatMapLatest { current ->
         when {
             current == null || current.session.id != sessionId -> emptyFlow()
@@ -328,6 +401,16 @@ class LanSessionRepository(
             is Joined -> current.student.sendLive(event)
             null -> Unit
         }
+    }
+
+    override suspend fun sendGame(sessionId: SessionId, message: GameMessage) {
+        val current = (active.value as? Joined)?.takeIf { it.session.id == sessionId } ?: return
+        current.student.sendGame(message)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeGame(sessionId: SessionId): Flow<GameMessage> = active.flatMapLatest { current ->
+        if (current is Joined && current.session.id == sessionId) current.student.gameMessages else emptyFlow()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

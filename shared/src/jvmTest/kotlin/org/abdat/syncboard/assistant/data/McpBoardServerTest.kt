@@ -42,10 +42,16 @@ import org.abdat.syncboard.board.application.EditContext
 import org.abdat.syncboard.board.application.ObserveBoardUseCase
 import org.abdat.syncboard.board.application.UpdateItemUseCase
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
+import org.abdat.syncboard.board.data.SqlDelightAssetStore
 import org.abdat.syncboard.board.domain.LatexFormula
+import org.abdat.syncboard.game.application.ActiveGame
+import org.abdat.syncboard.game.application.GameTools
+import org.abdat.syncboard.game.data.SqlDelightGameDecks
 import org.abdat.syncboard.grapher.application.ParseExpressionUseCase
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.latex.application.ValidateLatexUseCase
+import org.abdat.syncboard.storage.SyncBoardDatabase
+import org.abdat.syncboard.storage.inMemoryDriver
 
 /** The MCP server over real sockets on 127.0.0.1 (mcp-server spec, task 5.7). */
 class McpBoardServerTest {
@@ -53,6 +59,7 @@ class McpBoardServerTest {
     private val board = BoardId("b")
     private val boards = InMemoryBoardRepository(now = { 0L }, seed = false)
     private val policy = AiPolicy()
+    private val guard = AiGuard(policy) { 0L }
     private val tools = BoardTools(
         targets = { ActiveBoard.Target(board, EditContext(board, canEdit = true), live = false, null, null) },
         observeBoard = ObserveBoardUseCase(boards),
@@ -62,11 +69,16 @@ class McpBoardServerTest {
         validateLatex = ValidateLatexUseCase(),
         parseExpression = ParseExpressionUseCase(),
         measurer = JvmItemMeasurer(),
-        guard = AiGuard(policy) { 0L },
+        guard = guard,
         journal = AiEditJournal(policy) { 0L },
         policy = policy,
     )
-    private val server = McpBoardServer(tools, version = "test", now = { 42L })
+    private val db = SyncBoardDatabase(inMemoryDriver())
+    private val assetStore = SqlDelightAssetStore(db, now = { 0L })
+    private val activeGame = ActiveGame()
+    private val gameDecks = SqlDelightGameDecks(db, assetStore, activeGame = activeGame, now = { 0L })
+    private val gameTools = GameTools(gameDecks, activeGame, guard)
+    private val server = McpBoardServer(tools, gameTools, version = "test", now = { 42L })
     private val token = server.newToken()
     private val client = HttpClient(CIO) { expectSuccess = false }
 
@@ -100,7 +112,7 @@ class McpBoardServerTest {
         """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"$name","arguments":$arguments}}"""
 
     @Test
-    fun `initialize then tools list shows the eight board tools`() = running { port ->
+    fun `Tools listed`() = running { port ->
         val init = rpc(port, initialize)
         assertEquals(HttpStatusCode.OK, init.status)
         val result = Json.parseToJsonElement(init.bodyAsText()).jsonObject["result"]!!.jsonObject
@@ -108,9 +120,35 @@ class McpBoardServerTest {
         assertTrue("get_board" in result["instructions"]!!.jsonPrimitive.content)
 
         val list = rpc(port, """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")
-        val names = Json.parseToJsonElement(list.bodyAsText()).jsonObject["result"]!!.jsonObject["tools"]!!.jsonArray
-            .map { it.jsonObject["name"]!!.jsonPrimitive.content }
-        assertEquals(listOf("get_board", "add_text", "add_latex", "add_graph", "add_shape", "add_items", "move_item", "delete_item"), names)
+        val toolsArray = Json.parseToJsonElement(list.bodyAsText()).jsonObject["result"]!!.jsonObject["tools"]!!.jsonArray
+        val names = toolsArray.map { it.jsonObject["name"]!!.jsonPrimitive.content }
+        val expected = listOf(
+            "get_board", "add_text", "add_latex", "add_graph", "add_shape", "add_items", "move_item", "delete_item",
+            "list_game_decks", "get_game_deck", "create_game_deck", "add_game_objects", "remove_game_objects", "delete_game_deck", "get_game",
+        )
+        assertEquals(expected, names)
+        for (toolObj in toolsArray) {
+            assertTrue(toolObj.jsonObject.containsKey("inputSchema"), "Missing inputSchema for ${toolObj.jsonObject["name"]}")
+        }
+    }
+
+    @Test
+    fun `create_game_deck creates a custom deck over HTTP and is the last call`() = running { port ->
+        val response = rpc(
+            port,
+            call("create_game_deck", """{"name":"Planets","objects":[{"name":"Mars","emoji":"🔴"}]}"""),
+        )
+        val text = response.bodyAsText()
+        assertTrue("deck-" in text && "isError" !in text, text)
+        assertEquals("create_game_deck", server.lastCall.value?.tool)
+
+        val resultJson = Json.parseToJsonElement(text).jsonObject["result"]!!.jsonObject
+        val content = resultJson["content"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content
+        assertTrue(content.startsWith("deck-"))
+
+        val deckObjects = gameDecks.objects(content)
+        assertEquals(1, deckObjects?.size)
+        assertEquals("Mars", deckObjects?.single()?.name)
     }
 
     @Test

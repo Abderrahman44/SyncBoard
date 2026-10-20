@@ -38,19 +38,28 @@ import org.abdat.syncboard.assistant.application.McpEndpoint
 import org.abdat.syncboard.assistant.application.McpServerState
 import org.abdat.syncboard.assistant.application.ToolCall
 import org.abdat.syncboard.assistant.domain.McpToken
+import org.abdat.syncboard.game.application.GameTools
 
 /**
- * The local MCP server (mcp-server spec, design D3–D5, D16): stateless Streamable HTTP at `/mcp`
+ * The local MCP server (mcp-server spec, design D3–D5, D12, D16): stateless Streamable HTTP at `/mcp`
  * on 127.0.0.1 only, separate from the session server. Every request passes, in order, the
  * `Origin` check (403), the bearer token (401) and the body limit (413) before the SDK reads it.
  * Nothing else is served, so the OAuth discovery paths answer 404.
  */
 class McpBoardServer(
     tools: BoardTools,
+    gameTools: GameTools? = null,
     private val version: String,
     private val now: () -> Long,
     private val log: (String) -> Unit = {},
 ) : McpEndpoint {
+
+    constructor(
+        tools: BoardTools,
+        version: String,
+        now: () -> Long,
+        log: (String) -> Unit = {},
+    ) : this(tools, null, version, now, log)
 
     private val mutableState = MutableStateFlow<McpServerState>(McpServerState.Off)
     override val state: StateFlow<McpServerState> = mutableState.asStateFlow()
@@ -59,6 +68,7 @@ class McpBoardServer(
     override val lastCall: StateFlow<ToolCall?> = mutableLastCall.asStateFlow()
 
     private val definitions = McpBoardTools(tools, onCall = { mutableLastCall.value = ToolCall(it, now()) }, log = log)
+    private val gameDefinitions = gameTools?.let { McpGameTools(it, onCall = { mutableLastCall.value = ToolCall(it, now()) }, log = log) }
     private val lifecycle = Mutex()
     private var server: EmbeddedServer<*, *>? = null
     private val random = SecureRandom()
@@ -138,7 +148,7 @@ class McpBoardServer(
         }
         mcpStatelessStreamableHttp(path = PATH) {
             Server(Implementation("syncboard", version, title = "SyncBoard"), ServerOptions(ServerCapabilities(tools = ServerCapabilities.Tools())), INSTRUCTIONS) {
-                addTools(definitions.all)
+                addTools(definitions.all + (gameDefinitions?.all ?: emptyList()))
             }
         }
     }

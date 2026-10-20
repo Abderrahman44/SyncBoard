@@ -21,6 +21,19 @@ import org.abdat.syncboard.assistant.data.SqlDelightAssistantSettings
 import org.abdat.syncboard.assistant.domain.AiPolicy
 import org.abdat.syncboard.assistant.presentation.AssistantSettingsViewModel
 import org.abdat.syncboard.board.data.PlatformSoundProbe
+import org.abdat.syncboard.board.domain.AssetLimits
+import org.abdat.syncboard.game.domain.GameLimits
+import org.abdat.syncboard.game.application.ActiveGame
+import org.abdat.syncboard.game.application.GameHostUseCases
+import org.abdat.syncboard.game.application.GameTools
+import org.abdat.syncboard.game.application.HostGameUseCase
+import org.abdat.syncboard.game.application.ObserveGameUseCase
+import org.abdat.syncboard.game.application.RequestClearUseCase
+import org.abdat.syncboard.game.application.SendGuessUseCase
+import org.abdat.syncboard.game.data.SqlDelightGameDecks
+import org.abdat.syncboard.game.data.SqlDelightGameSettings
+import org.abdat.syncboard.game.presentation.GameScreenUseCases
+import org.abdat.syncboard.game.presentation.GameViewModel
 import org.abdat.syncboard.app.DeepLinkInbox
 import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.app.flushInBackground
@@ -172,8 +185,24 @@ class AppGraph(
         )
     }
 
+    // Game services
+    val activeGame = ActiveGame()
+    val gameDecks = SqlDelightGameDecks(
+        database,
+        assets,
+        PlatformImageProcessor(AssetLimits(maxImageDimension = GameLimits.PICTURE_MAX_DIMENSION)),
+        activeGame,
+        now = now,
+    )
+    val gameSettings = SqlDelightGameSettings(database, gameDecks, appScope)
+    val hostGameUseCase = HostGameUseCase(sessions, gameDecks, gameSettings, activeGame, now = now)
+    val observeGameUseCase = ObserveGameUseCase(sessions, activeGame, now = now)
+    val sendGuessUseCase = SendGuessUseCase(sessions, activeGame)
+    val requestClearUseCase = RequestClearUseCase(sessions, activeGame)
+    val gameHostUseCases = GameHostUseCases(activeGame, gameSettings, RemovePeerUseCase(sessions))
+
     /** Unused images and sounds go at start and after a board is deleted, never while one is open. */
-    private val collectAssets = CollectUnusedAssetsUseCase(boards, library, assets)
+    private val collectAssets = CollectUnusedAssetsUseCase(boards, library, assets, decks = gameDecks)
 
     init {
         appScope.launch {
@@ -188,8 +217,9 @@ class AppGraph(
     private val validateLatex = ValidateLatexUseCase()
     private val parseExpression = ParseExpressionUseCase()
 
-    // Board tools for AI agents on this computer (board-tools and mcp-server specs).
+    // Board and game tools for AI agents on this computer (board-tools, game-tools and mcp-server specs).
     private val aiPolicy = AiPolicy()
+    private val aiGuard = AiGuard(aiPolicy, now)
     private val activeBoard = ActiveBoard(sessions, appScope)
     private val aiJournal = AiEditJournal(aiPolicy, now)
     private val assistantSettings = SqlDelightAssistantSettings(database, appScope)
@@ -202,11 +232,16 @@ class AppGraph(
         validateLatex = validateLatex,
         parseExpression = parseExpression,
         measurer = platform.assistant?.measurer ?: ItemMeasurer.Estimating,
-        guard = AiGuard(aiPolicy, now),
+        guard = aiGuard,
         journal = aiJournal,
         policy = aiPolicy,
     )
-    private val mcpEndpoint: McpEndpoint? = platform.assistant?.endpoint?.invoke(boardTools)
+    val gameTools = GameTools(
+        decks = gameDecks,
+        activeGame = activeGame,
+        guard = aiGuard,
+    )
+    private val mcpEndpoint: McpEndpoint? = platform.assistant?.endpoint?.invoke(boardTools, gameTools)
 
     init {
         mcpEndpoint?.let { McpServerController(assistantSettings, it).launchIn(appScope) }
@@ -262,9 +297,33 @@ class AppGraph(
         nearby = nearbyPreference,
         deepLinks = DeepLinkInbox.links,
         onDeepLinkHandled = DeepLinkInbox::consume,
+        hostGame = hostGameUseCase,
     )
 
     fun boardViewModel(route: Route.Board) = BoardViewModel(route, boardUseCases, navigator)
+
+    fun gameViewModel(route: Route.Game) = GameViewModel(
+        route = route,
+        useCases = GameScreenUseCases(
+            observeGame = observeGameUseCase,
+            sendGuess = sendGuessUseCase,
+            requestClear = requestClearUseCase,
+            gameHost = gameHostUseCases,
+            observeBoard = ObserveBoardUseCase(boards),
+            observeBoardSession = ObserveBoardSessionUseCase(sessions),
+            observeLiveStrokes = ObserveLiveStrokesUseCase(sessions),
+            sendLiveEvent = SendLiveEventUseCase(sessions),
+            observeNotices = ObserveSessionNoticesUseCase(sessions),
+            addItem = addItem,
+            eraseItems = EraseItemsUseCase(boards),
+            applyEdit = ApplyEditUseCase(boards),
+            leaveSession = LeaveSessionUseCase(sessions),
+            decks = gameDecks,
+            assets = assets,
+        ),
+        navigator = navigator,
+        now = now,
+    )
 
     fun latexEditorViewModel() = LatexEditorViewModel(validateLatex, InsertFormulaUseCase(validateLatex, addItem))
 

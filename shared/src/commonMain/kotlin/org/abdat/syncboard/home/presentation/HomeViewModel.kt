@@ -42,11 +42,13 @@ import org.abdat.syncboard.session.application.HostSessionUseCase
 import org.abdat.syncboard.session.application.JoinByAddressUseCase
 import org.abdat.syncboard.session.application.JoinSessionUseCase
 import org.abdat.syncboard.session.application.PreviewHostUseCase
+import org.abdat.syncboard.game.application.HostGameUseCase
 import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
 import org.abdat.syncboard.session.domain.InvalidPin
 import org.abdat.syncboard.session.domain.RejectReason
 import org.abdat.syncboard.session.domain.Session
 import org.abdat.syncboard.session.domain.SessionError
+import org.abdat.syncboard.session.domain.SessionKind
 import org.abdat.syncboard.session.domain.SessionName
 import org.abdat.syncboard.session.domain.SessionPin
 
@@ -75,6 +77,7 @@ class HomeViewModel(
     /** `syncboard://` links from the OS, untrusted (design D8); [onDeepLinkHandled] takes each one once. */
     deepLinks: StateFlow<String?> = MutableStateFlow(null),
     private val onDeepLinkHandled: (String) -> Unit = {},
+    private val hostGame: HostGameUseCase? = null,
 ) : ViewModel() {
 
     /** State owned by this screen; everything else is derived from the domain flows. */
@@ -85,6 +88,7 @@ class HomeViewModel(
         val isManualJoinOpen: Boolean = false,
         val manualJoin: ManualJoinUi = ManualJoinUi(),
         val hostForm: HostFormUi? = null,
+        val hostGameForm: HostGameFormUi? = null,
         val rename: RenameBoardUi? = null,
         val deleteConfirmation: DeleteBoardUi? = null,
         val pendingExport: ExportedBoard? = null,
@@ -145,6 +149,7 @@ class HomeViewModel(
             isManualJoinOpen = local.isManualJoinOpen,
             manualJoin = local.manualJoin,
             hostForm = local.hostForm,
+            hostGameForm = local.hostGameForm,
             rename = local.rename,
             deleteConfirmation = local.deleteConfirmation,
             pendingExport = local.pendingExport,
@@ -181,6 +186,18 @@ class HomeViewModel(
             is HomeAction.StudentsCanDrawChanged -> updateHostForm { it.copy(studentsCanDraw = action.enabled) }
             is HomeAction.HostPinEnabledChanged -> updateHostForm { it.copy(pinEnabled = action.enabled, pin = "", pinError = null) }
             is HomeAction.HostPinChanged -> updateHostForm { it.copy(pin = digits(action.pin), pinError = null) }
+            HomeAction.OpenHostGameForm -> local.update { it.copy(hostGameForm = HostGameFormUi()) }
+            HomeAction.DismissHostGameForm -> local.update { it.copy(hostGameForm = null) }
+            is HomeAction.HostGameNameChanged -> local.update { state ->
+                state.copy(hostGameForm = state.hostGameForm?.copy(name = action.name, nameError = null))
+            }
+            is HomeAction.HostGamePinEnabledChanged -> local.update { state ->
+                state.copy(hostGameForm = state.hostGameForm?.copy(pinEnabled = action.enabled, pin = if (action.enabled) state.hostGameForm.pin else "", pinError = null))
+            }
+            is HomeAction.HostGamePinChanged -> local.update { state ->
+                state.copy(hostGameForm = state.hostGameForm?.copy(pin = digits(action.pin), pinError = null))
+            }
+            HomeAction.SubmitHostGame -> submitHostGame()
             is HomeAction.PromptPinChanged -> local.update { state ->
                 state.copy(pinPrompt = state.pinPrompt?.copy(pin = digits(action.pin)))
             }
@@ -270,7 +287,7 @@ class HomeViewModel(
             joinSession(sessionId)
                 .onSuccess { session ->
                     setJoinStatus(sessionId, JoinStatus.Idle)
-                    navigator.navigate(Route.Board(session.boardId, session.id))
+                    navigator.navigate(routeFor(session))
                 }
                 .onFailure { error ->
                     if (needsPin(error, pinSent = false)) {
@@ -315,7 +332,7 @@ class HomeViewModel(
                     local.update {
                         it.copy(pinPrompt = null, joinLink = null, returnTo = null, isManualJoinOpen = false, manualJoin = ManualJoinUi())
                     }
-                    navigator.navigate(Route.Board(session.boardId, session.id))
+                    navigator.navigate(routeFor(session))
                 }
                 .onFailure { error ->
                     if (error is SessionError.PinRequired || (error as? SessionError.Rejected)?.reason == RejectReason.BAD_PIN) {
@@ -361,7 +378,7 @@ class HomeViewModel(
             joinByAddress(input)
                 .onSuccess { session ->
                     local.update { it.copy(isManualJoinOpen = false, manualJoin = ManualJoinUi()) }
-                    navigator.navigate(Route.Board(session.boardId, session.id))
+                    navigator.navigate(routeFor(session))
                 }
                 .onFailure { error ->
                     if (needsPin(error, pinSent = false)) {
@@ -401,7 +418,7 @@ class HomeViewModel(
             hostSession(form.name, form.studentsCanDraw, form.boardId, pin = form.pin.takeIf { form.pinEnabled })
                 .onSuccess { session ->
                     local.update { it.copy(hostForm = null) }
-                    navigator.navigate(Route.Board(session.boardId, session.id))
+                    navigator.navigate(routeFor(session))
                 }
                 .onFailure { error ->
                     updateHostForm {
@@ -410,6 +427,47 @@ class HomeViewModel(
                 }
         }
     }
+
+    private fun submitHostGame() {
+        val form = local.value.hostGameForm ?: return
+        if (form.isStarting) return
+        val pinError = if (form.pinEnabled) (SessionPin.parse(form.pin).exceptionOrNull() as? InvalidPin)?.reason else null
+        val nameError = (SessionName.parse(form.name).exceptionOrNull() as? InvalidText)?.reason
+        if (nameError != null || pinError != null) {
+            local.update { state ->
+                state.copy(hostGameForm = state.hostGameForm?.copy(nameError = nameError, pinError = pinError))
+            }
+            return
+        }
+        val hostGameUseCase = hostGame ?: return
+        local.update { state -> state.copy(hostGameForm = state.hostGameForm?.copy(isStarting = true)) }
+        viewModelScope.launch {
+            hostGameUseCase(form.name, form.pin.takeIf { form.pinEnabled })
+                .onSuccess { session ->
+                    local.update { it.copy(hostGameForm = null) }
+                    navigator.navigate(routeFor(session))
+                }
+                .onFailure { error ->
+                    local.update { state ->
+                        state.copy(
+                            hostGameForm = state.hostGameForm?.copy(
+                                isStarting = false,
+                                nameError = (error as? InvalidText)?.reason,
+                                pinError = (error as? InvalidPin)?.reason,
+                                error = error.message,
+                            )
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun routeFor(session: Session): Route =
+        if (session.kind == SessionKind.Game) {
+            Route.Game(session.id, session.boardId)
+        } else {
+            Route.Board(session.boardId, session.id)
+        }
 
     /**
      * A join link never connects by itself (design D8): Home shows what the host reports about
@@ -445,7 +503,7 @@ class HomeViewModel(
             joinByAddress(link.address.toString())
                 .onSuccess { session ->
                     local.update { it.copy(joinLink = null, returnTo = null) }
-                    navigator.navigate(Route.Board(session.boardId, session.id))
+                    navigator.navigate(routeFor(session))
                 }
                 .onFailure { error ->
                     if (needsPin(error, pinSent = false)) {

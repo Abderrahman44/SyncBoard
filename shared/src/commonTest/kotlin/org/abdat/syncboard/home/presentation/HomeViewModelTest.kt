@@ -45,9 +45,26 @@ import org.abdat.syncboard.session.application.PreviewHostUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
+import org.abdat.syncboard.game.application.ActiveGame
+import org.abdat.syncboard.game.application.GameDecks
+import org.abdat.syncboard.game.application.GameSettingsStore
+import org.abdat.syncboard.game.application.HostGameUseCase
+import org.abdat.syncboard.game.data.BuiltInDecks
+import org.abdat.syncboard.game.domain.Deck
+import org.abdat.syncboard.game.domain.DeckSummary
+import org.abdat.syncboard.game.domain.GameObject
+import org.abdat.syncboard.game.domain.GameSettings
+import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.InvalidPin
 import org.abdat.syncboard.session.domain.SessionError
 import org.abdat.syncboard.session.domain.Session
+import org.abdat.syncboard.session.domain.SessionKind
+import org.abdat.syncboard.session.domain.SessionName
 import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.RejectReason
 import org.abdat.syncboard.session.application.SessionRepository
@@ -55,6 +72,36 @@ import org.abdat.syncboard.kernel.HostAddress
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
+
+    private class FakeGameSettingsStore(initial: GameSettings = GameSettings()) : GameSettingsStore {
+        private val _settings = MutableStateFlow(initial)
+        override val settings: StateFlow<GameSettings> = _settings.asStateFlow()
+        override suspend fun update(settings: GameSettings) { _settings.value = settings }
+        override suspend fun setRounds(rounds: Int) { _settings.value = _settings.value.copy(rounds = rounds) }
+        override suspend fun setSeconds(seconds: Int) { _settings.value = _settings.value.copy(seconds = seconds) }
+        override suspend fun setDeck(deckId: String) { _settings.value = _settings.value.copy(deck = deckId) }
+        override suspend fun setHostPlays(hostPlays: Boolean) { _settings.value = _settings.value.copy(hostPlays = hostPlays) }
+    }
+
+    private class FakeGameDecks : GameDecks {
+        override fun observeDecks(): Flow<List<DeckSummary>> = flowOf(BuiltInDecks.all.map {
+            DeckSummary(it.id, it.name, it.objects.size, it.isBuiltIn)
+        })
+        override suspend fun objects(id: String): List<GameObject>? =
+            BuiltInDecks.get(id)?.objects
+        override suspend fun getDeck(id: String): Deck? =
+            BuiltInDecks.get(id)
+        override suspend fun create(name: String, objects: List<GameObject>): Result<Deck> =
+            Result.failure(UnsupportedOperationException())
+        override suspend fun addObjects(deckId: String, newObjects: List<GameObject>): Result<Deck> =
+            Result.failure(UnsupportedOperationException())
+        override suspend fun removeObjects(deckId: String, keys: Set<String>): Result<Deck> =
+            Result.failure(UnsupportedOperationException())
+        override suspend fun delete(deckId: String): Result<Unit> =
+            Result.failure(UnsupportedOperationException())
+        override suspend fun importImage(bytes: ByteArray): Result<String> =
+            Result.failure(UnsupportedOperationException())
+    }
 
     private val navigator = Navigator()
     private val boards = InMemoryBoardRepository(now = { 0L })
@@ -67,12 +114,25 @@ class HomeViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     /** [joinFailure], when set, is what every join by address fails with (the fake only knows "unreachable"). */
-    private fun TestScope.viewModel(joinFailure: Throwable? = null): HomeViewModel {
+    private fun TestScope.viewModel(
+        joinFailure: Throwable? = null,
+        sessionOverride: SessionRepository? = null,
+    ): HomeViewModel {
         val devices = FakeDeviceRepository("Test device")
         val fake = FakeSessionRepository(devices, now = { 0L }, FakeSessionRepository.Timing(dropAfterMillis = 1_000_000_000))
-        val sessions: SessionRepository = if (joinFailure == null) fake else object : SessionRepository by fake {
+        val sessions: SessionRepository = sessionOverride ?: if (joinFailure == null) fake else object : SessionRepository by fake {
             override suspend fun joinByAddress(address: HostAddress, pin: SessionPin?): Result<Session> = Result.failure(joinFailure)
         }
+        val activeGame = ActiveGame()
+        val decks = FakeGameDecks()
+        val settingsStore = FakeGameSettingsStore()
+        val hostGame = HostGameUseCase(
+            sessions = sessions,
+            decks = decks,
+            settingsStore = settingsStore,
+            activeGame = activeGame,
+            now = { 0L },
+        )
         val viewModel = HomeViewModel(
             observeNearbySessions = ObserveNearbySessionsUseCase(FakeDiscoveryRepository(stepMillis = 10)),
             observeBoards = ObserveBoardsUseCase(boards),
@@ -90,6 +150,7 @@ class HomeViewModelTest {
                 import = ImportBoardUseCase(files, boards, cpu = Dispatchers.Main),
             ),
             navigator = navigator,
+            hostGame = hostGame,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         runCurrent()
@@ -425,5 +486,58 @@ class HomeViewModelTest {
     fun `the host form never prints the pin`() {
         assertFalse("4821" in HostFormUi(name = "x", pinEnabled = true, pin = "4821").toString())
         assertFalse("4821" in PinPromptUi(JoinTarget.Address("a"), null, pin = "4821").toString())
+    }
+
+    @Test
+    fun `open a lobby on a phone navigates to Game route`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenHostGameForm)
+        runCurrent()
+        assertNotNull(viewModel.state.value.hostGameForm)
+        assertEquals("Draw & Guess", viewModel.state.value.hostGameForm?.name)
+        viewModel.onAction(HomeAction.SubmitHostGame)
+        advanceTimeBy(1_000)
+        runCurrent()
+        val route = assertIs<Route.Game>(navigator.current)
+        assertNotNull(route.sessionId)
+        assertNotNull(route.boardId)
+        assertNull(viewModel.state.value.hostGameForm)
+    }
+
+    @Test
+    fun `student joins a game from Nearby navigates to Game route`() = runTest {
+        val devices = FakeDeviceRepository("Test device")
+        val fake = FakeSessionRepository(devices, now = { 0L }, FakeSessionRepository.Timing(dropAfterMillis = 1_000_000_000))
+        val gameSession = Session(
+            id = SessionId("game-1"),
+            name = SessionName.parse("Draw & Guess Party").getOrThrow(),
+            hostName = DisplayName.parse("Host").getOrThrow(),
+            participantCount = 2,
+            address = HostAddress("192.168.1.100", 8080),
+            boardId = BoardId("board-game-1"),
+            kind = SessionKind.Game,
+        )
+        val customSessions = object : SessionRepository by fake {
+            override suspend fun join(sessionId: SessionId, pin: SessionPin?): Result<Session> {
+                return if (sessionId == gameSession.id) Result.success(gameSession) else fake.join(sessionId, pin)
+            }
+        }
+        val viewModel = viewModel(sessionOverride = customSessions)
+        viewModel.onAction(HomeAction.Join(gameSession.id))
+        runCurrent()
+        val route = assertIs<Route.Game>(navigator.current)
+        assertEquals(gameSession.id, route.sessionId)
+        assertEquals(gameSession.boardId, route.boardId)
+    }
+
+    @Test
+    fun `older host with Board kind navigates to Board route`() = runTest {
+        val viewModel = viewModel()
+        advanceTimeBy(100)
+        viewModel.onAction(HomeAction.Join(SessionId("physics-2b")))
+        advanceTimeBy(1_500)
+        runCurrent()
+        val route = assertIs<Route.Board>(navigator.current)
+        assertEquals(SessionId("physics-2b"), route.sessionId)
     }
 }

@@ -80,6 +80,19 @@ data class HostFormUi(
         "HostFormUi(name=$name, studentsCanDraw=$studentsCanDraw, nameError=$nameError, isStarting=$isStarting, boardId=$boardId, pinEnabled=$pinEnabled, pin=***, pinError=$pinError)"
 }
 
+data class HostGameFormUi(
+    val name: String = "Draw & Guess",
+    val pinEnabled: Boolean = false,
+    val pin: String = "",
+    val nameError: InvalidText.Reason? = null,
+    val pinError: InvalidPin.Reason? = null,
+    val isStarting: Boolean = false,
+    val error: String? = null,
+) {
+    override fun toString(): String =
+        "HostGameFormUi(name=$name, pinEnabled=$pinEnabled, pin=***, nameError=$nameError, pinError=$pinError, isStarting=$isStarting, error=$error)"
+}
+
 /** The Rename dialog. [title] is the text being edited, not yet validated. */
 data class RenameBoardUi(
     val boardId: BoardId,
@@ -127,6 +140,8 @@ data class HomeUiState(
     val manualJoin: ManualJoinUi = ManualJoinUi(),
     /** Non-null while the Host sheet (Compact) or dialog (Expanded) is open. */
     val hostForm: HostFormUi? = null,
+    /** Non-null while the Host Draw & Guess game sheet or dialog is open. */
+    val hostGameForm: HostGameFormUi? = null,
     val rename: RenameBoardUi? = null,
     val deleteConfirmation: DeleteBoardUi? = null,
     /** A file ready to hand to the save dialog or share sheet; cleared with [HomeAction.ExportHandled]. */
@@ -156,6 +171,13 @@ sealed interface HomeAction {
     data class StudentsCanDrawChanged(val enabled: Boolean) : HomeAction
     data class HostPinEnabledChanged(val enabled: Boolean) : HomeAction
     data class HostPinChanged(val pin: String) : HomeAction
+    // Host Draw & Guess game
+    data object OpenHostGameForm : HomeAction
+    data object DismissHostGameForm : HomeAction
+    data class HostGameNameChanged(val name: String) : HomeAction
+    data class HostGamePinEnabledChanged(val enabled: Boolean) : HomeAction
+    data class HostGamePinChanged(val pin: String) : HomeAction
+    data object SubmitHostGame : HomeAction
     data class PromptPinChanged(val pin: String) : HomeAction
     data object SubmitPin : HomeAction
     data object CancelPin : HomeAction

@@ -63,6 +63,9 @@ fun AppRoot(shell: AppShellViewModel) {
                     latexViewModel = { viewModel { graph.latexEditorViewModel() } },
                     grapherViewModel = { viewModel { graph.grapherViewModel() } },
                 )
+                is Route.Game -> org.abdat.syncboard.game.ui.GameScreen(
+                    viewModel = viewModel { graph.gameViewModel(route) },
+                )
             }
         }
     }

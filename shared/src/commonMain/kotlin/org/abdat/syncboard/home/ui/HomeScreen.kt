@@ -145,6 +145,9 @@ fun HomeScreenContent(state: HomeUiState, onAction: (HomeAction) -> Unit = {}, o
     state.hostForm?.let { form ->
         HostSession(form, state.device, layoutMode, onAction)
     }
+    state.hostGameForm?.let { form ->
+        HostGameSession(form, state.device, layoutMode, onAction)
+    }
     state.rename?.let { RenameBoardDialog(it, onAction) }
     state.deleteConfirmation?.let { DeleteBoardDialog(it, onAction) }
     // The PIN prompt takes the join link's place while it is open (design D6).
@@ -160,6 +163,7 @@ private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit, onIm
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppMark(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp))
+                SbIconButton(SbIcons.Palette, "Draw & Guess", { onAction(HomeAction.OpenHostGameForm) }, size = 48.dp)
                 TopBarMenu(state.isImporting, onImport, onConnectAi)
             }
             SegmentedTabs(
@@ -246,6 +250,7 @@ private fun Sidebar(state: HomeUiState, onAction: (HomeAction) -> Unit, onConnec
         AppMark(Modifier.padding(bottom = 20.dp))
         NavItem("My boards", SbIcons.Grid, state.boards.size, state.tab == HomeTab.MyBoards) { onAction(HomeAction.SelectTab(HomeTab.MyBoards)) }
         NavItem("Nearby", SbIcons.Wifi, state.sessions.size, state.tab == HomeTab.Nearby) { onAction(HomeAction.SelectTab(HomeTab.Nearby)) }
+        NavItem("Draw & Guess", SbIcons.Palette, count = null, selected = false, role = Role.Button) { onAction(HomeAction.OpenHostGameForm) }
         Spacer(Modifier.weight(1f))
         onConnectAi?.let { NavItem("Connect AI", SbIcons.Link, count = null, selected = false, role = Role.Button, onClick = it) }
         Row(

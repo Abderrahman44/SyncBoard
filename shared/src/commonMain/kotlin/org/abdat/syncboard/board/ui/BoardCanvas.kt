@@ -102,6 +102,7 @@ fun BoardCanvas(
     /** An item the canvas must not draw: the text open in the editor, which draws it instead. */
     hiddenItemId: ItemId? = null,
     media: CanvasMedia = CanvasMedia.None,
+    viewportLocked: Boolean = false,
 ) {
     val colors = SyncBoardTheme.colors
     val typography = SyncBoardTheme.typography
@@ -116,6 +117,7 @@ fun BoardCanvas(
     val currentOptions by rememberUpdatedState(options)
     val currentCanEdit by rememberUpdatedState(canEdit)
     val currentCallbacks by rememberUpdatedState(callbacks)
+    val currentViewportLocked by rememberUpdatedState(viewportLocked)
 
     Canvas(
         modifier
@@ -127,6 +129,7 @@ fun BoardCanvas(
                             event.changes.firstOrNull()?.let { currentCallbacks.onPointerMoved(viewport.toWorld(it.position)) }
                         }
                         if (event.type != PointerEventType.Scroll) continue
+                        if (currentViewportLocked) continue
                         val change = event.changes.first()
                         val delta = change.scrollDelta
                         val keys = event.keyboardModifiers
@@ -157,7 +160,7 @@ fun BoardCanvas(
                     val tool = currentTool
                     val isDrawingTool = tool == Tool.Pen || tool == Tool.Shapes || tool == Tool.Eraser
                     val mode = when {
-                        isPanOverride() || tool == Tool.Pan || buttons.isTertiaryPressed -> GestureMode.Pan
+                        isPanOverride() || tool == Tool.Pan || buttons.isTertiaryPressed -> if (currentViewportLocked) GestureMode.TapOrPan else GestureMode.Pan
                         isDrawingTool && currentCanEdit -> GestureMode.Draw
                         else -> GestureMode.TapOrPan
                     }
@@ -173,6 +176,10 @@ fun BoardCanvas(
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed && it.type == PointerType.Touch }
                         if (!stylus && fingers >= 2) {
+                            if (currentViewportLocked) {
+                                event.changes.forEach { it.consume() }
+                                continue
+                            }
                             if (drawing) {
                                 preview.clear()
                                 cb.onGestureEnd()
@@ -214,11 +221,11 @@ fun BoardCanvas(
                         travelled += delta.getDistance()
                         when (mode) {
                             GestureMode.Pan -> {
-                                viewport.panBy(delta)
+                                if (!currentViewportLocked) viewport.panBy(delta)
                                 change.consume()
                             }
                             GestureMode.TapOrPan -> if (travelled > touchSlop) {
-                                viewport.panBy(delta)
+                                if (!currentViewportLocked) viewport.panBy(delta)
                                 change.consume()
                             }
                             GestureMode.Draw -> {

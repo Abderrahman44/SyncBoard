@@ -29,6 +29,8 @@ import org.abdat.syncboard.board.domain.ShapeKind
 import org.abdat.syncboard.board.domain.StrokeWidth
 import org.abdat.syncboard.board.presentation.BoardAction
 import org.abdat.syncboard.board.presentation.BoardUiState
+import org.abdat.syncboard.board.presentation.ViewOnlyReason
+import org.abdat.syncboard.session.domain.SessionRole
 import org.abdat.syncboard.board.presentation.MediaKind
 import org.abdat.syncboard.board.presentation.Tool
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
@@ -78,7 +80,7 @@ internal fun CompactBoardChrome(
                 PeersCluster(state, onAction, maxAvatars = 2, compact = true)
             }
         }
-        BoardBanners(state, Modifier.align(Alignment.TopCenter).padding(top = 72.dp, start = 12.dp, end = 12.dp))
+        BoardBanners(state, onAction, Modifier.align(Alignment.TopCenter).padding(top = 72.dp, start = 12.dp, end = 12.dp))
         AnimatedVisibility(visible && state.toolbar.canRedo, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 84.dp), enter, exit) {
             FloatingSurface {
                 SbIconButton(SbIcons.Redo, "Redo", { onAction(BoardAction.Redo) }, size = 48.dp)
@@ -113,7 +115,7 @@ internal fun ExpandedBoardChrome(
         if (state.role != null) {
             PeersCluster(state, onAction, Modifier.align(Alignment.TopEnd).padding(16.dp))
         }
-        BoardBanners(state, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
+        BoardBanners(state, onAction, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
         ToolRail(Modifier.align(Alignment.CenterStart).padding(start = 16.dp)) {
             ToolButtons(state, LayoutMode.Expanded, onAction, onPickMedia)
             ToolDivider(vertical = false)
@@ -260,10 +262,21 @@ private fun PeersCluster(
     }
 }
 
-/** Quiet status, loud problems: the banner appears only after 2 s offline (app-screens spec). */
+/**
+ * Quiet status, loud problems: the banner appears only after 2 s offline (app-screens spec). Once
+ * the host is gone for good, it offers the student a copy instead (participant-copy spec).
+ */
 @Composable
-private fun BoardBanners(state: BoardUiState, modifier: Modifier = Modifier) {
-    if (state.showOfflineBanner) {
+private fun BoardBanners(state: BoardUiState, onAction: (BoardAction) -> Unit, modifier: Modifier = Modifier) {
+    if (state.viewOnlyReason == ViewOnlyReason.SessionEnded && state.role == SessionRole.Student) {
+        WarningBanner(
+            "Session ended — the board stays here, view only",
+            SbIcons.Info,
+            modifier.widthIn(max = 520.dp),
+        ) {
+            SbButton("Save a copy", { onAction(BoardAction.SaveCopy) }, style = ButtonStyle.Secondary)
+        }
+    } else if (state.showOfflineBanner) {
         WarningBanner(
             "Offline — your edits are saved and will sync when reconnected",
             SbIcons.WifiOff,

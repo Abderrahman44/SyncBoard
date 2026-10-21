@@ -118,4 +118,31 @@ class HostRulesTest {
         assertEquals(Refuse(ErrorCode.NOT_APPLICABLE), check(alice, BoardChange.Update(id(), stroke("x"))))
         assertEquals(Refuse(ErrorCode.NOT_APPLICABLE), check(alice, BoardChange.Remove(id(), ItemId("gone"))))
     }
+
+    @Test
+    fun `text from a modified client is locked in game session`() {
+        val gameRules = HostRules(kind = SessionKind.Game)
+        val drawer = student("alice", canDraw = true)
+        val textChange = BoardChange.Add(id(drawer), text("hack"), null)
+        assertEquals(Refuse(ErrorCode.LOCKED), check(drawer, textChange, rules = gameRules))
+    }
+
+    @Test
+    fun `strokes and removals from drawer are accepted in game session`() {
+        val gameRules = HostRules(kind = SessionKind.Game)
+        val drawer = student("alice", canDraw = true)
+        val strokeChange = BoardChange.Add(id(drawer), stroke("s"), null)
+        assertEquals(Accept, check(drawer, strokeChange, rules = gameRules))
+
+        val removeChange = BoardChange.Remove(id(drawer, n = 2), existing.id)
+        assertEquals(Accept, check(drawer, removeChange, rules = gameRules))
+    }
+
+    @Test
+    fun `board sessions accept text from students`() {
+        val boardRules = HostRules(kind = SessionKind.Board)
+        val student = student("alice", canDraw = true)
+        val textChange = BoardChange.Add(id(student), text("hello"), null)
+        assertEquals(Accept, check(student, textChange, rules = boardRules))
+    }
 }

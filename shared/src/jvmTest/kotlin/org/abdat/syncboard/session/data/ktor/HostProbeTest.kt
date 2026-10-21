@@ -6,7 +6,9 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.session.data.HostHealth
@@ -44,6 +46,28 @@ class HostProbeTest {
             h.close()
             client.close()
         }
+    }
+
+    @Test
+    fun `a host with a pin says so`() = runBlocking {
+        val h = LoopbackHarness(pin = "4821")
+        try {
+            h.startHost()
+            assertTrue(client.probe(h.address, 3_000).getOrThrow().pinRequired)
+        } finally {
+            h.close()
+            client.close()
+        }
+    }
+
+    @Test
+    fun `an older host without the pin field needs no pin`() = webServer(200, """{"pv":$PROTOCOL_VERSION,"sid":"s","name":"Old","n":3}""") { port ->
+        assertEquals(HostHealth(PROTOCOL_VERSION, "s", "Old", 3, pinRequired = false), client.probe(HostAddress("127.0.0.1", port), 2_000).getOrThrow())
+    }
+
+    @Test
+    fun `a pin field that is not a boolean counts as no pin`() = webServer(200, """{"pv":$PROTOCOL_VERSION,"sid":"s","name":"Odd","n":3,"pin":"yes"}""") { port ->
+        assertFalse(client.probe(HostAddress("127.0.0.1", port), 2_000).getOrThrow().pinRequired)
     }
 
     @Test

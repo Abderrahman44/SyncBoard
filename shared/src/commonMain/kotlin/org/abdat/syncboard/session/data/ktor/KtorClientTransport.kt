@@ -20,6 +20,8 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.io.readByteArray
 import kotlinx.io.readString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -83,7 +85,10 @@ class KtorClientTransport(
         return body?.let(::parseHealth)?.let { Result.success(it) } ?: Result.failure(SessionError.NotSyncBoard(address))
     }
 
-    /** Null unless [body] is the `/health` object: an int `pv`, string `sid` and `name`, an int `n`. */
+    /**
+     * Null unless [body] is the `/health` object: an int `pv`, string `sid` and `name`, an int `n`.
+     * `pin` is true only when it is the JSON `true`; an older host leaves it out (lan-transport spec).
+     */
     private fun parseHealth(body: String): HostHealth? = try {
         val json = Json.parseToJsonElement(body).jsonObject
         HostHealth(
@@ -91,6 +96,7 @@ class KtorClientTransport(
             sessionId = json.getValue("sid").jsonPrimitive.takeIf { it.isString }!!.content,
             sessionName = json.getValue("name").jsonPrimitive.takeIf { it.isString }!!.content,
             participants = json.getValue("n").jsonPrimitive.int,
+            pinRequired = (json["pin"] as? JsonPrimitive)?.booleanOrNull == true,
         )
     } catch (_: Exception) {
         null

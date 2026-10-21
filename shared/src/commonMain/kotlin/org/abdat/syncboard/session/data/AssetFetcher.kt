@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -41,12 +42,12 @@ class AssetFetcher(
      * Fetches over one link until it is cancelled with that link. Each link starts afresh, so what
      * failed before is tried again after a reconnect.
      */
-    suspend fun run(address: HostAddress, token: String, boards: Flow<List<CanvasItem>>) = coroutineScope {
+    suspend fun run(address: HostAddress, token: String, wantedIds: Flow<Iterable<AssetId>>) = coroutineScope {
         _states.value = emptyMap()
         val slots = Semaphore(limits.studentConcurrentFetches)
         val seen = HashSet<AssetId>()
-        boards.collect { items ->
-            for (id in items.mapNotNullTo(LinkedHashSet()) { it.assetId }) {
+        wantedIds.collect { ids ->
+            for (id in ids) {
                 if (!seen.add(id) || store.has(id)) continue
                 set(id, AssetFetchState.Fetching)
                 launch { slots.withPermit { fetch(address, token, id) } }

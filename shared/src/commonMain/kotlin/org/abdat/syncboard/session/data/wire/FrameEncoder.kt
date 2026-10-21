@@ -39,5 +39,5 @@ class FrameEncoder(
 
     /** Messages one instance of which goes to many links. Acks, errors and welcomes are per peer. */
     private fun isShared(message: SyncMessage): Boolean =
-        message is SyncMessage.Op || message is SyncMessage.Presence || message is SyncMessage.LiveBatch
+        message is SyncMessage.Op || message is SyncMessage.Presence || message is SyncMessage.LiveBatch || message is SyncMessage.Game
 }

@@ -73,6 +73,28 @@ class SessionAdmissionTest {
     }
 
     @Test
+    fun `a hello without a pin to a pin session is rejected`() = runTest {
+        val h = SyncHarness(this, seed = 1, pin = "4821").apply { startHost() }
+        val raw = h.RawPeer("nopin").connect().hello(pin = null)
+        assertEquals(SyncMessage.Reject(RejectReason.BAD_PIN), raw.last<SyncMessage.Reject>())
+    }
+
+    @Test
+    fun `the pin never reaches the log`() = runTest {
+        val h = SyncHarness(this, seed = 1, pin = "4821").apply { startHost() }
+        val s = h.addStudent("good")
+        h.advance(1_000)
+        h.RawPeer("guess").connect().hello(pin = "0000")
+        h.net.disconnect("good")
+        h.advance(6_000)
+        assertIs<ConnectionStatus.Live>(s.session!!.status.value)
+        h.host.remove(PeerId("good"))
+        assertTrue(h.events.isNotEmpty())
+        assertTrue(h.events.none { "4821" in it }, "the PIN was logged")
+        assertTrue(h.events.none { "0000" in it }, "a wrong PIN was logged")
+    }
+
+    @Test
     fun `a student with the pin joins`() = runTest {
         val h = SyncHarness(this, seed = 1, pin = "4821").apply { startHost() }
         val s = h.addStudent()

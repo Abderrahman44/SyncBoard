@@ -1,0 +1,64 @@
+-- Game decks and objects for Draw & Guess (design D11, game-decks spec).
+CREATE TABLE game_deck (
+  id        TEXT NOT NULL PRIMARY KEY,
+  name      TEXT NOT NULL,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE TABLE game_object (
+  deckId   TEXT NOT NULL REFERENCES game_deck(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  name     TEXT NOT NULL,
+  aliases  TEXT NOT NULL,
+  emoji    TEXT,
+  asset    TEXT,
+  PRIMARY KEY (deckId, position)
+);
+
+selectAllDecksWithCount:
+SELECT game_deck.id, game_deck.name, game_deck.createdAt, count(game_object.position) AS objectCount
+FROM game_deck
+LEFT JOIN game_object ON game_deck.id = game_object.deckId
+GROUP BY game_deck.id
+ORDER BY game_deck.name COLLATE NOCASE ASC;
+
+selectDeckById:
+SELECT id, name, createdAt
+FROM game_deck
+WHERE id = ?;
+
+selectObjectsForDeck:
+SELECT deckId, position, name, aliases, emoji, asset
+FROM game_object
+WHERE deckId = ?
+ORDER BY position ASC;
+
+insertDeck:
+INSERT INTO game_deck(id, name, createdAt)
+VALUES (?, ?, ?);
+
+insertObject:
+INSERT INTO game_object(deckId, position, name, aliases, emoji, asset)
+VALUES (?, ?, ?, ?, ?, ?);
+
+deleteDeck:
+DELETE FROM game_deck
+WHERE id = ?;
+
+deleteObjectsForDeck:
+DELETE FROM game_object
+WHERE deckId = ?;
+
+deleteObject:
+DELETE FROM game_object
+WHERE deckId = ? AND position = ?;
+
+countObjectsForDeck:
+SELECT count(*)
+FROM game_object
+WHERE deckId = ?;
+
+allReferencedAssets:
+SELECT DISTINCT asset
+FROM game_object
+WHERE asset IS NOT NULL;

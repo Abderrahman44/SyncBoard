@@ -22,9 +22,21 @@ import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.Point
 import org.abdat.syncboard.session.application.RawFrame
+import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.ErrorCode
+import org.abdat.syncboard.session.domain.FeedEntry
+import org.abdat.syncboard.session.domain.FeedEntryKind
+import org.abdat.syncboard.session.domain.GameMessage
+import org.abdat.syncboard.session.domain.GamePhase
+import org.abdat.syncboard.session.domain.GameSettingsWire
+import org.abdat.syncboard.session.domain.ObjectPicture
+import org.abdat.syncboard.session.domain.PublicGameState
 import org.abdat.syncboard.session.domain.RejectReason
+import org.abdat.syncboard.session.domain.RevealInfo
+import org.abdat.syncboard.session.domain.RoundOutcome
+import org.abdat.syncboard.session.domain.ScoreLine
 import org.abdat.syncboard.session.domain.Seq
+import org.abdat.syncboard.session.domain.SessionKind
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionRole
 import org.abdat.syncboard.session.domain.SyncMessage
@@ -100,7 +112,7 @@ class WireProtocolTest {
         assertEquals(listOf("BAD_PIN", "VERSION_MISMATCH", "SESSION_FULL", "REMOVED", "SESSION_ENDED"), RejectReason.entries.map { it.name })
         assertEquals(listOf("LOCKED", "INVALID", "TOO_LARGE", "RATE_LIMITED", "NOT_APPLICABLE"), ErrorCode.entries.map { it.name })
         assertEquals(
-            setOf("hello", "welcome", "snapshot_chunk", "reject", "op", "ack", "error", "presence", "control", "live", "hb"),
+            setOf("hello", "welcome", "snapshot_chunk", "reject", "op", "ack", "error", "presence", "control", "live", "hb", "game"),
             WireType.all,
         )
     }
@@ -265,5 +277,182 @@ class WireProtocolTest {
     fun `a forged live sender is dropped`() {
         val live = hostReads("""{"type":"live","pv":1,"events":[{"from":"someone-else","kind":"cursor","x":1,"y":2}]}""").message()
         assertEquals(SyncMessage.Live(org.abdat.syncboard.session.domain.LiveEvent.Cursor(Point(1f, 2f))), live)
+    }
+
+    // ---- game protocol tests ----
+
+    @Test
+    fun `golden guess`() {
+        val guess = SyncMessage.Game(GameMessage.Guess("zebra"))
+        assertEquals(
+            """{"type":"game","pv":2,"kind":"guess","text":"zebra"}""",
+            encode(guess),
+        )
+    }
+
+    @Test
+    fun `golden secret`() {
+        val secret = SyncMessage.Game(GameMessage.Secret(round = 0, name = "giraffe", picture = ObjectPicture.Emoji("🦒")))
+        assertEquals(
+            """{"type":"game","pv":2,"kind":"secret","name":"giraffe","emoji":"🦒"}""",
+            encode(secret),
+        )
+    }
+
+    @Test
+    fun `golden game welcome`() {
+        val welcome = SyncMessage.Welcome(
+            role = SessionRole.Student,
+            canDraw = false,
+            presenceSlot = 1,
+            peers = emptyList(),
+            title = org.abdat.syncboard.board.domain.BoardTitle.UNTITLED,
+            seq = Seq.ZERO,
+            catchUp = SyncMessage.CatchUp.Changes(emptyList()),
+            assetToken = "0123456789abcdef0123456789abcdef",
+            kind = SessionKind.Game,
+        )
+        val text = codec.encode(mapper.welcomeHead(welcome, 0))
+        assertTrue(text.contains(""""kind":"game""""))
+    }
+
+    @Test
+    fun `round trip for every GameMessage`() {
+        val settings = GameSettingsWire(rounds = 8, seconds = 60, deck = "builtin-en", hostPlays = true)
+        val score = ScoreLine(PeerId("p1"), DisplayName.parse("Ada").getOrThrow(), 100, true)
+        val feedEntry = FeedEntry(FeedEntryKind.Guessed, PeerId("p1"), "Ada guessed it!")
+
+        // 1. State - Lobby
+        val stateLobby = SyncMessage.Game(
+            GameMessage.State(
+                PublicGameState(
+                    phase = GamePhase.Lobby,
+                    settings = settings,
+                    scores = listOf(score),
+                    feed = listOf(feedEntry),
+                )
+            )
+        )
+        assertEquals(stateLobby, studentReads(encode(stateLobby)).message())
+
+        // 2. State - Round
+        val stateRound = SyncMessage.Game(
+            GameMessage.State(
+                PublicGameState(
+                    phase = GamePhase.Round,
+                    settings = settings,
+                    round = 1,
+                    remaining = 45000L,
+                    drawer = PeerId("p1"),
+                    hint = "_ _ _ _",
+                    scores = listOf(score),
+                    feed = listOf(feedEntry),
+                )
+            )
+        )
+        assertEquals(stateRound, studentReads(encode(stateRound)).message())
+
+        // 3. State - Reveal
+        val revealInfo = RevealInfo(
+            name = "giraffe",
+            picture = ObjectPicture.Emoji("🦒"),
+            outcome = RoundOutcome.Guessed,
+            guesser = PeerId("p1"),
+            points = 88,
+            drawerPoints = 50,
+        )
+        val stateReveal = SyncMessage.Game(
+            GameMessage.State(
+                PublicGameState(
+                    phase = GamePhase.Reveal,
+                    settings = settings,
+                    round = 1,
+                    remaining = 5000L,
+                    scores = listOf(score),
+                    feed = listOf(feedEntry),
+                    reveal = revealInfo,
+                )
+            )
+        )
+        assertEquals(stateReveal, studentReads(encode(stateReveal)).message())
+
+        // 4. State - Podium
+        val statePodium = SyncMessage.Game(
+            GameMessage.State(
+                PublicGameState(
+                    phase = GamePhase.Podium,
+                    settings = settings,
+                    round = 8,
+                    scores = listOf(score),
+                    feed = listOf(feedEntry),
+                )
+            )
+        )
+        assertEquals(statePodium, studentReads(encode(statePodium)).message())
+
+        // 5. Feed
+        val feed = SyncMessage.Game(GameMessage.Feed(feedEntry))
+        assertEquals(feed, studentReads(encode(feed)).message())
+
+        // 6. Secret (with round, with asset, with emoji, with none)
+        val secretEmoji = SyncMessage.Game(GameMessage.Secret(round = 2, name = "giraffe", picture = ObjectPicture.Emoji("🦒")))
+        assertEquals(secretEmoji, studentReads(encode(secretEmoji)).message())
+
+        val assetId = AssetId.of("photo".encodeToByteArray())
+        val secretAsset = SyncMessage.Game(GameMessage.Secret(round = 3, name = "camera", picture = ObjectPicture.Asset(assetId)))
+        assertEquals(secretAsset, studentReads(encode(secretAsset)).message())
+
+        val secretNone = SyncMessage.Game(GameMessage.Secret(round = 4, name = "wind", picture = null))
+        assertEquals(secretNone, studentReads(encode(secretNone)).message())
+
+        // 7. Close
+        val close = SyncMessage.Game(GameMessage.Close("girafe is close!"))
+        assertEquals(close, studentReads(encode(close)).message())
+
+        // 8. Guess (Student -> Host)
+        val guess = SyncMessage.Game(GameMessage.Guess("elephant"))
+        assertEquals(guess, hostReads(encode(guess)).message())
+
+        // 9. ClearRequest (Student -> Host)
+        val clear = SyncMessage.Game(GameMessage.ClearRequest)
+        assertEquals(clear, hostReads(encode(clear)).message())
+    }
+
+    @Test
+    fun `secret sent to the host is invalid and link stays open`() {
+        val secretFrame = """{"type":"game","pv":2,"kind":"secret","name":"giraffe","emoji":"🦒"}"""
+        val result = hostReads(secretFrame)
+        assertEquals(ErrorCode.INVALID, result.code())
+    }
+
+    @Test
+    fun `unknown kind in welcome maps to Board`() {
+        val welcomeWithQuiz = """{"type":"welcome","pv":2,"role":"Student","canDraw":true,"slot":1,"peers":[],"title":"Algebra","seq":0,"catchUp":"board","count":0,"assetToken":"0123456789abcdef0123456789abcdef","kind":"quiz"}"""
+        val pass = studentReads(welcomeWithQuiz) as GateResult.Pass
+        val head = pass.inbound as Inbound.WelcomeHead
+        assertEquals(SessionKind.Board, head.welcome.kind)
+    }
+
+    @Test
+    fun `an unknown game kind is ignored without reply`() {
+        val unknownGameFrame = """{"type":"game","pv":2,"kind":"dance","tempo":120}"""
+        assertEquals(GateResult.Drop, hostReads(unknownGameFrame))
+        assertEquals(GateResult.Drop, studentReads(unknownGameFrame))
+    }
+
+    @Test
+    fun `an older decoder ignores the game type`() {
+        val olderCodec = ProtocolCodec()
+        val olderGate = InboundGate(codec = olderCodec)
+        // If older build did not have "game" in WireType.all:
+        class PreGameCodec : ProtocolCodec() {
+            override fun decode(text: String): Decoded {
+                val decoded = super.decode(text)
+                return if (decoded is Decoded.Message && decoded.msg is GameMsg) Decoded.UnknownType("game") else decoded
+            }
+        }
+        val preGameGate = InboundGate(codec = PreGameCodec())
+        val stateFrame = """{"type":"game","pv":2,"kind":"state","phase":"lobby"}"""
+        assertEquals(GateResult.Drop, preGameGate.screen(frame(stateFrame), LinkSide.Student))
     }
 }

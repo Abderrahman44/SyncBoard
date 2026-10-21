@@ -66,4 +66,42 @@ class EditHistoryTest {
         history.clear()
         assertFalse(history.canRedo)
     }
+
+    @Test
+    fun `grouped edits merge into one step until another edit closes the group`() {
+        val history = EditHistory()
+        history.recordGrouped(added(1), group = 7)
+        history.recordGrouped(added(2), group = 7)
+        history.record(added(3))
+        history.recordGrouped(added(4), group = 7)
+        assertEquals(added(4), history.undo())
+        assertEquals(added(3), history.undo())
+        assertEquals(BoardEdit.Batch(listOf(added(1), added(2))), history.undo())
+        assertNull(history.undo())
+    }
+
+    @Test
+    fun `a new group starts a new step and a batch is flattened when merged`() {
+        val history = EditHistory()
+        history.recordGrouped(BoardEdit.Batch(listOf(added(1), added(2))), group = 1)
+        history.recordGrouped(added(3), group = 1)
+        history.recordGrouped(added(4), group = 2)
+        assertEquals(added(4), history.undo())
+        assertEquals(BoardEdit.Batch(listOf(added(1), added(2), added(3))), history.undo())
+    }
+
+    @Test
+    fun `undo closes the group and grouped steps count toward the depth`() {
+        val history = EditHistory(limit = 2)
+        history.recordGrouped(added(1), group = 1)
+        history.undo()
+        history.recordGrouped(added(2), group = 1)
+        assertEquals(added(2), history.undo())
+        history.recordGrouped(added(3), group = 1)
+        history.recordGrouped(added(4), group = 2)
+        history.recordGrouped(added(5), group = 3)
+        assertEquals(added(5), history.undo())
+        assertEquals(added(4), history.undo())
+        assertNull(history.undo())
+    }
 }

@@ -19,6 +19,7 @@ import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.Point
 import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.Peer
+import org.abdat.syncboard.session.domain.PresenceChange
 import org.abdat.syncboard.session.domain.SessionRole
 
 /**
@@ -125,6 +126,15 @@ data class BoardUiState(
     val viewOnlyReason: ViewOnlyReason? = null,
     /** The text box being typed into; the canvas skips drawing its item meanwhile (text-editing spec). */
     val textEdit: TextEditState? = null,
+    /** The session default for students; the host's "Students can draw" switch (session-moderation spec). */
+    val studentsCanDraw: Boolean = true,
+    /** The session PIN, host only, for the join info. */
+    val sessionPin: String? = null,
+    /** The student the host is asked to confirm removing. */
+    val removeConfirmation: Peer? = null,
+    val isClearConfirmationOpen: Boolean = false,
+    /** "Ada joined", "3 people left": separate from [notice] so it never hides one (presence-notices spec). */
+    val presenceNotice: PresenceChange? = null,
 ) {
     val canEdit: Boolean get() = toolbar.canEdit
     val editContext: EditContext get() = EditContext(boardId, canEdit)
@@ -152,6 +162,9 @@ sealed interface BoardNotice {
 
     /** Some files of a drop were not media; the others were inserted. */
     data class FilesSkipped(val count: Int) : BoardNotice
+
+    /** A student saved the session board to "My boards" (participant-copy spec). */
+    data object CopySaved : BoardNotice
 }
 
 /**
@@ -228,6 +241,17 @@ sealed interface BoardAction {
     data object ClosePanel : BoardAction
     data class SetPeerCanDraw(val peerId: PeerId, val canDraw: Boolean) : BoardAction
 
+    // Moderation (host only) and the participant copy (students)
+    data class SetEveryoneCanDraw(val canDraw: Boolean) : BoardAction
+    data class RequestRemovePeer(val peerId: PeerId) : BoardAction
+    data object ConfirmRemovePeer : BoardAction
+    data object CancelRemovePeer : BoardAction
+    data object RequestClearBoard : BoardAction
+    data object ConfirmClearBoard : BoardAction
+    data object CancelClearBoard : BoardAction
+    data object SaveCopy : BoardAction
+    data object SaveCopyAndLeave : BoardAction
+
     data object CloseStemTool : BoardAction
     data class StemItemInserted(val edit: BoardEdit.Added) : BoardAction
 
@@ -235,6 +259,9 @@ sealed interface BoardAction {
     data object RequestLeave : BoardAction
     data object ConfirmLeave : BoardAction
     data object CancelLeave : BoardAction
+
+    /** The world rectangle now on screen, for board tools (board-tools spec); not an edit. */
+    data class ViewChanged(val visibleArea: Bounds) : BoardAction
 
     /** System back / Esc: closes the innermost overlay first (design D7). */
     data object Back : BoardAction

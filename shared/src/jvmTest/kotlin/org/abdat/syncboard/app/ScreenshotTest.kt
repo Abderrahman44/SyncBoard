@@ -54,6 +54,7 @@ import org.abdat.syncboard.board.presentation.BoardAction
 import org.abdat.syncboard.board.presentation.FakeSoundPlayer
 import org.abdat.syncboard.board.presentation.BoardUseCases
 import org.abdat.syncboard.board.presentation.BoardViewModel
+import org.abdat.syncboard.board.presentation.ModerationUseCases
 import org.abdat.syncboard.board.presentation.StemTool
 import org.abdat.syncboard.board.presentation.Tool
 import org.abdat.syncboard.board.ui.BoardScreen
@@ -89,6 +90,12 @@ import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
 import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
 import org.abdat.syncboard.session.application.ObserveBoardSessionUseCase
 import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
+import org.abdat.syncboard.session.application.ClearBoardUseCase
+import org.abdat.syncboard.session.application.RemovePeerUseCase
+import org.abdat.syncboard.session.application.SaveSessionCopyUseCase
+import org.abdat.syncboard.session.application.SetEveryoneCanDrawUseCase
+import org.abdat.syncboard.session.domain.ReadOnlyReason
+import org.abdat.syncboard.session.domain.SessionRole
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
 import org.jetbrains.skia.EncodedImageFormat
@@ -158,6 +165,37 @@ class ScreenshotTest {
 
             val viewOnly = graph.joinedBoard("linear-algebra")
             snapshot("board-compact-view-only-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(viewOnly) } }
+        }
+    }
+
+    @Test
+    fun `moderation screens`() {
+        for (dark in listOf(false, true)) {
+            val theme = if (dark) "dark" else "light"
+            val graph = Graph()
+            val hosted = graph.hostedBoard(pin = "4821")
+            hosted.onAction(BoardAction.OpenParticipants)
+            snapshot("board-expanded-host-moderation-$theme", 1280, 800, 1f, settleMillis = 2_000) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(hosted) } }
+            snapshot("board-compact-host-moderation-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(hosted) } }
+            hosted.state.value.peers.firstOrNull { it.role == SessionRole.Student }?.let { hosted.onAction(BoardAction.RequestRemovePeer(it.id)) }
+            snapshot("board-compact-remove-dialog-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(hosted) } }
+            hosted.onAction(BoardAction.CancelRemovePeer)
+            hosted.onAction(BoardAction.RequestClearBoard)
+            snapshot("board-expanded-clear-dialog-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(hosted) } }
+
+            val student = graph.joinedBoard("physics-2b")
+            student.onAction(BoardAction.OpenParticipants)
+            snapshot("board-compact-student-panel-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(student) } }
+            student.onAction(BoardAction.RequestLeave)
+            snapshot("board-compact-student-leave-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(student) } }
+
+            val ended = graph.endedBoard("calculus-group")
+            snapshot("board-compact-session-ended-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(ended) } }
+
+            val home = graph.homeViewModel()
+            home.onAction(HomeAction.Join(SessionId("robotics-club")))
+            snapshot("home-compact-pin-prompt-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreen(home) } }
+            snapshot("home-expanded-pin-prompt-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreen(home) } }
         }
     }
 
@@ -278,7 +316,9 @@ class ScreenshotTest {
         private val devices = FakeDeviceRepository("Abderrahmane's ThinkPad")
         private val boards = InMemoryBoardRepository(now)
         private val files = JsonBoardFileCodec()
-        private val sessions = FakeSessionRepository(devices, now, FakeSessionRepository.Timing(hostStartMillis = 0, studentJoinEveryMillis = 300, dropAfterMillis = Long.MAX_VALUE / 4))
+        val sessions = FakeSessionRepository(
+            devices, now, FakeSessionRepository.Timing(hostStartMillis = 0, studentJoinEveryMillis = 300, dropAfterMillis = Long.MAX_VALUE / 4), boards = boards,
+        )
         val assets = InMemoryAssetStore()
         private val addItem = AddItemUseCase(boards, assets = assets)
         private val validate = ValidateLatexUseCase()
@@ -315,6 +355,9 @@ class ScreenshotTest {
                 assets = assets,
                 // Silent: always 0:42 into a 3:10 clip.
                 soundPlayer = FakeSoundPlayer().apply { durationMillis = 190_000; positionMillis = 42_000 },
+                moderation = ModerationUseCases(
+                    SetEveryoneCanDrawUseCase(sessions), RemovePeerUseCase(sessions), ClearBoardUseCase(sessions), SaveSessionCopyUseCase(boards, boards),
+                ),
             ),
             navigator,
         )
@@ -338,8 +381,15 @@ class ScreenshotTest {
             return boardViewModel(Route.Board(session.boardId, session.id))
         }
 
-        fun hostedBoard(): BoardViewModel {
-            val session = runBlocking { HostSessionUseCase(sessions, boards)("Physics 2B", studentsCanDraw = true, boardId = BoardId("kinematics")).getOrThrow() }
+        fun hostedBoard(pin: String? = null): BoardViewModel {
+            val session = runBlocking { HostSessionUseCase(sessions, boards)("Physics 2B", studentsCanDraw = true, boardId = BoardId("kinematics"), pin = pin).getOrThrow() }
+            return boardViewModel(Route.Board(session.boardId, session.id))
+        }
+
+        /** A joined board whose host ended the session: view only, with the "Save a copy" banner. */
+        fun endedBoard(id: String): BoardViewModel {
+            val session = runBlocking { sessions.join(SessionId(id)).getOrThrow() }
+            sessions.setReadOnlyReason(session.id, ReadOnlyReason.HostGone)
             return boardViewModel(Route.Board(session.boardId, session.id))
         }
 

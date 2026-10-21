@@ -20,10 +20,13 @@ import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.ItemId
+import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.application.AssetClient
 import org.abdat.syncboard.session.application.DeviceRepository
 import org.abdat.syncboard.session.application.DownloadResult
+import org.abdat.syncboard.session.application.HostGameHooks
+import org.abdat.syncboard.session.application.HostedGame
 import org.abdat.syncboard.session.application.OutboxStore
 import org.abdat.syncboard.session.application.SessionDirectory
 import org.abdat.syncboard.session.application.SettingsStore
@@ -31,11 +34,14 @@ import org.abdat.syncboard.session.application.UploadResult
 import org.abdat.syncboard.session.data.wire.FramedSyncClientTransport
 import org.abdat.syncboard.session.data.wire.FramedSyncHostTransport
 import org.abdat.syncboard.session.domain.DisplayName
+import org.abdat.syncboard.session.domain.GameMessage
 import org.abdat.syncboard.session.domain.LocalDevice
 import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
+import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.SessionError
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionName
+import org.abdat.syncboard.session.domain.SessionPin
 
 /**
  * Several devices, each with its own `LanSessionRepository`, router and local store, on one
@@ -87,7 +93,7 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
         when {
             address in notSyncBoard -> Result.failure(SessionError.NotSyncBoard(address))
             health == null -> Result.failure(SessionError.HostUnreachable(address))
-            else -> Result.success(HostHealth(versions[address] ?: PROTOCOL_VERSION, health.sessionId, health.sessionName, health.participants()))
+            else -> Result.success(HostHealth(versions[address] ?: PROTOCOL_VERSION, health.sessionId, health.sessionName, health.participants(), health.pinRequired))
         }
     }
 
@@ -135,8 +141,21 @@ class LanTestbed(private val test: TestScope, val limits: SessionLimits = Sessio
 
         suspend fun newBoard(): BoardId = router.createBoard(BoardTitle.UNTITLED)
 
-        suspend fun host(board: BoardId? = null) =
-            sessions.host(SessionName.parse("Algebra").getOrThrow(), studentsCanDraw = true, boardId = board ?: newBoard())
+        suspend fun host(board: BoardId? = null, pin: String? = null) = sessions.host(
+            SessionName.parse("Algebra").getOrThrow(), studentsCanDraw = true, boardId = board ?: newBoard(),
+            pin = pin?.let { SessionPin.parse(it).getOrThrow() },
+        )
+
+        suspend fun hostGame(pin: String? = null, attach: (HostedGame) -> HostGameHooks = { object : HostGameHooks {
+            override fun admitted(peer: Peer) {}
+            override fun left(peerId: PeerId) {}
+            override fun removed(peerId: PeerId) {}
+            override fun received(from: Peer, message: GameMessage) {}
+        } }) = sessions.hostGame(
+            SessionName.parse("Game").getOrThrow(),
+            pin = pin?.let { SessionPin.parse(it).getOrThrow() },
+            attach = attach,
+        )
 
         suspend fun board(id: BoardId): BoardContent = router.observeBoard(id).first()
 

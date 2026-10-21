@@ -50,9 +50,11 @@ sealed interface SyncMessage {
         val catchUp: CatchUp,
         /** This link's key to the host's `/asset` routes: 32 lowercase hex, valid while the link lasts (asset-transfer spec). */
         val assetToken: String,
+        /** The session kind; defaults to [SessionKind.Board]. */
+        val kind: SessionKind = SessionKind.Board,
     ) : SyncMessage {
         override fun toString(): String =
-            "Welcome(role=$role, canDraw=$canDraw, presenceSlot=$presenceSlot, peers=$peers, title=$title, seq=$seq, catchUp=$catchUp, assetToken=***)"
+            "Welcome(role=$role, canDraw=$canDraw, presenceSlot=$presenceSlot, peers=$peers, title=$title, seq=$seq, catchUp=$catchUp, assetToken=***, kind=$kind)"
 
         companion object {
             const val TOKEN_LENGTH = 32
@@ -96,6 +98,9 @@ sealed interface SyncMessage {
 
     /** Host → everyone: the live events of one tick. Lossy. */
     data class LiveBatch(val events: List<TaggedLiveEvent>) : SyncMessage
+
+    /** A game message that rides on the session (design D2, D5). Reliable lane. */
+    data class Game(val message: GameMessage) : SyncMessage
 
     data object Heartbeat : SyncMessage
 }

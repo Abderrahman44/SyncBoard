@@ -28,6 +28,7 @@ import org.abdat.syncboard.board.application.AddItemUseCase
 import org.abdat.syncboard.board.application.ApplyEditUseCase
 import org.abdat.syncboard.board.application.AssetFetchState
 import org.abdat.syncboard.board.application.AssetStore
+import org.abdat.syncboard.board.application.BoardScreenLink
 import org.abdat.syncboard.board.application.DeleteItemUseCase
 import org.abdat.syncboard.board.application.DuplicateItemUseCase
 import org.abdat.syncboard.board.application.EditContext
@@ -56,23 +57,39 @@ import org.abdat.syncboard.kernel.Bounds
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.ItemId
+import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.Point
 import org.abdat.syncboard.kernel.TextRules
+import org.abdat.syncboard.session.application.ClearBoardUseCase
 import org.abdat.syncboard.session.application.LeaveSessionUseCase
 import org.abdat.syncboard.session.application.ObserveAssetFetchesUseCase
 import org.abdat.syncboard.session.application.ObserveBoardSessionUseCase
 import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
 import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
 import org.abdat.syncboard.session.application.SendLiveEventUseCase
+import org.abdat.syncboard.session.application.RemovePeerUseCase
+import org.abdat.syncboard.session.application.SaveSessionCopyUseCase
+import org.abdat.syncboard.session.application.SetEveryoneCanDrawUseCase
 import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
 import org.abdat.syncboard.session.domain.BoardSession
 import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.ErrorCode
 import org.abdat.syncboard.session.domain.LiveEvent
+import org.abdat.syncboard.session.domain.Peer
+import org.abdat.syncboard.session.domain.PresenceChange
+import org.abdat.syncboard.session.domain.PresenceTracker
 import org.abdat.syncboard.session.domain.ReadOnlyReason
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionNotice
 import org.abdat.syncboard.session.domain.SessionRole
+
+/** The host's moderation and the student's copy (session-moderation, participant-copy specs). */
+class ModerationUseCases(
+    val setEveryoneCanDraw: SetEveryoneCanDrawUseCase,
+    val removePeer: RemovePeerUseCase,
+    val clearBoard: ClearBoardUseCase,
+    val saveCopy: SaveSessionCopyUseCase,
+)
 
 /** The board feature's view of the domain, grouped so the ViewModel constructor stays readable. */
 class BoardUseCases(
@@ -97,6 +114,10 @@ class BoardUseCases(
     /** Plays sound cards on this device only; null where there is no audio. */
     val soundPlayer: SoundPlayer? = null,
     val observeAssetFetches: ObserveAssetFetchesUseCase? = null,
+    /** Null where sessions can't be moderated (some previews and tests). */
+    val moderation: ModerationUseCases? = null,
+    /** Board tools follow the open board through this, and hand their edits back for undo. */
+    val screenLink: BoardScreenLink = BoardScreenLink.None,
 )
 
 class BoardViewModel(
@@ -121,6 +142,9 @@ class BoardViewModel(
         /** No student 60 s after hosting started (app-screens: host session flow). */
         val showFirewallHint: Boolean = false,
         val textEdit: TextEditState? = null,
+        val removeConfirmation: Peer? = null,
+        val isClearConfirmationOpen: Boolean = false,
+        val presenceNotice: PresenceChange? = null,
     )
 
     private val local = MutableStateFlow(LocalState())
@@ -188,6 +212,8 @@ class BoardViewModel(
         watchNotices()
         watchHosting()
         watchEditedText()
+        watchPresence()
+        followDelegatedEdits()
     }
 
     /**
@@ -256,10 +282,22 @@ class BoardViewModel(
             is BoardAction.ImportMedia -> importMedia(action)
             // Local playback, not an edit: allowed on read-only boards.
             is BoardAction.SeekSound -> sounds?.seekTo(action.itemId, action.millis)
+            is BoardAction.ViewChanged -> useCases.screenLink.viewed(route.boardId, action.visibleArea)
 
             BoardAction.OpenParticipants -> local.update { it.copy(panel = BoardPanel.Participants, isToolOptionsOpen = false) }
             BoardAction.ClosePanel -> local.update { it.copy(panel = null) }
             is BoardAction.SetPeerCanDraw -> setPeerCanDraw(action)
+            is BoardAction.SetEveryoneCanDraw -> moderate { session, moderation -> moderation.setEveryoneCanDraw(session, action.canDraw) }
+            is BoardAction.RequestRemovePeer -> requestRemove(action.peerId)
+            BoardAction.ConfirmRemovePeer -> confirmRemove()
+            BoardAction.CancelRemovePeer -> local.update { it.copy(removeConfirmation = null) }
+            BoardAction.RequestClearBoard -> if (session.value?.role == SessionRole.Host) {
+                local.update { it.copy(isClearConfirmationOpen = true) }
+            }
+            BoardAction.ConfirmClearBoard -> confirmClear()
+            BoardAction.CancelClearBoard -> local.update { it.copy(isClearConfirmationOpen = false) }
+            BoardAction.SaveCopy -> saveCopy(thenLeave = false)
+            BoardAction.SaveCopyAndLeave -> saveCopy(thenLeave = true)
 
             BoardAction.CloseStemTool -> closeStemTool()
             is BoardAction.StemItemInserted -> {
@@ -308,6 +346,11 @@ class BoardViewModel(
             notice = local.notice,
             viewOnlyReason = viewOnlyReason(session, canEdit),
             textEdit = local.textEdit?.takeIf { canEdit },
+            studentsCanDraw = session?.session?.studentsCanDraw ?: true,
+            sessionPin = session?.pin?.value,
+            removeConfirmation = local.removeConfirmation,
+            isClearConfirmationOpen = local.isClearConfirmationOpen,
+            presenceNotice = local.presenceNotice,
         )
     }
 
@@ -619,6 +662,7 @@ class BoardViewModel(
     /** Everything except typing itself and passive events closes the editor first. */
     private fun commitsTextEdit(action: BoardAction): Boolean = when (action) {
         is BoardAction.TextEditChanged, is BoardAction.PointerMoved, is BoardAction.StrokeProgress, is BoardAction.DoubleTapCanvas, is BoardAction.SeekSound,
+        is BoardAction.ViewChanged,
         BoardAction.DismissNotice, BoardAction.DismissToolOptions, BoardAction.EditSelectedText -> false
         else -> true
     }
@@ -686,6 +730,17 @@ class BoardViewModel(
         syncHistoryFlags()
     }
 
+    /** Edits the user's AI agent made here are the user's own, grouped into answers (board-undo spec). */
+    private fun followDelegatedEdits() {
+        useCases.screenLink.shown(route.boardId, route.sessionId)
+        viewModelScope.launch {
+            useCases.screenLink.delegatedEdits(route.boardId).collect { delegated ->
+                history.recordGrouped(delegated.edit, delegated.group)
+                syncHistoryFlags()
+            }
+        }
+    }
+
     private fun undo() {
         val edit = history.undo() ?: return
         syncHistoryFlags()
@@ -710,11 +765,81 @@ class BoardViewModel(
         viewModelScope.launch { useCases.setPeerDrawingPermission(current, action.peerId, action.canDraw) }
     }
 
+    /** Leaving a session always asks first: it ends the session (host) or drops the board (student). */
     private fun requestLeave() {
-        if (session.value?.role == SessionRole.Host) {
+        if (session.value != null) {
             local.update { it.copy(isLeaveConfirmationOpen = true, panel = null) }
         } else {
             leave()
+        }
+    }
+
+    /** Runs a moderation use case for the current session; the use case refuses a student (design D1). */
+    private fun moderate(block: suspend (BoardSession, ModerationUseCases) -> Unit) {
+        val current = session.value ?: return
+        val moderation = useCases.moderation ?: return
+        viewModelScope.launch { block(current, moderation) }
+    }
+
+    private fun requestRemove(peerId: PeerId) {
+        val current = session.value?.takeIf { it.role == SessionRole.Host } ?: return
+        val peer = current.peers.firstOrNull { it.id == peerId && it.role == SessionRole.Student } ?: return
+        local.update { it.copy(removeConfirmation = peer) }
+    }
+
+    private fun confirmRemove() {
+        val target = local.value.removeConfirmation ?: return
+        local.update { it.copy(removeConfirmation = null) }
+        moderate { current, moderation -> moderation.removePeer(current, target.id) }
+    }
+
+    /** One `Clear` for everyone; the host's undo history gets it as one step (design D4). */
+    private fun confirmClear() {
+        local.update { it.copy(isClearConfirmationOpen = false, selectedId = null) }
+        moderate { current, moderation ->
+            moderation.clearBoard(current).getOrNull()?.let(::record)
+        }
+    }
+
+    /** Saves the session board to "My boards" (participant-copy spec), then leaves if asked to. */
+    private fun saveCopy(thenLeave: Boolean) {
+        val current = session.value ?: return
+        val save = useCases.moderation?.saveCopy ?: return
+        viewModelScope.launch {
+            textCommit?.join()
+            save(current)
+            if (thenLeave) leave() else local.update { it.copy(notice = BoardNotice.CopySaved) }
+        }
+    }
+
+    /**
+     * Join and leave notices (design D9): changes are gathered for [PRESENCE_GATHER_MILLIS] after
+     * the first one, shown for [PRESENCE_SHOW_MILLIS], and never across this device's own reconnect.
+     */
+    private fun watchPresence() {
+        if (route.sessionId == null) return
+        viewModelScope.launch {
+            val tracker = PresenceTracker(session.filterNotNull().first().localPeerId)
+            var gather: Job? = null
+            var hide: Job? = null
+            session.filterNotNull()
+                .map { it.peers to (it.connection is ConnectionStatus.Hosting || it.connection is ConnectionStatus.Live) }
+                .distinctUntilChanged()
+                .collect { (peers, connected) ->
+                    if (!connected) gather?.cancel()
+                    if (tracker.observe(peers, connected)) {
+                        gather = viewModelScope.launch {
+                            delay(PRESENCE_GATHER_MILLIS)
+                            val change = tracker.flush() ?: return@launch
+                            hide?.cancel()
+                            local.update { it.copy(presenceNotice = change) }
+                            hide = viewModelScope.launch {
+                                delay(PRESENCE_SHOW_MILLIS)
+                                local.update { it.copy(presenceNotice = null) }
+                            }
+                        }
+                    }
+                }
         }
     }
 
@@ -735,6 +860,8 @@ class BoardViewModel(
         val state = local.value
         when {
             state.isLeaveConfirmationOpen -> local.update { it.copy(isLeaveConfirmationOpen = false) }
+            state.removeConfirmation != null -> local.update { it.copy(removeConfirmation = null) }
+            state.isClearConfirmationOpen -> local.update { it.copy(isClearConfirmationOpen = false) }
             state.isToolOptionsOpen -> local.update { it.copy(isToolOptionsOpen = false) }
             state.isMediaMenuOpen -> local.update { it.copy(isMediaMenuOpen = false) }
             state.stemTool != null -> closeStemTool()
@@ -748,11 +875,14 @@ class BoardViewModel(
 
     override fun onCleared() {
         sounds?.stop()
+        useCases.screenLink.hidden(route.boardId)
     }
 
     private companion object {
         const val OFFLINE_BANNER_DELAY_MILLIS = 2_000L
         const val FIREWALL_HINT_MILLIS = 60_000L
+        const val PRESENCE_GATHER_MILLIS = 2_000L
+        const val PRESENCE_SHOW_MILLIS = 3_000L
         val LIVE_TICK_MILLIS = SessionLimits().liveTickMillis
         val MAX_TEXT_LENGTH = BoardLimits().maxTextLength
 

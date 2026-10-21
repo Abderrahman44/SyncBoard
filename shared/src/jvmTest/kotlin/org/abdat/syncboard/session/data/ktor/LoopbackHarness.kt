@@ -31,12 +31,15 @@ import org.abdat.syncboard.session.data.SessionWriter
 import org.abdat.syncboard.session.data.StudentSession
 import org.abdat.syncboard.session.data.wire.FramedSyncClientTransport
 import org.abdat.syncboard.session.data.wire.FramedSyncHostTransport
+import org.abdat.syncboard.session.application.HostGameHooks
 import org.abdat.syncboard.session.domain.ChangeLog
 import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.ReconnectPolicy
+import org.abdat.syncboard.session.domain.SessionKind
 import org.abdat.syncboard.session.domain.SessionLimits
+import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.SessionRole
 
 /**
@@ -47,6 +50,11 @@ import org.abdat.syncboard.session.domain.SessionRole
 class LoopbackHarness(
     private val preferredPort: Int = 0,
     val limits: SessionLimits = SessionLimits(),
+    /** The session PIN; students added with [addStudent] give it. */
+    val pin: String? = null,
+    val studentsCanDraw: Boolean = true,
+    val kind: SessionKind = SessionKind.Board,
+    var hooks: HostGameHooks? = null,
 ) {
     val now: () -> Long = { System.currentTimeMillis() }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -65,10 +73,12 @@ class LoopbackHarness(
         override val sessionId = "sid-1"
         override val sessionName = "Algebra"
         override fun participants(): Int = if (::host.isInitialized) host.peers.value.size else 1
+        override val pinRequired = pin != null
     }
 
     /** One device: its board and its use cases. */
     inner class Device(val label: String, val boards: BoardRepository, val session: StudentSession?) {
+        val peerId: PeerId get() = PeerId(label)
         private val context get() = EditContext(boardId, canEdit = true)
         private val addItem = AddItemUseCase(boards)
         private val updateItem = UpdateItemUseCase(boards)
@@ -94,8 +104,8 @@ class LoopbackHarness(
             .start(limits)
         port = server.port
         host = HostSession(
-            server, hostBoards, hostPeer, studentsCanDraw = true, pin = null, writer = hostWriter, scope = scope, now = now, limits = limits,
-            log = { events += "t=${now()} $it" },
+            server, hostBoards, hostPeer, studentsCanDraw = studentsCanDraw, pin = pin?.let { SessionPin.parse(it).getOrThrow() }, writer = hostWriter, scope = scope, now = now, limits = limits,
+            log = { events += "t=${now()} $it" }, kind = kind, hooks = hooks,
         )
         host.start()
     }
@@ -112,7 +122,7 @@ class LoopbackHarness(
         )
         val session = StudentSession(
             FramedSyncClientTransport(recording, limits, decodeContext = Dispatchers.Default),
-            address, peerId, name("Student $label"), null, repo, ReconnectPolicy(Random(label.hashCode()), limits), scope, now, limits,
+            address, peerId, name("Student $label"), pin, repo, ReconnectPolicy(Random(label.hashCode()), limits), scope, now, limits,
         )
         session.start()
         return Device(label, repo, session).also { students += it }

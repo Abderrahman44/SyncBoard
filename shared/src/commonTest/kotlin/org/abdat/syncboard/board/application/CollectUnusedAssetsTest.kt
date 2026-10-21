@@ -56,4 +56,37 @@ class CollectUnusedAssetsTest {
         assertEquals(listOf(added.item), boards.observeBoard(board).first().items)
         assertTrue(assets.has(asset))
     }
+
+    @Test
+    fun `deck picture survives`() = runTest {
+        val boardAsset = assets.put(byteArrayOf(1), MediaType.Png)
+        val deckAsset = assets.put(byteArrayOf(2), MediaType.Png)
+        val unused = assets.put(byteArrayOf(3), MediaType.Png)
+
+        boards.importBoard(title("Board"), listOf(ImageItem(ItemId("i"), boardAsset, box)))
+        val deckAssets = DeckAssets { setOf(deckAsset) }
+        val collectWithDecks = CollectUnusedAssetsUseCase(boards, boards, assets, deckAssets)
+
+        assertEquals(1, collectWithDecks())
+        assertTrue(assets.has(boardAsset))
+        assertTrue(assets.has(deckAsset))
+        assertFalse(assets.has(unused))
+    }
+
+    @Test
+    fun `picture of a removed object`() = runTest {
+        val deckAsset = assets.put(byteArrayOf(10), MediaType.Png)
+        var referencedByDecks = setOf(deckAsset)
+        val deckAssets = DeckAssets { referencedByDecks }
+        val collectWithDecks = CollectUnusedAssetsUseCase(boards, boards, assets, deckAssets)
+
+        // While object is in deck picture survives
+        assertEquals(0, collectWithDecks())
+        assertTrue(assets.has(deckAsset))
+
+        // Object is removed from deck
+        referencedByDecks = emptySet()
+        assertEquals(1, collectWithDecks())
+        assertFalse(assets.has(deckAsset))
+    }
 }

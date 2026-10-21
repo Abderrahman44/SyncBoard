@@ -30,6 +30,7 @@ import syncboard.shared.generated.resources.join_error_full
 import syncboard.shared.generated.resources.join_error_invalid
 import syncboard.shared.generated.resources.join_error_not_syncboard
 import syncboard.shared.generated.resources.join_error_rejected
+import syncboard.shared.generated.resources.join_error_removed
 import syncboard.shared.generated.resources.join_error_unreachable
 import syncboard.shared.generated.resources.join_error_version
 import syncboard.shared.generated.resources.join_link_checking
@@ -89,6 +90,7 @@ private fun failureMessage(reason: ManualJoinError) = when (reason) {
     ManualJoinError.VersionMismatch -> Res.string.join_error_version
     ManualJoinError.Full -> Res.string.join_error_full
     ManualJoinError.Rejected -> Res.string.join_error_rejected
+    ManualJoinError.Removed -> Res.string.join_error_removed
 }
 
 private val previewAddress = HostAddress("192.168.1.20", 8080)

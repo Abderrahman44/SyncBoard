@@ -15,7 +15,7 @@ class FakeDiscoveryRepository(
 ) : DiscoveryRepository {
 
     override fun nearbySessions(): Flow<NearbySessions> = flow {
-        val found = FakeLan.sessions.map { NearbySession(it.session, PROTOCOL_VERSION) }
+        val found = FakeLan.sessions.map { NearbySession(it.session, PROTOCOL_VERSION, requiresPin = it.pin != null) }
         emit(NearbySessions(FakeLan.NETWORK_NAME, isScanning = true, sessions = emptyList()))
         for (count in 1..found.size) {
             delay(stepMillis)

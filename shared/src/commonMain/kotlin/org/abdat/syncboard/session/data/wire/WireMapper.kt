@@ -10,17 +10,31 @@ import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.board.domain.CanvasItem
 import org.abdat.syncboard.board.domain.ChangeId
 import org.abdat.syncboard.board.domain.StrokeWidth
+import org.abdat.syncboard.kernel.AssetId
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.Point
 import org.abdat.syncboard.kernel.SyncBoardError
+import org.abdat.syncboard.kernel.TextRules
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.ErrorCode
+import org.abdat.syncboard.session.domain.FeedEntry
+import org.abdat.syncboard.session.domain.FeedEntryKind
+import org.abdat.syncboard.session.domain.GAME_MAX_SCORE
+import org.abdat.syncboard.session.domain.GameMessage
+import org.abdat.syncboard.session.domain.GamePhase
+import org.abdat.syncboard.session.domain.GameSettingsWire
 import org.abdat.syncboard.session.domain.LiveEvent
+import org.abdat.syncboard.session.domain.ObjectPicture
 import org.abdat.syncboard.session.domain.Peer
+import org.abdat.syncboard.session.domain.PublicGameState
 import org.abdat.syncboard.session.domain.RejectReason
+import org.abdat.syncboard.session.domain.RevealInfo
+import org.abdat.syncboard.session.domain.RoundOutcome
+import org.abdat.syncboard.session.domain.ScoreLine
 import org.abdat.syncboard.session.domain.Seq
+import org.abdat.syncboard.session.domain.SessionKind
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionRole
 import org.abdat.syncboard.session.domain.SyncMessage
@@ -39,6 +53,8 @@ sealed interface Inbound {
     class WelcomeHead(val welcome: SyncMessage.Welcome, val board: Boolean, val count: Int) : Inbound
 
     class Chunk(val index: Int, val items: List<CanvasItem>) : Inbound
+
+    data object Ignored : Inbound
 }
 
 /**
@@ -55,8 +71,8 @@ class WireMapper(
 
     // ---- reading ----
 
-    /** What a student may send: `hello`, `op` without `seq`, `live` with one event, `hb`. */
-    fun fromStudent(msg: WireMsg): Result<SyncMessage> = attempt {
+    /** What a student may send: `hello`, `op` without `seq`, `live` with one event, `hb`, `guess`, `clear`. */
+    fun fromStudent(msg: WireMsg): Result<SyncMessage?> = attempt {
         when (msg) {
             is HelloMsg -> {
                 if (msg.pin != null && msg.pin.length > limits.maxIdLength) invalid()
@@ -72,6 +88,15 @@ class WireMapper(
                 SyncMessage.Live(liveEvent(event))
             }
             is HeartbeatMsg -> SyncMessage.Heartbeat
+            is GameMsg -> when (msg.kind) {
+                WireValues.GAME_GUESS -> {
+                    val text = singleLine(msg.text ?: invalid(), 40)
+                    SyncMessage.Game(GameMessage.Guess(text))
+                }
+                WireValues.GAME_CLEAR -> SyncMessage.Game(GameMessage.ClearRequest)
+                WireValues.GAME_STATE, WireValues.GAME_FEED, WireValues.GAME_SECRET, WireValues.GAME_CLOSE -> invalid()
+                else -> null
+            }
             else -> invalid()
         }
     }
@@ -85,6 +110,10 @@ class WireMapper(
                     WireValues.CATCH_UP_CHANGES -> false
                     else -> invalid()
                 }
+                val sessionKind = when (msg.kind) {
+                    WireValues.KIND_GAME -> SessionKind.Game
+                    else -> SessionKind.Board
+                }
                 val welcome = SyncMessage.Welcome(
                     role = enumOf<SessionRole>(msg.role),
                     canDraw = msg.canDraw,
@@ -94,6 +123,7 @@ class WireMapper(
                     seq = seq(msg.seq),
                     catchUp = if (board) CatchUp.FullBoard(emptyList()) else CatchUp.Changes(emptyList()),
                     assetToken = msg.assetToken.takeIf(SyncMessage.Welcome::isToken) ?: invalid(),
+                    kind = sessionKind,
                 )
                 if (msg.count < 0) invalid()
                 Inbound.WelcomeHead(welcome, board, msg.count)
@@ -128,6 +158,14 @@ class WireMapper(
                 SyncMessage.LiveBatch(msg.events.map { TaggedLiveEvent(peerId(it.from ?: invalid()), liveEvent(it)) }),
             )
             is HeartbeatMsg -> Inbound.Message(SyncMessage.Heartbeat)
+            is GameMsg -> when (msg.kind) {
+                WireValues.GAME_STATE -> Inbound.Message(SyncMessage.Game(GameMessage.State(gameState(msg))))
+                WireValues.GAME_FEED -> Inbound.Message(SyncMessage.Game(GameMessage.Feed(gameFeed(msg))))
+                WireValues.GAME_SECRET -> Inbound.Message(SyncMessage.Game(gameSecret(msg)))
+                WireValues.GAME_CLOSE -> Inbound.Message(SyncMessage.Game(GameMessage.Close(gameClose(msg))))
+                WireValues.GAME_GUESS, WireValues.GAME_CLEAR -> invalid()
+                else -> Inbound.Ignored
+            }
             is HelloMsg -> invalid()
         }
     }
@@ -158,6 +196,7 @@ class WireMapper(
         }
         is SyncMessage.Live -> LiveMsg(events = listOf(liveEvent(null, message.event)))
         is SyncMessage.LiveBatch -> LiveMsg(events = message.events.map { liveEvent(it.from.value, it.event) })
+        is SyncMessage.Game -> gameToWire(message.message)
         SyncMessage.Heartbeat -> HeartbeatMsg()
     }
 
@@ -175,6 +214,7 @@ class WireMapper(
         },
         count = count,
         assetToken = welcome.assetToken,
+        kind = if (welcome.kind == SessionKind.Game) WireValues.KIND_GAME else null,
     )
 
     fun item(item: CanvasItem): ItemDto = items.toDto(item)
@@ -284,5 +324,260 @@ class WireMapper(
             width = event.width.name,
         )
         is LiveEvent.Cursor -> WireLiveEvent(from = from, kind = WireValues.LIVE_CURSOR, x = event.position.x, y = event.position.y)
+    }
+
+    // ---- game helpers ----
+
+    private fun singleLine(raw: String, max: Int): String =
+        TextRules.singleLine(raw, max).getOrElse { invalid() }
+
+    private fun hint(raw: String): String {
+        if (raw.length > 40 || raw.any { it.isLetter() || it.isDigit() || it.isISOControl() }) invalid()
+        return raw
+    }
+
+    private fun picture(emoji: String?, asset: String?): ObjectPicture? {
+        if (emoji != null && asset != null) invalid()
+        if (emoji != null) {
+            if (emoji.length !in 1..16 || emoji.any { it.isLetter() || it.isDigit() || it.isISOControl() }) invalid()
+            return ObjectPicture.Emoji(emoji)
+        }
+        if (asset != null) {
+            val assetId = AssetId.parse(asset) ?: invalid()
+            return ObjectPicture.Asset(assetId)
+        }
+        return null
+    }
+
+    private fun pictureToWire(picture: ObjectPicture?): Pair<String?, String?> = when (picture) {
+        null -> null to null
+        is ObjectPicture.Emoji -> picture.text to null
+        is ObjectPicture.Asset -> null to picture.id.value
+    }
+
+    private fun feedEntry(dto: WireFeedEntry): FeedEntry {
+        val kind = when (dto.kind) {
+            WireValues.FEED_DRAWING -> FeedEntryKind.Drawing
+            WireValues.FEED_WRONG -> FeedEntryKind.Wrong
+            WireValues.FEED_GUESSED -> FeedEntryKind.Guessed
+            WireValues.FEED_TIMEOUT -> FeedEntryKind.Timeout
+            WireValues.FEED_SKIPPED -> FeedEntryKind.Skipped
+            WireValues.FEED_DRAWER_LEFT -> FeedEntryKind.DrawerLeft
+            else -> invalid()
+        }
+        val peer = dto.peer?.let(::peerId)
+        val text = dto.text?.let { singleLine(it, 40) }
+        return FeedEntry(kind = kind, peer = peer, text = text)
+    }
+
+    private fun feedEntryToWire(entry: FeedEntry): WireFeedEntry = WireFeedEntry(
+        kind = when (entry.kind) {
+            FeedEntryKind.Drawing -> WireValues.FEED_DRAWING
+            FeedEntryKind.Wrong -> WireValues.FEED_WRONG
+            FeedEntryKind.Guessed -> WireValues.FEED_GUESSED
+            FeedEntryKind.Timeout -> WireValues.FEED_TIMEOUT
+            FeedEntryKind.Skipped -> WireValues.FEED_SKIPPED
+            FeedEntryKind.DrawerLeft -> WireValues.FEED_DRAWER_LEFT
+        },
+        peer = entry.peer?.value,
+        text = entry.text,
+    )
+
+    private fun revealInfo(dto: WireRevealInfo): RevealInfo {
+        val name = singleLine(dto.name, 40)
+        val picture = picture(dto.emoji, dto.asset)
+        val outcome = when (dto.outcome) {
+            WireValues.OUTCOME_GUESSED -> RoundOutcome.Guessed
+            WireValues.OUTCOME_TIMEOUT -> RoundOutcome.Timeout
+            WireValues.OUTCOME_SKIPPED -> RoundOutcome.Skipped
+            WireValues.OUTCOME_DRAWER_LEFT -> RoundOutcome.DrawerLeft
+            else -> invalid()
+        }
+        val guesser = if (outcome == RoundOutcome.Guessed) peerId(dto.guesser ?: invalid()) else null
+        val points = if (outcome == RoundOutcome.Guessed) {
+            val p = dto.points ?: invalid()
+            if (p !in 0..GAME_MAX_SCORE) invalid()
+            p
+        } else null
+        val drawerPoints = if (outcome == RoundOutcome.Guessed) {
+            val dp = dto.drawerPoints ?: invalid()
+            if (dp !in 0..GAME_MAX_SCORE) invalid()
+            dp
+        } else null
+        return RevealInfo(
+            name = name,
+            picture = picture,
+            outcome = outcome,
+            guesser = guesser,
+            points = points,
+            drawerPoints = drawerPoints,
+        )
+    }
+
+    private fun revealToWire(rev: RevealInfo): WireRevealInfo {
+        val (emoji, asset) = pictureToWire(rev.picture)
+        return WireRevealInfo(
+            name = rev.name,
+            emoji = emoji,
+            asset = asset,
+            outcome = when (rev.outcome) {
+                RoundOutcome.Guessed -> WireValues.OUTCOME_GUESSED
+                RoundOutcome.Timeout -> WireValues.OUTCOME_TIMEOUT
+                RoundOutcome.Skipped -> WireValues.OUTCOME_SKIPPED
+                RoundOutcome.DrawerLeft -> WireValues.OUTCOME_DRAWER_LEFT
+            },
+            guesser = rev.guesser?.value,
+            points = rev.points,
+            drawerPoints = rev.drawerPoints,
+        )
+    }
+
+    private fun gameState(msg: GameMsg): PublicGameState {
+        val phase = when (msg.phase) {
+            WireValues.PHASE_LOBBY -> GamePhase.Lobby
+            WireValues.PHASE_ROUND -> GamePhase.Round
+            WireValues.PHASE_REVEAL -> GamePhase.Reveal
+            WireValues.PHASE_PODIUM -> GamePhase.Podium
+            else -> invalid()
+        }
+        val settingsDto = msg.settings ?: invalid()
+        if (settingsDto.rounds !in 1..20) invalid()
+        if (settingsDto.seconds !in setOf(30, 60, 90, 120)) invalid()
+        val deckName = singleLine(settingsDto.deck, 40)
+        val settings = GameSettingsWire(
+            rounds = settingsDto.rounds,
+            seconds = settingsDto.seconds,
+            deck = deckName,
+            hostPlays = settingsDto.hostPlays,
+        )
+        val round = when (phase) {
+            GamePhase.Lobby -> if (msg.round != null) invalid() else null
+            GamePhase.Round, GamePhase.Reveal -> {
+                val r = msg.round ?: invalid()
+                if (r !in 1..settings.rounds) invalid()
+                r
+            }
+            GamePhase.Podium -> {
+                msg.round?.also { if (it !in 1..settings.rounds) invalid() }
+            }
+        }
+        val remaining = when (phase) {
+            GamePhase.Lobby, GamePhase.Podium -> if (msg.remaining != null) invalid() else null
+            GamePhase.Round, GamePhase.Reveal -> {
+                val rem = msg.remaining ?: invalid()
+                if (rem !in 0L..120_000L) invalid()
+                rem
+            }
+        }
+        val drawer = if (phase == GamePhase.Round) {
+            peerId(msg.drawer ?: invalid())
+        } else {
+            if (msg.drawer != null) invalid()
+            null
+        }
+        val hint = if (phase == GamePhase.Round) {
+            hint(msg.hint ?: invalid())
+        } else {
+            if (msg.hint != null) invalid()
+            null
+        }
+        val scoresDto = msg.scores ?: invalid()
+        if (scoresDto.size > limits.maxSockets) invalid()
+        val scores = scoresDto.map { score ->
+            if (score.points !in 0..GAME_MAX_SCORE) invalid()
+            ScoreLine(
+                peer = peerId(score.peer),
+                name = name(score.name),
+                points = score.points,
+                online = score.online,
+            )
+        }
+        val feedDto = msg.feed ?: invalid()
+        if (feedDto.size > 20) invalid()
+        val feed = feedDto.map(::feedEntry)
+        val reveal = if (phase == GamePhase.Reveal) {
+            revealInfo(msg.reveal ?: invalid())
+        } else {
+            if (msg.reveal != null) invalid()
+            null
+        }
+        return PublicGameState(
+            phase = phase,
+            settings = settings,
+            round = round,
+            remaining = remaining,
+            drawer = drawer,
+            hint = hint,
+            scores = scores,
+            feed = feed,
+            reveal = reveal,
+        )
+    }
+
+    private fun gameFeed(msg: GameMsg): FeedEntry =
+        feedEntry(msg.entry ?: invalid())
+
+    private fun gameSecret(msg: GameMsg): GameMessage.Secret {
+        val name = singleLine(msg.name ?: invalid(), 40)
+        val picture = picture(msg.emoji, msg.asset)
+        val round = msg.round ?: 0
+        if (round < 0 || round > 20) invalid()
+        return GameMessage.Secret(round = round, name = name, picture = picture)
+    }
+
+    private fun gameClose(msg: GameMsg): String =
+        singleLine(msg.text ?: invalid(), 40)
+
+    private fun gameToWire(message: GameMessage): GameMsg = when (message) {
+        is GameMessage.State -> {
+            val s = message.state
+            GameMsg(
+                kind = WireValues.GAME_STATE,
+                phase = when (s.phase) {
+                    GamePhase.Lobby -> WireValues.PHASE_LOBBY
+                    GamePhase.Round -> WireValues.PHASE_ROUND
+                    GamePhase.Reveal -> WireValues.PHASE_REVEAL
+                    GamePhase.Podium -> WireValues.PHASE_PODIUM
+                },
+                settings = WireGameSettings(
+                    rounds = s.settings.rounds,
+                    seconds = s.settings.seconds,
+                    deck = s.settings.deck,
+                    hostPlays = s.settings.hostPlays,
+                ),
+                round = s.round,
+                remaining = s.remaining,
+                drawer = s.drawer?.value,
+                hint = s.hint,
+                scores = s.scores.map { WireScoreLine(it.peer.value, it.name.value, it.points, it.online) },
+                feed = s.feed.map(::feedEntryToWire),
+                reveal = s.reveal?.let(::revealToWire),
+            )
+        }
+        is GameMessage.Feed -> GameMsg(
+            kind = WireValues.GAME_FEED,
+            entry = feedEntryToWire(message.entry),
+        )
+        is GameMessage.Secret -> {
+            val (emoji, asset) = pictureToWire(message.picture)
+            GameMsg(
+                kind = WireValues.GAME_SECRET,
+                round = if (message.round > 0) message.round else null,
+                name = message.name,
+                emoji = emoji,
+                asset = asset,
+            )
+        }
+        is GameMessage.Close -> GameMsg(
+            kind = WireValues.GAME_CLOSE,
+            text = message.text,
+        )
+        is GameMessage.Guess -> GameMsg(
+            kind = WireValues.GAME_GUESS,
+            text = message.text,
+        )
+        GameMessage.ClearRequest -> GameMsg(
+            kind = WireValues.GAME_CLEAR,
+        )
     }
 }

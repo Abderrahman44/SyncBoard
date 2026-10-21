@@ -1,5 +1,6 @@
 package org.abdat.syncboard.app
 
+import org.abdat.syncboard.assistant.application.AssistantPlatform
 import org.abdat.syncboard.discovery.application.MdnsPlatform
 import org.abdat.syncboard.discovery.application.SilentMdnsPlatform
 import org.abdat.syncboard.session.application.HostingKeepAlive
@@ -11,6 +12,8 @@ import org.abdat.syncboard.session.application.HostingKeepAlive
 class PlatformServices(
     val mdns: MdnsPlatform,
     val keepAlive: HostingKeepAlive,
+    /** Board tools for local AI agents; desktop only (mcp-server spec). */
+    val assistant: AssistantPlatform? = null,
 ) {
     companion object {
         /** For previews and tests: discovery finds nothing and hosting needs no keep-alive. */

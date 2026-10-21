@@ -9,7 +9,31 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.abdat.syncboard.assistant.application.ActiveBoard
+import org.abdat.syncboard.assistant.application.AiEditJournal
+import org.abdat.syncboard.assistant.application.AiGuard
+import org.abdat.syncboard.assistant.application.AssistantScreenLink
+import org.abdat.syncboard.assistant.application.BoardTools
+import org.abdat.syncboard.assistant.application.ItemMeasurer
+import org.abdat.syncboard.assistant.application.McpEndpoint
+import org.abdat.syncboard.assistant.application.McpServerController
+import org.abdat.syncboard.assistant.data.SqlDelightAssistantSettings
+import org.abdat.syncboard.assistant.domain.AiPolicy
+import org.abdat.syncboard.assistant.presentation.AssistantSettingsViewModel
 import org.abdat.syncboard.board.data.PlatformSoundProbe
+import org.abdat.syncboard.board.domain.AssetLimits
+import org.abdat.syncboard.game.domain.GameLimits
+import org.abdat.syncboard.game.application.ActiveGame
+import org.abdat.syncboard.game.application.GameHostUseCases
+import org.abdat.syncboard.game.application.GameTools
+import org.abdat.syncboard.game.application.HostGameUseCase
+import org.abdat.syncboard.game.application.ObserveGameUseCase
+import org.abdat.syncboard.game.application.RequestClearUseCase
+import org.abdat.syncboard.game.application.SendGuessUseCase
+import org.abdat.syncboard.game.data.SqlDelightGameDecks
+import org.abdat.syncboard.game.data.SqlDelightGameSettings
+import org.abdat.syncboard.game.presentation.GameScreenUseCases
+import org.abdat.syncboard.game.presentation.GameViewModel
 import org.abdat.syncboard.app.DeepLinkInbox
 import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.app.flushInBackground
@@ -45,6 +69,7 @@ import org.abdat.syncboard.board.data.SqlDelightBoardRepository
 import org.abdat.syncboard.board.data.TimedAutosaveCoordinator
 import org.abdat.syncboard.board.presentation.BoardUseCases
 import org.abdat.syncboard.board.presentation.BoardViewModel
+import org.abdat.syncboard.board.presentation.ModerationUseCases
 import org.abdat.syncboard.discovery.application.DiscoveryRepository
 import org.abdat.syncboard.discovery.application.NearbyPreferenceUseCases
 import org.abdat.syncboard.discovery.application.ObserveNearbySessionsUseCase
@@ -59,6 +84,7 @@ import org.abdat.syncboard.home.presentation.LibraryUseCases
 import org.abdat.syncboard.latex.application.InsertFormulaUseCase
 import org.abdat.syncboard.latex.application.ValidateLatexUseCase
 import org.abdat.syncboard.latex.presentation.LatexEditorViewModel
+import org.abdat.syncboard.session.application.ClearBoardUseCase
 import org.abdat.syncboard.session.application.DeviceRepository
 import org.abdat.syncboard.session.application.GetLocalDeviceUseCase
 import org.abdat.syncboard.session.application.HostSessionUseCase
@@ -70,8 +96,11 @@ import org.abdat.syncboard.session.application.ObserveBoardSessionUseCase
 import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
 import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
 import org.abdat.syncboard.session.application.PreviewHostUseCase
+import org.abdat.syncboard.session.application.RemovePeerUseCase
+import org.abdat.syncboard.session.application.SaveSessionCopyUseCase
 import org.abdat.syncboard.session.application.SendLiveEventUseCase
 import org.abdat.syncboard.session.application.SessionRepository
+import org.abdat.syncboard.session.application.SetEveryoneCanDrawUseCase
 import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
@@ -128,7 +157,7 @@ class AppGraph(
     /** mDNS browsing, also the directory that joins and reconnects look sessions up in (design D11). */
     private val mdnsDiscovery = MdnsDiscoveryRepository(platform.mdns, client, appScope, now, log = log)
     private val lan: LanSessionRepository? = if (useFakeLan) null else lanSessions(platform)
-    private val sessions: SessionRepository = lan ?: FakeSessionRepository(devices, now)
+    private val sessions: SessionRepository = lan ?: FakeSessionRepository(devices, now, boards = boards)
     private val discovery: DiscoveryRepository = if (useFakeLan) FakeDiscoveryRepository() else mdnsDiscovery
     private val nearbyPreference = if (useFakeLan) NearbyPreferenceUseCases.AlwaysOn else NearbyPreferenceUseCases(settings)
 
@@ -156,8 +185,24 @@ class AppGraph(
         )
     }
 
+    // Game services
+    val activeGame = ActiveGame()
+    val gameDecks = SqlDelightGameDecks(
+        database,
+        assets,
+        PlatformImageProcessor(AssetLimits(maxImageDimension = GameLimits.PICTURE_MAX_DIMENSION)),
+        activeGame,
+        now = now,
+    )
+    val gameSettings = SqlDelightGameSettings(database, gameDecks, appScope)
+    val hostGameUseCase = HostGameUseCase(sessions, gameDecks, gameSettings, activeGame, now = now)
+    val observeGameUseCase = ObserveGameUseCase(sessions, activeGame, now = now)
+    val sendGuessUseCase = SendGuessUseCase(sessions, activeGame)
+    val requestClearUseCase = RequestClearUseCase(sessions, activeGame)
+    val gameHostUseCases = GameHostUseCases(activeGame, gameSettings, RemovePeerUseCase(sessions))
+
     /** Unused images and sounds go at start and after a board is deleted, never while one is open. */
-    private val collectAssets = CollectUnusedAssetsUseCase(boards, library, assets)
+    private val collectAssets = CollectUnusedAssetsUseCase(boards, library, assets, decks = gameDecks)
 
     init {
         appScope.launch {
@@ -171,6 +216,36 @@ class AppGraph(
     private val addItem = AddItemUseCase(boards, assets = assets)
     private val validateLatex = ValidateLatexUseCase()
     private val parseExpression = ParseExpressionUseCase()
+
+    // Board and game tools for AI agents on this computer (board-tools, game-tools and mcp-server specs).
+    private val aiPolicy = AiPolicy()
+    private val aiGuard = AiGuard(aiPolicy, now)
+    private val activeBoard = ActiveBoard(sessions, appScope)
+    private val aiJournal = AiEditJournal(aiPolicy, now)
+    private val assistantSettings = SqlDelightAssistantSettings(database, appScope)
+    private val boardTools = BoardTools(
+        targets = activeBoard,
+        observeBoard = ObserveBoardUseCase(boards),
+        addItem = addItem,
+        updateItem = UpdateItemUseCase(boards),
+        deleteItem = DeleteItemUseCase(boards),
+        validateLatex = validateLatex,
+        parseExpression = parseExpression,
+        measurer = platform.assistant?.measurer ?: ItemMeasurer.Estimating,
+        guard = aiGuard,
+        journal = aiJournal,
+        policy = aiPolicy,
+    )
+    val gameTools = GameTools(
+        decks = gameDecks,
+        activeGame = activeGame,
+        guard = aiGuard,
+    )
+    private val mcpEndpoint: McpEndpoint? = platform.assistant?.endpoint?.invoke(boardTools, gameTools)
+
+    init {
+        mcpEndpoint?.let { McpServerController(assistantSettings, it).launchIn(appScope) }
+    }
 
     private val boardUseCases = BoardUseCases(
         observeBoard = ObserveBoardUseCase(boards),
@@ -192,6 +267,13 @@ class AppGraph(
         assets = assets,
         soundPlayer = PlatformSoundPlayer(),
         observeAssetFetches = ObserveAssetFetchesUseCase(sessions),
+        moderation = ModerationUseCases(
+            setEveryoneCanDraw = SetEveryoneCanDrawUseCase(sessions),
+            removePeer = RemovePeerUseCase(sessions),
+            clearBoard = ClearBoardUseCase(sessions),
+            saveCopy = SaveSessionCopyUseCase(boards, library),
+        ),
+        screenLink = AssistantScreenLink(activeBoard, aiJournal),
     )
 
     // Presentation layer factories
@@ -215,13 +297,42 @@ class AppGraph(
         nearby = nearbyPreference,
         deepLinks = DeepLinkInbox.links,
         onDeepLinkHandled = DeepLinkInbox::consume,
+        hostGame = hostGameUseCase,
     )
 
     fun boardViewModel(route: Route.Board) = BoardViewModel(route, boardUseCases, navigator)
 
+    fun gameViewModel(route: Route.Game) = GameViewModel(
+        route = route,
+        useCases = GameScreenUseCases(
+            observeGame = observeGameUseCase,
+            sendGuess = sendGuessUseCase,
+            requestClear = requestClearUseCase,
+            gameHost = gameHostUseCases,
+            observeBoard = ObserveBoardUseCase(boards),
+            observeBoardSession = ObserveBoardSessionUseCase(sessions),
+            observeLiveStrokes = ObserveLiveStrokesUseCase(sessions),
+            sendLiveEvent = SendLiveEventUseCase(sessions),
+            observeNotices = ObserveSessionNoticesUseCase(sessions),
+            addItem = addItem,
+            eraseItems = EraseItemsUseCase(boards),
+            applyEdit = ApplyEditUseCase(boards),
+            leaveSession = LeaveSessionUseCase(sessions),
+            decks = gameDecks,
+            assets = assets,
+        ),
+        navigator = navigator,
+        now = now,
+    )
+
     fun latexEditorViewModel() = LatexEditorViewModel(validateLatex, InsertFormulaUseCase(validateLatex, addItem))
 
     fun grapherViewModel() = GrapherViewModel(parseExpression, InsertGraphUseCase(parseExpression, addItem))
+
+    /** True where the Connect AI panel exists (desktop). */
+    val hasAssistant: Boolean get() = mcpEndpoint != null
+
+    fun assistantSettingsViewModel() = AssistantSettingsViewModel(assistantSettings, checkNotNull(mcpEndpoint) { "No MCP endpoint on this platform" })
 
     /** Writes every unsaved edit now (REQ-3.9.1). */
     suspend fun flushAll() = flushBoards()
@@ -237,6 +348,7 @@ class AppGraph(
     /** The app is finishing: save what is left, then release the database. */
     fun close() {
         appScope.launch {
+            mcpEndpoint?.stop()
             shutdownSessions()
             flushAll()
             driver.close()

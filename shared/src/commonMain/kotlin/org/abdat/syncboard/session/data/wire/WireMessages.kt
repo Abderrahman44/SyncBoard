@@ -47,6 +47,7 @@ class WelcomeMsg(
     val catchUp: String,
     val count: Int,
     val assetToken: String,
+    val kind: String? = null,
 ) : WireMsg
 
 @Serializable
@@ -95,6 +96,67 @@ class LiveMsg(override val pv: Int = WIRE_PV, val events: List<WireLiveEvent>) :
 @Serializable
 @SerialName(WireType.HEARTBEAT)
 class HeartbeatMsg(override val pv: Int = WIRE_PV) : WireMsg
+
+/** A game frame: carries a `kind` discriminator for the specific game message. */
+@Serializable
+@SerialName(WireType.GAME)
+class GameMsg(
+    override val pv: Int = WIRE_PV,
+    val kind: String,
+    // state kind
+    val phase: String? = null,
+    val settings: WireGameSettings? = null,
+    val round: Int? = null,
+    val remaining: Long? = null,
+    val drawer: String? = null,
+    val hint: String? = null,
+    val scores: List<WireScoreLine>? = null,
+    val feed: List<WireFeedEntry>? = null,
+    val reveal: WireRevealInfo? = null,
+    // feed kind
+    val entry: WireFeedEntry? = null,
+    // secret kind
+    val name: String? = null,
+    val emoji: String? = null,
+    val asset: String? = null,
+    // close kind
+    val text: String? = null,
+    // guess kind (text reused above)
+) : WireMsg
+
+@Serializable
+class WireGameSettings(
+    val rounds: Int,
+    val seconds: Int,
+    val deck: String,
+    val hostPlays: Boolean,
+)
+
+@Serializable
+class WireScoreLine(
+    val peer: String,
+    val name: String,
+    val points: Int,
+    val online: Boolean,
+)
+
+@Serializable
+class WireFeedEntry(
+    val kind: String,
+    val peer: String? = null,
+    val text: String? = null,
+)
+
+@Serializable
+class WireRevealInfo(
+    val name: String,
+    val emoji: String? = null,
+    val asset: String? = null,
+    val outcome: String,
+    val guesser: String? = null,
+    val points: Int? = null,
+    val drawerPoints: Int? = null,
+)
 
 /** A board change. Its discriminator is `kind`, because items already use `type`. */
 @Serializable
@@ -158,8 +220,9 @@ object WireType {
     const val CONTROL = "control"
     const val LIVE = "live"
     const val HEARTBEAT = "hb"
+    const val GAME = "game"
 
-    val all: Set<String> = setOf(HELLO, WELCOME, SNAPSHOT_CHUNK, REJECT, OP, ACK, ERROR, PRESENCE, CONTROL, LIVE, HEARTBEAT)
+    val all: Set<String> = setOf(HELLO, WELCOME, SNAPSHOT_CHUNK, REJECT, OP, ACK, ERROR, PRESENCE, CONTROL, LIVE, HEARTBEAT, GAME)
 }
 
 /** Wire values of the string fields that are not domain enum names. */
@@ -171,6 +234,38 @@ object WireValues {
     const val CONTROL_ENDED = "ended"
     const val LIVE_STROKE = "stroke"
     const val LIVE_CURSOR = "cursor"
+
+    // Game message kinds (host → student)
+    const val GAME_STATE = "state"
+    const val GAME_FEED = "feed"
+    const val GAME_SECRET = "secret"
+    const val GAME_CLOSE = "close"
+    // Game message kinds (student → host)
+    const val GAME_GUESS = "guess"
+    const val GAME_CLEAR = "clear"
+
+    // Game phases
+    const val PHASE_LOBBY = "lobby"
+    const val PHASE_ROUND = "round"
+    const val PHASE_REVEAL = "reveal"
+    const val PHASE_PODIUM = "podium"
+
+    // Feed entry kinds
+    const val FEED_DRAWING = "drawing"
+    const val FEED_WRONG = "wrong"
+    const val FEED_GUESSED = "guessed"
+    const val FEED_TIMEOUT = "timeout"
+    const val FEED_SKIPPED = "skipped"
+    const val FEED_DRAWER_LEFT = "drawerLeft"
+
+    // Round outcomes
+    const val OUTCOME_GUESSED = "guessed"
+    const val OUTCOME_TIMEOUT = "timeout"
+    const val OUTCOME_SKIPPED = "skipped"
+    const val OUTCOME_DRAWER_LEFT = "drawerLeft"
+
+    // Welcome kind
+    const val KIND_GAME = "game"
 }
 
 /**

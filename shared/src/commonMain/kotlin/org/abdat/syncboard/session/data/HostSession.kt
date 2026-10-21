@@ -37,11 +37,14 @@ import org.abdat.syncboard.board.domain.itemId
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.session.application.AssetAccess
 import org.abdat.syncboard.session.application.CloseCode
+import org.abdat.syncboard.session.application.HostGameHooks
+import org.abdat.syncboard.session.application.HostedGame
 import org.abdat.syncboard.session.application.SyncLink
 import org.abdat.syncboard.session.application.SyncServer
 import org.abdat.syncboard.session.domain.ChangeVerdict
 import org.abdat.syncboard.session.domain.ErrorCode
 import org.abdat.syncboard.session.domain.FloodGuard
+import org.abdat.syncboard.session.domain.GameMessage
 import org.abdat.syncboard.session.domain.HostRules
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.LivePreviews
@@ -52,7 +55,9 @@ import org.abdat.syncboard.session.domain.PeerCursor
 import org.abdat.syncboard.session.domain.PinGuard
 import org.abdat.syncboard.session.domain.PresenceSlots
 import org.abdat.syncboard.session.domain.RejectReason
+import org.abdat.syncboard.session.domain.SessionKind
 import org.abdat.syncboard.session.domain.SessionLimits
+import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.SessionRole
 import org.abdat.syncboard.session.domain.SyncMessage
 import org.abdat.syncboard.session.domain.SyncMessage.ControlAction
@@ -89,19 +94,23 @@ class HostSession(
     private val server: SyncServer,
     private val boards: HostBoardRepository,
     private val host: Peer,
-    private var studentsCanDraw: Boolean,
-    private val pin: String?,
+    studentsCanDraw: Boolean,
+    private val pin: SessionPin?,
     private val writer: SessionWriter,
     private val scope: CoroutineScope,
     private val now: () -> Long,
     private val limits: SessionLimits = SessionLimits(),
     boardLimits: BoardLimits = BoardLimits(),
     private val useCases: HostUseCases = HostUseCases.over(boards, boardLimits),
-    private val rules: HostRules = HostRules(limits, boardLimits),
+    val kind: SessionKind = SessionKind.Board,
+    private val rules: HostRules = HostRules(limits, boardLimits, kind),
     private val pinGuard: PinGuard = PinGuard(limits, now),
     private val log: (String) -> Unit = {},
     private val assetLimits: AssetLimits = AssetLimits(),
+    hooks: HostGameHooks? = null,
 ) {
+
+    var hooks: HostGameHooks? = hooks
 
     /** One link: its lanes and liveness. A peer gets one after a valid `hello`. */
     private inner class Conn(val link: SyncLink) {
@@ -129,6 +138,11 @@ class HostSession(
     private var liveTick: Job? = null
     private var lastHeartbeat = 0L
     private val jobs = mutableListOf<Job>()
+
+    private val _studentsCanDraw = MutableStateFlow(studentsCanDraw)
+
+    /** The permission later joiners get; "drawing for everyone" changes it (session-moderation spec). */
+    val studentsCanDraw: StateFlow<Boolean> = _studentsCanDraw.asStateFlow()
 
     private val _peers = MutableStateFlow(listOf(host))
 
@@ -169,6 +183,88 @@ class HostSession(
         entry.peer = entry.peer.copy(canDraw = canDraw)
         entry.conn?.let { send(it, SyncMessage.Control(ControlAction.Permission(canDraw))) }
         peersChanged()
+    }
+
+    /**
+     * Sets every student's permission at once, connected or reconnecting, and makes it the default
+     * for later joiners (design D2). Single students can be changed again afterwards.
+     */
+    suspend fun setEveryoneCanDraw(canDraw: Boolean) = writer.run {
+        _studentsCanDraw.value = canDraw
+        var changed = false
+        entries.values.filter { it.peer.canDraw != canDraw }.forEach { entry ->
+            entry.peer = entry.peer.copy(canDraw = canDraw)
+            entry.conn?.let { send(it, SyncMessage.Control(ControlAction.Permission(canDraw))) }
+            changed = true
+        }
+        if (changed) peersChanged()
+    }
+
+    /**
+     * Removes a student for the rest of the session (design D3): banned, told, and disconnected once
+     * the `removed` message has gone out. What the host already applied from them stays.
+     */
+    suspend fun remove(peerId: PeerId) = writer.run {
+        if (peerId == host.id) return@run
+        val entry = entries[peerId] ?: return@run
+        banned += peerId
+        log("PeerRemoved(peer=${peerId.value})")
+        entry.conn?.let { conn ->
+            send(conn, SyncMessage.Control(ControlAction.Removed))
+            close(conn, CloseCode.NORMAL) // drains first; detach forgets previews and announces presence
+        }
+        entries.remove(peerId)
+        uploads.remove(peerId)
+        hooks?.removed(peerId)
+    }
+
+    /** Sends [message] to one player on the reliable lane; one writer turn. */
+    suspend fun sendGame(to: PeerId, message: GameMessage) = writer.run {
+        val entry = entries[to] ?: return@run
+        val conn = entry.conn ?: return@run
+        send(conn, SyncMessage.Game(message))
+    }
+
+    /** Broadcasts [message] to every connected player on the reliable lane; one writer turn. */
+    suspend fun broadcastGame(message: GameMessage) = writer.run {
+        val msg = SyncMessage.Game(message)
+        entries.values.forEach { entry ->
+            val conn = entry.conn ?: return@forEach
+            send(conn, msg)
+        }
+    }
+
+    /**
+     * Sets only [drawer] (or nobody if null) as having drawing permission, with default false for
+     * later joiners; sends Permission only to entries that change; one writer turn (design D3).
+     */
+    suspend fun setOnlyDrawer(drawer: PeerId?) = writer.run {
+        _studentsCanDraw.value = false
+        var changed = false
+        entries.values.forEach { entry ->
+            val canDraw = (entry.peer.id == drawer)
+            if (entry.peer.canDraw != canDraw) {
+                entry.peer = entry.peer.copy(canDraw = canDraw)
+                entry.conn?.let { send(it, SyncMessage.Control(ControlAction.Permission(canDraw))) }
+                changed = true
+            }
+        }
+        if (changed) peersChanged()
+    }
+
+    /** Clears the session board for everyone as one logged Clear; one writer turn (design D3). */
+    suspend fun clearDrawing() = writer.run {
+        boards.clear()
+    }
+
+    /** A [HostedGame] port instance for game referee attachment (design D3). */
+    fun asHostedGame(): HostedGame = object : HostedGame {
+        override val hostPeer: Peer get() = host
+        override val scope: CoroutineScope get() = this@HostSession.scope
+        override suspend fun send(to: PeerId, message: GameMessage) = this@HostSession.sendGame(to, message)
+        override suspend fun broadcast(message: GameMessage) = this@HostSession.broadcastGame(message)
+        override suspend fun setOnlyDrawer(drawer: PeerId?) = this@HostSession.setOnlyDrawer(drawer)
+        override suspend fun clearDrawing() { this@HostSession.clearDrawing() }
     }
 
     /** The host's own live event (stroke in progress, cursor), relayed with the next tick. */
@@ -282,6 +378,7 @@ class HostSession(
             previews.forget(entry.peer.id)
             publishPreviews()
             peersChanged()
+            hooks?.left(entry.peer.id)
         }
     }
 
@@ -320,6 +417,7 @@ class HostSession(
         when (message) {
             is SyncMessage.Op -> change(entry, conn, message.change)
             is SyncMessage.Live -> live(entry, message.event)
+            is SyncMessage.Game -> hooks?.received(entry.peer, message.message)
             else -> Unit // heartbeats only refresh lastSeen; students send nothing else
         }
     }
@@ -339,7 +437,7 @@ class HostSession(
         if (hello.peerId in banned) return reject(RejectReason.REMOVED)
         if (pin != null) {
             if (pinGuard.isLockedOut(address)) return reject(RejectReason.BAD_PIN)
-            if (hello.pin != pin) {
+            if (hello.pin != pin.value) {
                 pinGuard.failed(address)
                 return reject(RejectReason.BAD_PIN)
             }
@@ -352,7 +450,7 @@ class HostSession(
         val existing = entries[hello.peerId]
         existing?.conn?.let { close(it, CloseCode.REPLACED) }
         val entry = existing?.also { it.peer = it.peer.copy(name = hello.name) }
-            ?: Entry(Peer(hello.peerId, hello.name, SessionRole.Student, studentsCanDraw, PresenceSlots.next(usedSlots())))
+            ?: Entry(Peer(hello.peerId, hello.name, SessionRole.Student, _studentsCanDraw.value, PresenceSlots.next(usedSlots())))
         entries[hello.peerId] = entry
         entry.conn = conn
         conn.peerId = hello.peerId
@@ -364,8 +462,9 @@ class HostSession(
             ?: SyncMessage.CatchUp.FullBoard(board.items)
         // A fresh key to /asset for this link only (asset-transfer spec).
         conn.assetToken = Uuid.random().toHexString()
-        send(conn, SyncMessage.Welcome(SessionRole.Student, entry.peer.canDraw, entry.peer.presenceSlot, wirePeers(), board.title, boards.log.last, catchUp, conn.assetToken!!))
+        send(conn, SyncMessage.Welcome(SessionRole.Student, entry.peer.canDraw, entry.peer.presenceSlot, wirePeers(), board.title, boards.log.last, catchUp, conn.assetToken!!, kind = kind))
         peersChanged()
+        hooks?.admitted(entry.peer)
     }
 
     private suspend fun change(entry: Entry, conn: Conn, change: BoardChange) {

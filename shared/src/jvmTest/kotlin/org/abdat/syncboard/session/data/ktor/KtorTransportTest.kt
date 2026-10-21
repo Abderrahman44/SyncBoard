@@ -16,6 +16,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -26,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -46,8 +48,8 @@ class KtorTransportTest {
 
     private val raw = HttpClient(CIO) { install(WebSockets) }
 
-    private fun <T> loopback(preferredPort: Int = 0, block: suspend (LoopbackHarness) -> T): T = runBlocking {
-        val h = LoopbackHarness(preferredPort)
+    private fun <T> loopback(preferredPort: Int = 0, pin: String? = null, block: suspend (LoopbackHarness) -> T): T = runBlocking {
+        val h = LoopbackHarness(preferredPort, pin = pin)
         try {
             withTimeout(60_000) {
                 h.startHost()
@@ -85,15 +87,23 @@ class KtorTransportTest {
     }
 
     @Test
-    fun `health reports the version, session and participant count only`() = loopback { h ->
+    fun `health reports the version, session, participant count and pin flag only`() = loopback { h ->
         val response = raw.get("http://127.0.0.1:${h.port}$HEALTH_PATH")
         assertEquals(HttpStatusCode.OK, response.status)
         val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
-        assertEquals(setOf("pv", "sid", "name", "n"), body.keys)
+        assertEquals(setOf("pv", "sid", "name", "n", "pin"), body.keys)
         assertEquals(PROTOCOL_VERSION, body.getValue("pv").jsonPrimitive.int)
         assertEquals("sid-1", body.getValue("sid").jsonPrimitive.content)
         assertEquals("Algebra", body.getValue("name").jsonPrimitive.content)
         assertEquals(1, body.getValue("n").jsonPrimitive.int)
+        assertEquals(false, body.getValue("pin").jsonPrimitive.boolean)
+    }
+
+    @Test
+    fun `health says a pin is needed and never shows it`() = loopback(pin = "4821") { h ->
+        val text = raw.get("http://127.0.0.1:${h.port}$HEALTH_PATH").bodyAsText()
+        assertEquals(true, Json.parseToJsonElement(text).jsonObject.getValue("pin").jsonPrimitive.boolean)
+        assertFalse("4821" in text)
     }
 
     @Test

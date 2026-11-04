@@ -127,12 +127,13 @@ internal fun SelectionOverlay(
 private fun InkPickerButton(ink: InkColor, onPick: (InkColor) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Box {
         SbIconButton(SbIcons.Palette, "Color", { open = !open }, size = 36.dp, tint = colors.ink[ink])
         if (open) {
             AnchoredPopup(PopupPlacement.Above, onDismissRequest = { open = false }) {
                 FloatingSurface(level = Elevation.Overlay) {
-                    ColorSwatchRow(colors.inkSwatches(), InkLabels, ink.ordinal, { onPick(InkColor.entries[it]); open = false }, Modifier.padding(10.dp))
+                    ColorSwatchRow(colors.inkSwatches(), InkLabels, ink.ordinal, { onPick(InkColor.entries[it]); open = false }, Modifier.padding(spacing.sm))
                 }
             }
         }
@@ -166,19 +167,21 @@ private fun MenuItem(text: String, shortcut: String?, onClick: () -> Unit) {
 /** Participants: a bottom sheet on phones, a 320dp right panel over the board on desktop. */
 @Composable
 internal fun ParticipantsSheet(state: BoardUiState, onCopy: (String) -> Unit, onAction: (BoardAction) -> Unit) {
+    val spacing = SyncBoardTheme.spacing
     SbBottomSheet(onDismiss = { onAction(BoardAction.ClosePanel) }) {
-        ParticipantsContent(state, onCopy, onAction, Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding())
+        ParticipantsContent(state, onCopy, onAction, Modifier.padding(horizontal = spacing.sheetHorizontal).padding(bottom = spacing.lg).navigationBarsPadding())
     }
 }
 
 @Composable
 internal fun ParticipantsPanel(state: BoardUiState, onCopy: (String) -> Unit, onAction: (BoardAction) -> Unit) {
+    val spacing = SyncBoardTheme.spacing
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         FloatingSurface(
-            Modifier.align(Alignment.TopEnd).padding(top = 76.dp, end = 16.dp, bottom = 16.dp).width(PANEL_WIDTH).fillMaxHeight(),
+            Modifier.align(Alignment.TopEnd).padding(top = 76.dp, end = spacing.chromeInset, bottom = spacing.chromeInset).width(PANEL_WIDTH).fillMaxHeight(),
             level = Elevation.Overlay,
         ) {
-            Column(Modifier.padding(16.dp)) {
+            Column(Modifier.padding(spacing.cardPadding)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Session", style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                     SbIconButton(SbIcons.Close, "Close", { onAction(BoardAction.ClosePanel) }, size = 36.dp)
@@ -199,16 +202,17 @@ private fun ParticipantsContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = SyncBoardTheme.colors
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val spacing = SyncBoardTheme.spacing
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
         // Everything but the actions scrolls together, so the join info never squeezes the list.
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
             Text(state.title, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted)
             state.joinLink?.let { JoinQrCode(it, state.title, state.showFirewallHint) }
             state.sessionAddress?.let { address ->
                 Row(
-                    Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(start = spacing.md, end = spacing.xs, top = spacing.sm, bottom = spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
                 ) {
                     SbIcon(SbIcons.Wifi, null, tint = colors.onSurfaceMuted, size = 18.dp)
                     Column(Modifier.weight(1f)) {
@@ -235,6 +239,12 @@ private fun ParticipantsContent(
             if (state.isHost) state.sessionPin?.let { pin -> SessionPinRow(pin) }
             if (state.isHost) {
                 SwitchRow(
+                    "Follow me",
+                    "Bring everyone to your view as you pan and zoom",
+                    state.spotlightOn,
+                    { onAction(BoardAction.SetSpotlight(it)) },
+                )
+                SwitchRow(
                     "Students can draw",
                     "Everyone now, and anyone who joins later",
                     state.studentsCanDraw,
@@ -260,6 +270,11 @@ private fun ParticipantsContent(
                                 Box {
                                     SbIconButton(SbIcons.More, "More for ${peer.name.value}", { menuOpen = true }, size = 36.dp)
                                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = colors.surface) {
+                                        val canPoint = peer.id in state.pointerPeers
+                                        MenuItem(if (canPoint) "Disable laser pointer" else "Allow laser pointer", null) {
+                                            menuOpen = false
+                                            onAction(BoardAction.SetPeerCanPoint(peer.id, !canPoint))
+                                        }
                                         MenuItem("Remove…", null) { menuOpen = false; onAction(BoardAction.RequestRemovePeer(peer.id)) }
                                     }
                                 }
@@ -288,10 +303,11 @@ private fun ParticipantsContent(
 @Composable
 private fun SessionPinRow(pin: String) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Row(
-        Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(horizontal = spacing.md, vertical = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
     ) {
         SbIcon(SbIcons.Lock, null, tint = colors.onSurfaceMuted, size = 18.dp)
         Text("PIN", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
@@ -328,14 +344,15 @@ internal fun LeaveSessionDialog(isHost: Boolean, onAction: (BoardAction) -> Unit
 @Composable
 private fun StudentLeaveDialog(onAction: (BoardAction) -> Unit) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     AlertDialog(
         onDismissRequest = { onAction(BoardAction.CancelLeave) },
         title = { Text("Leave session?", style = SyncBoardTheme.typography.title) },
         text = { Text("The board closes on this device.", style = SyncBoardTheme.typography.body) },
         confirmButton = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
                 SbButton("Save a copy and leave", { onAction(BoardAction.SaveCopyAndLeave) }, icon = SbIcons.Folder)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
                     SbButton("Cancel", { onAction(BoardAction.CancelLeave) }, style = ButtonStyle.Ghost)
                     SbButton("Leave", { onAction(BoardAction.ConfirmLeave) }, style = ButtonStyle.Danger)
                 }
@@ -383,10 +400,11 @@ private fun ConfirmDialog(title: String, body: String, confirm: String, onConfir
 internal fun PresenceToast(change: PresenceChange?, modifier: Modifier = Modifier) {
     if (change == null) return
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     FloatingSurface(modifier, shape = SyncBoardTheme.shapes.pill, level = Elevation.Overlay) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SbIcon(SbIcons.Users, null, tint = colors.onSurfaceMuted, size = 14.dp)
@@ -410,6 +428,7 @@ internal fun BoardNoticeToast(notice: BoardNotice?, onDismiss: () -> Unit, modif
         onDismiss()
     }
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     val text = when (notice) {
         BoardNotice.DrawingDisabledByHost -> "The host turned off drawing. You can still look around."
         BoardNotice.DrawingEnabledByHost -> "The host turned drawing back on."
@@ -425,7 +444,7 @@ internal fun BoardNoticeToast(notice: BoardNotice?, onDismiss: () -> Unit, modif
         BoardNotice.CopySaved -> "Saved to My boards."
     }
     FloatingSurface(modifier, shape = SyncBoardTheme.shapes.md, color = colors.onSurface) {
-        Text(text, style = SyncBoardTheme.typography.bodySmall, color = colors.surface, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+        Text(text, style = SyncBoardTheme.typography.bodySmall, color = colors.surface, modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.sm))
     }
 }
 
@@ -443,12 +462,13 @@ internal fun ParticipantsSheetPreviewContent(
     onAction: (BoardAction) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val spacing = SyncBoardTheme.spacing
     Column(
         modifier
             .fillMaxWidth()
             .clip(SyncBoardTheme.shapes.xl)
             .background(SyncBoardTheme.colors.surface)
-            .padding(top = 10.dp),
+            .padding(top = spacing.sm),
     ) {
         Box(
             Modifier
@@ -459,7 +479,7 @@ internal fun ParticipantsSheetPreviewContent(
                 .background(SyncBoardTheme.colors.outline)
         )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = spacing.sheetHorizontal, vertical = spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Session", style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -469,7 +489,7 @@ internal fun ParticipantsSheetPreviewContent(
             state = state,
             onCopy = onCopy,
             onAction = onAction,
-            modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            modifier = Modifier.padding(horizontal = spacing.sheetHorizontal).padding(bottom = spacing.lg),
         )
     }
 }

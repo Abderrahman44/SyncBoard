@@ -34,6 +34,7 @@ internal val Tool.label: String
         Tool.Graph -> "Graph"
         Tool.Media -> "Media"
         Tool.Eraser -> "Eraser"
+        Tool.Laser -> "Laser"
     }
 
 /** Shapes shows the last-used shape, so repeating it takes one tap (design.md risks). */
@@ -47,6 +48,7 @@ internal fun Tool.icon(options: ToolOptions): DrawableResource = when (this) {
     Tool.Graph -> SbIcons.Graph
     Tool.Media -> SbIcons.Image
     Tool.Eraser -> SbIcons.Eraser
+    Tool.Laser -> SbIcons.Broadcast
 }
 
 internal val ShapeKind.icon: DrawableResource

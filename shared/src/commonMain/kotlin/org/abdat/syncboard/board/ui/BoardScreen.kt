@@ -1,5 +1,7 @@
 package org.abdat.syncboard.board.ui
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -47,9 +49,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import kotlin.math.abs
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import org.abdat.syncboard.board.application.MediaSource
 import org.abdat.syncboard.board.domain.BoardEdit
@@ -65,6 +70,7 @@ import org.abdat.syncboard.board.presentation.BoardPanel
 import org.abdat.syncboard.board.presentation.BoardUiState
 import org.abdat.syncboard.board.presentation.BoardViewModel
 import org.abdat.syncboard.board.presentation.ChromeVisibilityController
+import org.abdat.syncboard.board.presentation.LaserUi
 import org.abdat.syncboard.board.presentation.LiveStrokeUi
 import org.abdat.syncboard.board.presentation.MediaKind
 import org.abdat.syncboard.board.presentation.PlaybackState
@@ -95,7 +101,9 @@ import org.abdat.syncboard.latex.presentation.LatexEditorViewModel
 import org.abdat.syncboard.latex.ui.LatexEditorTool
 import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.DisplayName
+import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.Peer
+import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionRole
 
 /**
@@ -114,6 +122,8 @@ fun BoardScreen(
     KeepScreenOn(enabled = state.isHost)
     val cursors = viewModel.cursors.collectAsStateWithLifecycle()
     val liveStrokes = viewModel.liveStrokes.collectAsStateWithLifecycle()
+    val lasers = viewModel.lasers.collectAsStateWithLifecycle()
+    val followedViewport by viewModel.followedViewport.collectAsStateWithLifecycle()
     val onAction: (BoardAction) -> Unit = viewModel::onAction
 
     val layoutMode = LocalLayoutMode.current
@@ -187,8 +197,8 @@ fun BoardScreen(
                 handleBoardKey(
                     event, state, onAction,
                     setSpaceHeld = { spaceHeld = it },
-                    zoom = { factor -> viewport.zoomBy(factor, center()) },
-                    fit = fit,
+                    zoom = { factor -> viewport.zoomBy(factor, center()); onAction(BoardAction.ViewportMovedByUser) },
+                    fit = { fit(); onAction(BoardAction.ViewportMovedByUser) },
                     paste = { paste() },
                 )
             },
@@ -200,6 +210,8 @@ fun BoardScreen(
             viewport = viewport,
             cursors = cursors,
             liveStrokes = liveStrokes,
+            lasers = lasers,
+            followedViewport = followedViewport,
             onAction = onAction,
             onGestureStart = { if (expanded) onAction(BoardAction.DismissToolOptions) else chrome.onGestureStart() },
             onGestureEnd = { if (!expanded) chrome.onGestureEnd() },
@@ -223,6 +235,8 @@ fun BoardScreenContent(
     viewport: ViewportState = rememberViewportState(),
     cursors: State<ImmutableList<RemoteCursorUi>> = remember { mutableStateOf(persistentListOf()) },
     liveStrokes: State<ImmutableList<LiveStrokeUi>> = remember { mutableStateOf(persistentListOf()) },
+    lasers: State<ImmutableList<LaserUi>> = remember { mutableStateOf(persistentListOf()) },
+    followedViewport: LiveEvent.Viewport? = null,
     onAction: (BoardAction) -> Unit = {},
     onGestureStart: () -> Unit = {},
     onGestureEnd: () -> Unit = {},
@@ -251,6 +265,41 @@ fun BoardScreenContent(
         if (!state.isLoading && !viewport.isInitialized && boardSize != Size.Zero) fit()
     }
 
+    // Host: report viewport changes so Follow me shares them (spotlight spec).
+    LaunchedEffect(viewport, state.isHost, state.spotlightOn, boardSize) {
+        if (!state.isHost) return@LaunchedEffect
+        snapshotFlow {
+            if (viewport.isInitialized && boardSize != Size.Zero) {
+                viewport.worldCenter(boardSize) to viewport.spotlightZoom(boardSize)
+            } else null
+        }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .collect { (center, zoom) -> onAction(BoardAction.ViewportChanged(center, zoom)) }
+    }
+
+    // Student: smoothly animate to the host's viewport while following (spotlight spec).
+    LaunchedEffect(followedViewport, boardSize) {
+        val target = followedViewport ?: return@LaunchedEffect
+        if (boardSize == Size.Zero) return@LaunchedEffect
+        if (!viewport.isInitialized) {
+            viewport.lookAt(target.center, target.zoom, boardSize)
+            return@LaunchedEffect
+        }
+        val startCenter = viewport.worldCenter(boardSize)
+        val startZoom = viewport.spotlightZoom(boardSize)
+        if (abs(startCenter.x - target.center.x) < 0.5f && abs(startCenter.y - target.center.y) < 0.5f && abs(startZoom - target.zoom) < 0.005f) {
+            viewport.lookAt(target.center, target.zoom, boardSize)
+            return@LaunchedEffect
+        }
+        animate(0f, 1f, animationSpec = tween(SPOTLIGHT_TWEEN_MILLIS)) { fraction, _ ->
+            val cx = startCenter.x + (target.center.x - startCenter.x) * fraction
+            val cy = startCenter.y + (target.center.y - startCenter.y) * fraction
+            val z = startZoom + (target.zoom - startZoom) * fraction
+            viewport.lookAt(Point(cx, cy), z, boardSize)
+        }
+    }
+
     val callbacks = remember(onAction, expanded, density, onGestureStart, onGestureEnd) {
         CanvasCallbacks(
             onStroke = { onAction(BoardAction.StrokeDrawn(it)) },
@@ -266,6 +315,8 @@ fun BoardScreenContent(
             onGestureEnd = onGestureEnd,
             onStrokeProgress = { points, isStart -> onAction(BoardAction.StrokeProgress(points, isStart)) },
             onPointerMoved = { onAction(BoardAction.PointerMoved(it)) },
+            onLaser = { point, down -> onAction(BoardAction.LaserMoved(point, down)) },
+            onViewportGesture = { onAction(BoardAction.ViewportMovedByUser) },
         )
     }
 
@@ -291,6 +342,7 @@ fun BoardScreenContent(
             Box(Modifier.fillMaxSize().border(3.dp, SyncBoardTheme.colors.primary))
         }
         LiveInkLayer(liveStrokes, viewport)
+        LaserLayer(lasers, viewport)
         RemoteCursorLayer(cursors, viewport)
         SelectionOverlay(state.selection, viewport, pointerKind, state.canEdit, safeTop = 72.dp.value * density, onAction = onAction)
         val loadedCard = playback?.let { p -> state.items.firstOrNull { it.id == p.itemId } as? SoundItem }
@@ -302,10 +354,11 @@ fun BoardScreenContent(
             KeepAboveKeyboard(edit, viewport, boardSize)
         }
 
+        val spacing = SyncBoardTheme.spacing
         if (expanded) {
             ExpandedBoardChrome(
                 state, viewport, center, fit,
-                rightInset = if (state.panel != null) PANEL_WIDTH + 16.dp else 0.dp,
+                rightInset = if (state.panel != null) PANEL_WIDTH + spacing.chromeInset else 0.dp,
                 onAction = onAction,
                 onPickMedia = onPickMedia,
             )
@@ -328,7 +381,7 @@ fun BoardScreenContent(
         PresenceToast(
             state.presenceNotice,
             Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = if (expanded) 76.dp else 72.dp, end = if (state.panel != null && expanded) PANEL_WIDTH + 32.dp else 16.dp),
+                .padding(top = if (expanded) 76.dp else 72.dp, end = if (state.panel != null && expanded) PANEL_WIDTH + spacing.xxl else spacing.chromeInset),
         )
         BoardNoticeToast(
             state.notice,
@@ -485,9 +538,60 @@ private fun BoardScreenPreviewDesktopTextEdit() = SyncBoardPreview(dark = true, 
     BoardScreenContent(sampleBoardState(tool = Tool.Text).copy(textEdit = sampleTextEdit))
 }
 
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun BoardScreenPreviewFollowingHostIndicator() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    BoardScreenContent(
+        sampleBoardState().copy(
+            role = SessionRole.Student,
+            connection = ConnectionStatus.Live(2),
+            spotlightOn = true,
+            isFollowingHost = true,
+        ),
+    )
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun BoardScreenPreviewFollowHostChip() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    BoardScreenContent(
+        sampleBoardState().copy(
+            role = SessionRole.Student,
+            connection = ConnectionStatus.Live(2),
+            spotlightOn = true,
+            isDetachedFromHost = true,
+        ),
+    )
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun BoardScreenPreviewLaserLayer() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    val sampleLasers = remember {
+        mutableStateOf(
+            persistentListOf(
+                LaserUi(
+                    peerId = PeerId("p1"),
+                    presenceSlot = 0,
+                    trail = listOf(Point(220f, 180f), Point(260f, 140f), Point(300f, 110f), Point(340f, 95f)),
+                    down = true,
+                ),
+            ),
+        )
+    }
+    BoardScreenContent(
+        state = sampleBoardState(tool = Tool.Laser).copy(
+            spotlightOn = true,
+            toolbar = ToolbarState(active = Tool.Laser, canUndo = true, canEdit = true, canPoint = true),
+        ),
+        lasers = sampleLasers,
+    )
+}
+
 /** The sample board's "Vectors & Planes" label, open in the editor. */
 /** How often the board reports what it shows to board tools, at most. */
 private const val VIEW_REPORT_MILLIS = 250L
+private val SPOTLIGHT_TWEEN_MILLIS = SessionLimits().spotlightTweenMillis.toInt()
 
 private val sampleTextEdit = TextEditState(ItemId("item-4"), Point(290f, 70f), "Vectors & Planes", 22f, InkColor.Purple)
 
@@ -500,8 +604,9 @@ private fun previewName(raw: String) = DisplayName.parse(raw).getOrThrow()
 @Composable
 private fun KeepAboveKeyboard(edit: TextEditState, viewport: ViewportState, boardSize: Size) {
     val density = LocalDensity.current
+    val spacing = SyncBoardTheme.spacing
     val keyboard = WindowInsets.ime.getBottom(density)
-    val margin = with(density) { 16.dp.toPx() }
+    val margin = with(density) { spacing.lg.toPx() }
     LaunchedEffect(keyboard, edit.height) {
         if (keyboard == 0 || boardSize == Size.Zero) return@LaunchedEffect
         val height = maxOf(edit.height, edit.fontSize * 1.25f)

@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -70,6 +71,7 @@ import org.abdat.syncboard.session.application.ClearBoardUseCase
 import org.abdat.syncboard.session.application.RemovePeerUseCase
 import org.abdat.syncboard.session.application.SaveSessionCopyUseCase
 import org.abdat.syncboard.session.application.SetEveryoneCanDrawUseCase
+import org.abdat.syncboard.session.application.SpotlightUseCases
 import org.abdat.syncboard.session.domain.ReadOnlyReason
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.ErrorCode
@@ -132,6 +134,7 @@ class BoardViewModelTest {
             moderation = ModerationUseCases(
                 SetEveryoneCanDrawUseCase(sessions), RemovePeerUseCase(sessions), ClearBoardUseCase(sessions), SaveSessionCopyUseCase(boards, boards),
             ),
+            spotlight = SpotlightUseCases(sessions),
         )
         val viewModel = ViewModelProvider.create(store, viewModelFactory { initializer { BoardViewModel(route, useCases, navigator) } })[BoardViewModel::class]
         backgroundScope.launch { viewModel.state.collect {} }
@@ -904,6 +907,173 @@ class BoardViewModelTest {
         runCurrent()
         assertEquals(BoardNotice.DrawingDisabledByHost, viewModel.state.value.notice)
         assertIs<PresenceChange.Joined>(viewModel.state.value.presenceNotice)
+    }
+
+    // endregion
+
+    // region Follow-me spotlight and laser pointer (spotlight spec)
+
+    @Test
+    fun `student follows host viewport, detaches on gesture, rejoins on chip, and resets when host toggles off and on`() = liveTest {
+        val (viewModel, id) = joinedViewModel("physics-2b")
+        backgroundScope.launch { viewModel.followedViewport.collect {} }
+        runCurrent()
+
+        assertFalse(viewModel.state.value.spotlightOn)
+        assertFalse(viewModel.state.value.isFollowingHost)
+        assertFalse(viewModel.state.value.isDetachedFromHost)
+        assertNull(viewModel.followedViewport.value)
+
+        // Host turns Follow me on and broadcasts a viewport
+        val hostView = LiveEvent.Viewport(Point(100f, 200f), 1.5f)
+        sessions.setRemoteSpotlight(id, true)
+        sessions.setRemoteViewport(id, hostView)
+        runCurrent()
+        assertTrue(viewModel.state.value.spotlightOn)
+        assertTrue(viewModel.state.value.isFollowingHost)
+        assertFalse(viewModel.state.value.isDetachedFromHost)
+        assertEquals(hostView, viewModel.followedViewport.value)
+
+        // Student pans or zooms manually -> detaches and shows "Follow host" chip
+        viewModel.onAction(BoardAction.ViewportMovedByUser)
+        runCurrent()
+        assertFalse(viewModel.state.value.isFollowingHost)
+        assertTrue(viewModel.state.value.isDetachedFromHost)
+        assertNull(viewModel.followedViewport.value)
+
+        // Student taps "Follow host" chip -> rejoins immediately
+        viewModel.onAction(BoardAction.RejoinSpotlight)
+        runCurrent()
+        assertTrue(viewModel.state.value.isFollowingHost)
+        assertFalse(viewModel.state.value.isDetachedFromHost)
+        assertEquals(hostView, viewModel.followedViewport.value)
+
+        // Student detaches again; host turns Follow me off and on again -> detached state resets
+        viewModel.onAction(BoardAction.ViewportMovedByUser)
+        runCurrent()
+        assertTrue(viewModel.state.value.isDetachedFromHost)
+
+        sessions.setRemoteSpotlight(id, false)
+        runCurrent()
+        assertFalse(viewModel.state.value.spotlightOn)
+        assertFalse(viewModel.state.value.isFollowingHost)
+        assertFalse(viewModel.state.value.isDetachedFromHost)
+
+        sessions.setRemoteSpotlight(id, true, viewport = hostView)
+        runCurrent()
+        assertTrue(viewModel.state.value.isFollowingHost)
+        assertFalse(viewModel.state.value.isDetachedFromHost)
+        assertEquals(hostView, viewModel.followedViewport.value)
+
+        // Host leaves -> following stops cleanly
+        sessions.setReadOnlyReason(id, ReadOnlyReason.HostGone)
+        runCurrent()
+        assertFalse(viewModel.state.value.isFollowingHost)
+        assertFalse(viewModel.state.value.isDetachedFromHost)
+        assertNull(viewModel.followedViewport.value)
+    }
+
+    @Test
+    fun `a late-joining student with spotlight already on follows immediately`() = liveTest {
+        val hostView = LiveEvent.Viewport(Point(40f, 80f), 2.0f)
+        val sessionId = SessionId("physics-2b")
+        sessions.setRemoteSpotlight(sessionId, true)
+        sessions.setRemoteViewport(sessionId, hostView)
+        val (viewModel, _) = joinedViewModel("physics-2b")
+        backgroundScope.launch { viewModel.followedViewport.collect {} }
+        runCurrent()
+
+        assertTrue(viewModel.state.value.spotlightOn)
+        assertTrue(viewModel.state.value.isFollowingHost)
+        assertFalse(viewModel.state.value.isDetachedFromHost)
+        assertEquals(hostView, viewModel.followedViewport.value)
+    }
+
+    @Test
+    fun `the host shares viewport changes at most once per tick while Follow me is on`() = liveTest {
+        val (viewModel, _) = hostedViewModel()
+        fun sentViewports() = sessions.sentLive.value.filterIsInstance<LiveEvent.Viewport>()
+
+        viewModel.onAction(BoardAction.ViewportChanged(Point(10f, 20f), 1.0f))
+        runCurrent()
+        assertTrue(sentViewports().isEmpty()) // Follow me is off
+
+        viewModel.onAction(BoardAction.SetSpotlight(true))
+        runCurrent()
+        assertTrue(viewModel.state.value.spotlightOn)
+        // Turning Follow me on immediately sends the current known viewport
+        assertEquals(listOf(LiveEvent.Viewport(Point(10f, 20f), 1.0f)), sentViewports())
+
+        // Unchanged viewport sends nothing
+        advanceTimeBy(100)
+        runCurrent()
+        viewModel.onAction(BoardAction.ViewportChanged(Point(10f, 20f), 1.0f))
+        runCurrent()
+        assertEquals(1, sentViewports().size)
+
+        // Burst of changes within one tick coalesces to the latest
+        viewModel.onAction(BoardAction.ViewportChanged(Point(30f, 40f), 1.5f))
+        viewModel.onAction(BoardAction.ViewportChanged(Point(50f, 60f), 2.0f))
+        runCurrent()
+        assertEquals(
+            listOf(
+                LiveEvent.Viewport(Point(10f, 20f), 1.0f),
+                LiveEvent.Viewport(Point(50f, 60f), 2.0f),
+            ),
+            sentViewports(),
+        )
+    }
+
+    @Test
+    fun `laser pointer obeys canPoint, throttles to one per tick plus final down=false, and never touches the board`() = liveTest {
+        val (viewModel, id) = joinedViewModel("calculus-group")
+        fun sentLasers() = sessions.sentLive.value.filterIsInstance<LiveEvent.Laser>()
+
+        // Default student cannot use the laser pointer
+        assertFalse(viewModel.state.value.toolbar.canPoint)
+        assertFalse(viewModel.state.value.toolbar.isEnabled(Tool.Laser))
+        assertFalse(viewModel.state.value.toolbar.isVisible(Tool.Laser, expanded = true))
+        viewModel.onAction(BoardAction.SelectTool(Tool.Laser))
+        viewModel.onAction(BoardAction.LaserMoved(Point(1f, 2f), down = true))
+        runCurrent()
+        assertNotEquals(Tool.Laser, viewModel.state.value.toolbar.active)
+        assertTrue(sentLasers().isEmpty())
+
+        // Host grants laser pointer permission
+        sessions.setLocalCanPoint(id, true)
+        runCurrent()
+        assertTrue(viewModel.state.value.toolbar.canPoint)
+        assertTrue(viewModel.state.value.toolbar.isEnabled(Tool.Laser))
+        assertTrue(viewModel.state.value.toolbar.isVisible(Tool.Laser, expanded = false))
+
+        viewModel.onAction(BoardAction.SelectTool(Tool.Laser))
+        runCurrent()
+        assertEquals(Tool.Laser, viewModel.state.value.toolbar.active)
+
+        // Burst of down=true within one tick coalesces, followed by immediate down=false on lift
+        viewModel.onAction(BoardAction.LaserMoved(Point(1f, 1f), down = true))
+        viewModel.onAction(BoardAction.LaserMoved(Point(2f, 2f), down = true))
+        runCurrent()
+        assertEquals(listOf(LiveEvent.Laser(Point(2f, 2f), down = true)), sentLasers())
+
+        viewModel.onAction(BoardAction.LaserMoved(Point(3f, 3f), down = false))
+        runCurrent()
+        assertEquals(
+            listOf(
+                LiveEvent.Laser(Point(2f, 2f), down = true),
+                LiveEvent.Laser(Point(3f, 3f), down = false),
+            ),
+            sentLasers(),
+        )
+
+        // Laser never adds board items or undo history
+        assertTrue(viewModel.state.value.items.isEmpty())
+        assertFalse(viewModel.state.value.toolbar.canUndo)
+
+        // Revoking canPoint drops the active Laser tool back to Select
+        sessions.setLocalCanPoint(id, false)
+        runCurrent()
+        assertEquals(Tool.Select, viewModel.state.value.toolbar.active)
     }
 
     // endregion

@@ -78,9 +78,35 @@ class ViewportState(private val density: Float) {
         isInitialized = true
     }
 
+    /**
+     * The zoom value sent in a `LiveEvent.Viewport`: scale normalized to [REFERENCE_WIDTH_DP] so
+     * students on narrower or wider screens fit the host's visible width (spotlight spec).
+     */
+    fun spotlightZoom(viewportSize: Size): Float {
+        val widthDp = viewportSize.width / density
+        return if (widthDp > 0f) scale * (REFERENCE_WIDTH_DP / widthDp) else scale
+    }
+
+    /**
+     * Moves the viewport so [center] (world units) sits at the middle of [viewportSize] and the
+     * host's visible width fits on this screen (spotlight spec).
+     */
+    fun lookAt(center: Point, zoom: Float, viewportSize: Size) {
+        if (viewportSize == Size.Zero) return
+        val widthDp = viewportSize.width / density
+        val widthFactor = if (widthDp > 0f) widthDp / REFERENCE_WIDTH_DP else 1f
+        scale = (zoom * widthFactor).coerceIn(MIN_SCALE, MAX_SCALE)
+        offset = Offset(
+            viewportSize.width / 2f - center.x * pxPerUnit,
+            viewportSize.height / 2f - center.y * pxPerUnit,
+        )
+        isInitialized = true
+    }
+
     companion object {
         const val MIN_SCALE = 0.2f
         const val MAX_SCALE = 5f
+        const val REFERENCE_WIDTH_DP = 1280f
         private const val MAX_FIT_SCALE = 1.25f
         private const val DEFAULT_MARGIN = 32f
     }

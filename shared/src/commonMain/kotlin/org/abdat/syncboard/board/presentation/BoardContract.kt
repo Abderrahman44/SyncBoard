@@ -1,7 +1,9 @@
 package org.abdat.syncboard.board.presentation
 
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import org.abdat.syncboard.board.application.EditContext
 import org.abdat.syncboard.board.application.MediaSource
@@ -42,7 +44,8 @@ enum class Tool(
     Formula('F'),
     Graph('G'),
     Media('I', opensMenu = true),
-    Eraser('E', hasOptions = true);
+    Eraser('E', hasOptions = true),
+    Laser('L', editsBoard = false);
 
     companion object {
         val ordered: ImmutableList<Tool> = entries.toImmutableList()
@@ -64,8 +67,13 @@ data class ToolbarState(
     val canRedo: Boolean = false,
     /** False for a view-only student: only Select and Pan stay enabled. */
     val canEdit: Boolean = true,
+    /** True for the host in a session, and for a student when the host allows its laser pointer. */
+    val canPoint: Boolean = false,
 ) {
-    fun isEnabled(tool: Tool) = canEdit || !tool.editsBoard
+    fun isEnabled(tool: Tool) = if (tool == Tool.Laser) canPoint else (canEdit || !tool.editsBoard)
+
+    fun isVisible(tool: Tool, expanded: Boolean): Boolean =
+        (expanded || !tool.expandedOnly) && (tool != Tool.Laser || canPoint)
 }
 
 data class ToolOptions(
@@ -89,6 +97,14 @@ data class LiveStrokeUi(
     val points: List<Point>,
     val ink: InkColor,
     val width: StrokeWidth,
+)
+
+/** An active laser pointer and its fading trail, drawn above the live-ink layer (live-canvas spec). */
+data class LaserUi(
+    val peerId: PeerId,
+    val presenceSlot: Int,
+    val trail: List<Point>,
+    val down: Boolean,
 )
 
 /** Why a session board is read-only, shown on the "View only" chip. */
@@ -135,6 +151,14 @@ data class BoardUiState(
     val isClearConfirmationOpen: Boolean = false,
     /** "Ada joined", "3 people left": separate from [notice] so it never hides one (presence-notices spec). */
     val presenceNotice: PresenceChange? = null,
+    /** Whether the host has Follow me turned on (spotlight spec). */
+    val spotlightOn: Boolean = false,
+    /** Student only: whether this board is actively following the host's viewport. */
+    val isFollowingHost: Boolean = false,
+    /** Student only: panned or zoomed away while Follow me is on; shows the "Follow host" chip. */
+    val isDetachedFromHost: Boolean = false,
+    /** Host only: students whose laser pointer is allowed. */
+    val pointerPeers: ImmutableSet<PeerId> = persistentSetOf(),
 ) {
     val canEdit: Boolean get() = toolbar.canEdit
     val editContext: EditContext get() = EditContext(boardId, canEdit)
@@ -262,6 +286,24 @@ sealed interface BoardAction {
 
     /** The world rectangle now on screen, for board tools (board-tools spec); not an edit. */
     data class ViewChanged(val visibleArea: Bounds) : BoardAction
+
+    /** The viewport center (world units) and zoom changed; shared by the host while Follow me is on. */
+    data class ViewportChanged(val center: Point, val zoom: Float) : BoardAction
+
+    /** The user panned or zoomed the board by hand; detaches a following student (spotlight spec). */
+    data object ViewportMovedByUser : BoardAction
+
+    /** Student only: taps the "Follow host" chip to rejoin Follow me. */
+    data object RejoinSpotlight : BoardAction
+
+    /** Host only: turns Follow me on or off for everyone in the session. */
+    data class SetSpotlight(val on: Boolean) : BoardAction
+
+    /** Host only: allows or blocks one student's laser pointer. */
+    data class SetPeerCanPoint(val peerId: PeerId, val canPoint: Boolean) : BoardAction
+
+    /** The laser pointer moved or lifted at [point] in world units (spotlight spec). */
+    data class LaserMoved(val point: Point, val down: Boolean) : BoardAction
 
     /** System back / Esc: closes the innermost overlay first (design D7). */
     data object Back : BoardAction

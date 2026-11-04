@@ -21,6 +21,10 @@ sealed interface Route {
     data class Board(val boardId: BoardId, val sessionId: SessionId?) : Route
 
     data class Game(val sessionId: SessionId, val boardId: BoardId) : Route
+
+    data object QuizSetup : Route
+
+    data class Quiz(val sessionId: SessionId, val boardId: BoardId) : Route
 }
 
 /** A type-safe back stack held as state; it maps one-to-one onto Navigation 3 if adopted later. */

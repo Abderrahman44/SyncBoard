@@ -1,0 +1,74 @@
+-- Quiz banks and questions (add-quiz-game spec).
+CREATE TABLE quiz_bank (
+  id        TEXT NOT NULL PRIMARY KEY,
+  name      TEXT NOT NULL,
+  subject   TEXT NOT NULL,
+  createdAt INTEGER NOT NULL,
+  filePath  TEXT
+);
+
+CREATE TABLE quiz_question (
+  bankId      TEXT NOT NULL REFERENCES quiz_bank(id) ON DELETE CASCADE,
+  position    INTEGER NOT NULL,
+  category    TEXT NOT NULL,
+  question    TEXT NOT NULL,
+  optionA     TEXT NOT NULL,
+  optionB     TEXT NOT NULL,
+  optionC     TEXT NOT NULL,
+  optionD     TEXT NOT NULL,
+  correct     INTEGER NOT NULL,
+  explanation TEXT,
+  PRIMARY KEY (bankId, position)
+);
+
+selectAllBanksWithCount:
+SELECT quiz_bank.id, quiz_bank.name, quiz_bank.subject, quiz_bank.createdAt, quiz_bank.filePath, count(quiz_question.position) AS questionCount
+FROM quiz_bank
+LEFT JOIN quiz_question ON quiz_bank.id = quiz_question.bankId
+GROUP BY quiz_bank.id
+ORDER BY quiz_bank.name COLLATE NOCASE ASC;
+
+selectBankById:
+SELECT id, name, subject, createdAt, filePath
+FROM quiz_bank
+WHERE id = ?;
+
+selectQuestionsForBank:
+SELECT bankId, position, category, question, optionA, optionB, optionC, optionD, correct, explanation
+FROM quiz_question
+WHERE bankId = ?
+ORDER BY position ASC;
+
+selectCategoriesForBank:
+SELECT category, count(*) AS questionCount
+FROM quiz_question
+WHERE bankId = ?
+GROUP BY category
+ORDER BY category COLLATE NOCASE ASC;
+
+selectQuestionsForBankByCategories:
+SELECT bankId, position, category, question, optionA, optionB, optionC, optionD, correct, explanation
+FROM quiz_question
+WHERE bankId = ? AND category IN ?
+ORDER BY position ASC;
+
+insertBank:
+INSERT INTO quiz_bank(id, name, subject, createdAt, filePath)
+VALUES (?, ?, ?, ?, ?);
+
+insertQuestion:
+INSERT INTO quiz_question(bankId, position, category, question, optionA, optionB, optionC, optionD, correct, explanation)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteBank:
+DELETE FROM quiz_bank
+WHERE id = ?;
+
+deleteQuestionsForBank:
+DELETE FROM quiz_question
+WHERE bankId = ?;
+
+countQuestionsForBank:
+SELECT count(*)
+FROM quiz_question
+WHERE bankId = ?;

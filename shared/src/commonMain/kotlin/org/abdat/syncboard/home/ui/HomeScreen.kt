@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -131,6 +134,7 @@ fun HomeScreen(viewModel: HomeViewModel, connectAi: (@Composable (onClose: () ->
 @Composable
 fun HomeScreenContent(state: HomeUiState, onAction: (HomeAction) -> Unit = {}, onImport: () -> Unit = {}, onConnectAi: (() -> Unit)? = null) {
     val layoutMode = LocalLayoutMode.current
+    val spacing = SyncBoardTheme.spacing
     Box(Modifier.fillMaxSize()) {
         when (layoutMode) {
             LayoutMode.Compact -> HomeCompact(state, onAction, onImport, onConnectAi)
@@ -139,7 +143,14 @@ fun HomeScreenContent(state: HomeUiState, onAction: (HomeAction) -> Unit = {}, o
         ImportErrorToast(
             state.importError,
             onDismiss = { onAction(HomeAction.DismissImportError) },
-            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = if (layoutMode == LayoutMode.Compact) 88.dp else 24.dp, start = 16.dp, end = 16.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(
+                    bottom = if (layoutMode == LayoutMode.Compact) 88.dp else spacing.xl,
+                    start = spacing.screenHorizontal,
+                    end = spacing.screenHorizontal,
+                ),
         )
     }
     state.hostForm?.let { form ->
@@ -159,11 +170,13 @@ fun HomeScreenContent(state: HomeUiState, onAction: (HomeAction) -> Unit = {}, o
 @Composable
 private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit, onImport: () -> Unit, onConnectAi: (() -> Unit)?) {
     val colors = SyncBoardTheme.colors
-    Box(Modifier.fillMaxSize().background(colors.chrome).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    val spacing = SyncBoardTheme.spacing
+    Box(Modifier.fillMaxSize().background(colors.chrome).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppMark(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp))
+            Row(Modifier.padding(start = spacing.screenHorizontal, end = spacing.xs, top = spacing.xs, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppMark(Modifier.weight(1f).padding(vertical = spacing.sm))
                 SbIconButton(SbIcons.Palette, "Draw & Guess", { onAction(HomeAction.OpenHostGameForm) }, size = 48.dp)
+                SbIconButton(SbIcons.Text, "Quiz Game", { onAction(HomeAction.OpenQuizSetup) }, size = 48.dp)
                 TopBarMenu(state.isImporting, onImport, onConnectAi)
             }
             SegmentedTabs(
@@ -171,15 +184,21 @@ private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit, onIm
                 state.tab,
                 { onAction(HomeAction.SelectTab(it)) },
                 { tab -> if (tab == HomeTab.Nearby) "Nearby · ${state.sessions.size}" else "My boards · ${state.boards.size}" },
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
                 fill = true,
             )
+            val listPadding = PaddingValues(
+                start = spacing.screenHorizontal,
+                top = spacing.screenVertical,
+                end = spacing.screenHorizontal,
+                bottom = 96.dp,
+            )
             when (state.tab) {
-                HomeTab.Nearby -> NearbyList(state, onAction, Modifier.weight(1f), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 96.dp))
-                HomeTab.MyBoards -> BoardGrid(state.boards, columns = GridCells.Fixed(2), onAction, Modifier.weight(1f), PaddingValues(16.dp, 12.dp, 16.dp, 96.dp), onImport = onImport)
+                HomeTab.Nearby -> NearbyList(state, onAction, Modifier.weight(1f), contentPadding = listPadding)
+                HomeTab.MyBoards -> BoardGrid(state.boards, columns = GridCells.Fixed(2), onAction, Modifier.weight(1f), listPadding, onImport = onImport)
             }
         }
-        SbFab("Host", SbIcons.Broadcast, { onAction(HomeAction.OpenHostForm) }, Modifier.align(Alignment.BottomEnd).padding(16.dp))
+        SbFab("Host", SbIcons.Broadcast, { onAction(HomeAction.OpenHostForm) }, Modifier.align(Alignment.BottomEnd).padding(spacing.screenHorizontal))
     }
 }
 
@@ -190,10 +209,23 @@ private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit, onIm
 @Composable
 private fun HomeExpanded(state: HomeUiState, onAction: (HomeAction) -> Unit, onImport: () -> Unit, onConnectAi: (() -> Unit)?) {
     val colors = SyncBoardTheme.colors
-    Row(Modifier.fillMaxSize().background(colors.chrome).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    val spacing = SyncBoardTheme.spacing
+    val centerSides = if (state.tab == HomeTab.MyBoards) {
+        WindowInsetsSides.Vertical
+    } else {
+        WindowInsetsSides.Vertical + WindowInsetsSides.End
+    }
+    Row(Modifier.fillMaxSize().background(colors.chrome)) {
         Sidebar(state, onAction, onConnectAi, Modifier.width(240.dp).fillMaxHeight())
-        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp)) {
-            Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(centerSides))
+                .imePadding()
+                .padding(horizontal = spacing.screenHorizontal),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(top = spacing.screenVertical, bottom = spacing.lg), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(if (state.tab == HomeTab.MyBoards) "My boards" else "Nearby sessions", style = SyncBoardTheme.typography.display)
                     Text(
@@ -207,10 +239,10 @@ private fun HomeExpanded(state: HomeUiState, onAction: (HomeAction) -> Unit, onI
             }
             when (state.tab) {
                 HomeTab.MyBoards -> BoardGrid(
-                    state.boards, GridCells.Adaptive(200.dp), onAction, Modifier.fillMaxSize(), PaddingValues(bottom = 24.dp),
+                    state.boards, GridCells.Adaptive(200.dp), onAction, Modifier.fillMaxSize(), PaddingValues(bottom = spacing.screenVertical),
                     showNewBoard = true, onImport = onImport, isImporting = state.isImporting,
                 )
-                HomeTab.Nearby -> NearbyList(state, onAction, Modifier.fillMaxSize(), PaddingValues(bottom = 24.dp))
+                HomeTab.Nearby -> NearbyList(state, onAction, Modifier.fillMaxSize(), PaddingValues(bottom = spacing.screenVertical))
             }
         }
         if (state.tab == HomeTab.MyBoards) {
@@ -235,7 +267,8 @@ private fun TopBarMenu(isImporting: Boolean, onImport: () -> Unit, onConnectAi: 
 @Composable
 private fun AppMark(modifier: Modifier = Modifier) {
     val colors = SyncBoardTheme.colors
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val spacing = SyncBoardTheme.spacing
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
         Box(Modifier.size(32.dp).clip(SyncBoardTheme.shapes.md).background(colors.primary), contentAlignment = Alignment.Center) {
             SbIcon(SbIcons.Broadcast, null, tint = colors.onPrimary, size = 20.dp)
         }
@@ -246,16 +279,25 @@ private fun AppMark(modifier: Modifier = Modifier) {
 @Composable
 private fun Sidebar(state: HomeUiState, onAction: (HomeAction) -> Unit, onConnectAi: (() -> Unit)?, modifier: Modifier) {
     val colors = SyncBoardTheme.colors
-    Column(modifier.background(colors.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        AppMark(Modifier.padding(bottom = 20.dp))
+    val spacing = SyncBoardTheme.spacing
+    val startSides = WindowInsetsSides.Vertical + WindowInsetsSides.Start
+    Column(
+        modifier
+            .background(colors.surface)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(startSides))
+            .padding(spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        AppMark(Modifier.padding(bottom = spacing.lg))
         NavItem("My boards", SbIcons.Grid, state.boards.size, state.tab == HomeTab.MyBoards) { onAction(HomeAction.SelectTab(HomeTab.MyBoards)) }
         NavItem("Nearby", SbIcons.Wifi, state.sessions.size, state.tab == HomeTab.Nearby) { onAction(HomeAction.SelectTab(HomeTab.Nearby)) }
         NavItem("Draw & Guess", SbIcons.Palette, count = null, selected = false, role = Role.Button) { onAction(HomeAction.OpenHostGameForm) }
+        NavItem("Quiz Game", SbIcons.Text, count = null, selected = false, role = Role.Button) { onAction(HomeAction.OpenQuizSetup) }
         Spacer(Modifier.weight(1f))
         onConnectAi?.let { NavItem("Connect AI", SbIcons.Link, count = null, selected = false, role = Role.Button, onClick = it) }
         Row(
-            Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SbIcon(SbIcons.Monitor, null, tint = colors.onSurfaceMuted, size = 20.dp)
@@ -271,14 +313,15 @@ private fun Sidebar(state: HomeUiState, onAction: (HomeAction) -> Unit, onConnec
 @Composable
 private fun NavItem(label: String, icon: DrawableResource, count: Int?, selected: Boolean, role: Role = Role.Tab, onClick: () -> Unit) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Row(
         Modifier
             .fillMaxWidth()
             .clip(SyncBoardTheme.shapes.md)
             .background(if (selected) colors.primaryContainer else colors.surface)
             .clickable(role = role, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SbIcon(icon, null, tint = if (selected) colors.primary else colors.onSurfaceMuted, size = 20.dp)
@@ -289,7 +332,8 @@ private fun NavItem(label: String, icon: DrawableResource, count: Int?, selected
 
 @Composable
 private fun ScanningHeader(state: HomeUiState, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val spacing = SyncBoardTheme.spacing
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
         if (state.isScanning) StatusChip("Scanning this Wi-Fi…", ChipTone.Success, dot = true, pulsing = true)
         Spacer(Modifier.weight(1f))
         state.networkName?.let { network ->
@@ -301,7 +345,8 @@ private fun ScanningHeader(state: HomeUiState, modifier: Modifier = Modifier) {
 
 @Composable
 private fun NearbyList(state: HomeUiState, onAction: (HomeAction) -> Unit, modifier: Modifier, contentPadding: PaddingValues) {
-    LazyColumn(modifier, contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val spacing = SyncBoardTheme.spacing
+    LazyColumn(modifier, contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
         item(key = "header") { ScanningHeader(state) }
         nearbyNotice(state)?.let { notice -> item(key = "notice") { NearbyNotice(notice, onAction) } }
         items(state.sessions, key = { it.session.id.value }) { item ->
@@ -315,10 +360,19 @@ private fun NearbyList(state: HomeUiState, onAction: (HomeAction) -> Unit, modif
 @Composable
 private fun NearbyColumn(state: HomeUiState, onAction: (HomeAction) -> Unit, modifier: Modifier) {
     val colors = SyncBoardTheme.colors
-    Column(modifier.background(colors.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val spacing = SyncBoardTheme.spacing
+    val endSides = WindowInsetsSides.Vertical + WindowInsetsSides.End
+    Column(
+        modifier
+            .background(colors.surface)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(endSides))
+            .imePadding()
+            .padding(spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
+    ) {
         Text("Nearby sessions", style = SyncBoardTheme.typography.titleSmall)
         ScanningHeader(state)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
             nearbyNotice(state)?.let { NearbyNotice(it, onAction) }
             state.sessions.forEach { NearbySessionCard(it, dense = true, onAction) }
         }
@@ -418,32 +472,45 @@ private fun NearbyNotice(kind: NearbyNoticeKind, onAction: (HomeAction) -> Unit)
 @Composable
 private fun ManualJoin(state: HomeUiState, onAction: (HomeAction) -> Unit) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    val scanner = rememberQrScannerLauncher { scanned ->
+        val link = org.abdat.syncboard.discovery.domain.JoinLink.parse(scanned.trim())
+        if (link != null) {
+            org.abdat.syncboard.app.DeepLinkInbox.deliver(scanned.trim())
+        } else {
+            onAction(HomeAction.ManualAddressChanged(scanned.trim()))
+            onAction(HomeAction.SubmitManualAddress)
+        }
+    }
     if (!state.isManualJoinOpen) {
         Row(
-            Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).clickable(role = Role.Button) { onAction(HomeAction.OpenManualJoin) }.padding(12.dp),
+            Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).clickable(role = Role.Button) { onAction(HomeAction.OpenManualJoin) }.padding(spacing.md),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SbIcon(SbIcons.Link, null, tint = colors.primary, size = 18.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("Enter IP manually", style = SyncBoardTheme.typography.label, color = colors.primary)
+            SbIcon(if (scanner.isAvailable) SbIcons.Qr else SbIcons.Link, null, tint = colors.primary, size = 18.dp)
+            Spacer(Modifier.width(spacing.inlineGap))
+            Text(if (scanner.isAvailable) "Scan QR code or enter address" else "Enter IP or QR link manually", style = SyncBoardTheme.typography.label, color = colors.primary)
         }
         return
     }
     val join = state.manualJoin
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Enter IP manually", style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+        Text("Enter IP or QR link manually", style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted)
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap), verticalAlignment = Alignment.CenterVertically) {
             SbTextField(
                 value = join.input,
                 onValueChange = { onAction(HomeAction.ManualAddressChanged(it)) },
                 modifier = Modifier.weight(1f),
-                placeholder = "192.168.1.24:8080",
+                placeholder = "192.168.1.24:8080 or syncboard://join?...",
                 isError = join.error != null,
                 mono = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { onAction(HomeAction.SubmitManualAddress) }),
             )
+            if (scanner.isAvailable) {
+                SbIconButton(SbIcons.Qr, "Scan QR code", { scanner.launch() }, size = 40.dp)
+            }
             SbButton("Join", { onAction(HomeAction.SubmitManualAddress) }, style = ButtonStyle.Secondary, enabled = join.input.isNotBlank(), loading = join.isConnecting)
         }
         when (join.error) {
@@ -470,12 +537,13 @@ private fun BoardGrid(
     onImport: () -> Unit = {},
     isImporting: Boolean = false,
 ) {
+    val spacing = SyncBoardTheme.spacing
     LazyVerticalGrid(
         columns = columns,
         modifier = modifier,
         contentPadding = contentPadding,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacing.itemGap),
+        verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
     ) {
         if (showNewBoard) {
             item(key = "new", span = { GridItemSpan(1) }) { NewBoardTile(onAction) }
@@ -514,6 +582,7 @@ private fun ImportBoardTile(isImporting: Boolean, onImport: () -> Unit) =
 @Composable
 private fun ActionTile(label: String, icon: DrawableResource, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Column(
         Modifier
             .fillMaxWidth()
@@ -527,7 +596,7 @@ private fun ActionTile(label: String, icon: DrawableResource, enabled: Boolean =
         Box(Modifier.size(40.dp).clip(SyncBoardTheme.shapes.pill).background(colors.primaryContainer), contentAlignment = Alignment.Center) {
             SbIcon(icon, null, tint = colors.primary)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(spacing.sm))
         Text(label, style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted)
     }
 }

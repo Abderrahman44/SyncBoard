@@ -30,10 +30,19 @@ import org.abdat.syncboard.game.application.HostGameUseCase
 import org.abdat.syncboard.game.application.ObserveGameUseCase
 import org.abdat.syncboard.game.application.RequestClearUseCase
 import org.abdat.syncboard.game.application.SendGuessUseCase
+import org.abdat.syncboard.game.application.ChooseWordUseCase
 import org.abdat.syncboard.game.data.SqlDelightGameDecks
 import org.abdat.syncboard.game.data.SqlDelightGameSettings
 import org.abdat.syncboard.game.presentation.GameScreenUseCases
 import org.abdat.syncboard.game.presentation.GameViewModel
+import org.abdat.syncboard.quiz.application.ActiveQuiz
+import org.abdat.syncboard.quiz.application.HostQuizUseCase
+import org.abdat.syncboard.quiz.application.ObserveQuizUseCase
+import org.abdat.syncboard.quiz.application.QuizHostUseCases
+import org.abdat.syncboard.quiz.application.SubmitAnswerUseCase
+import org.abdat.syncboard.quiz.data.SqlDelightQuizBanks
+import org.abdat.syncboard.quiz.presentation.QuizGameViewModel
+import org.abdat.syncboard.quiz.presentation.QuizLobbyViewModel
 import org.abdat.syncboard.app.DeepLinkInbox
 import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.app.flushInBackground
@@ -99,6 +108,7 @@ import org.abdat.syncboard.session.application.PreviewHostUseCase
 import org.abdat.syncboard.session.application.RemovePeerUseCase
 import org.abdat.syncboard.session.application.SaveSessionCopyUseCase
 import org.abdat.syncboard.session.application.SendLiveEventUseCase
+import org.abdat.syncboard.session.application.SpotlightUseCases
 import org.abdat.syncboard.session.application.SessionRepository
 import org.abdat.syncboard.session.application.SetEveryoneCanDrawUseCase
 import org.abdat.syncboard.session.application.SetPeerDrawingPermissionUseCase
@@ -198,8 +208,17 @@ class AppGraph(
     val hostGameUseCase = HostGameUseCase(sessions, gameDecks, gameSettings, activeGame, now = now)
     val observeGameUseCase = ObserveGameUseCase(sessions, activeGame, now = now)
     val sendGuessUseCase = SendGuessUseCase(sessions, activeGame)
+    val chooseWordUseCase = ChooseWordUseCase(sessions, activeGame)
     val requestClearUseCase = RequestClearUseCase(sessions, activeGame)
     val gameHostUseCases = GameHostUseCases(activeGame, gameSettings, RemovePeerUseCase(sessions))
+
+    // Quiz services
+    val quizBanks = SqlDelightQuizBanks(database, now = now)
+    val activeQuiz = ActiveQuiz()
+    val hostQuizUseCase = HostQuizUseCase(sessions, quizBanks, activeQuiz, now = now)
+    val observeQuizUseCase = ObserveQuizUseCase(sessions, activeQuiz)
+    val submitAnswerUseCase = SubmitAnswerUseCase(sessions, activeQuiz)
+    val quizHostUseCases = QuizHostUseCases(activeQuiz, RemovePeerUseCase(sessions))
 
     /** Unused images and sounds go at start and after a board is deleted, never while one is open. */
     private val collectAssets = CollectUnusedAssetsUseCase(boards, library, assets, decks = gameDecks)
@@ -242,6 +261,8 @@ class AppGraph(
         guard = aiGuard,
     )
     private val mcpEndpoint: McpEndpoint? = platform.assistant?.endpoint?.invoke(boardTools, gameTools)
+    private val clientConfigs = platform.assistant?.clientConfigs
+    private val bridgeLauncher = platform.assistant?.bridgeLauncher
 
     init {
         mcpEndpoint?.let { McpServerController(assistantSettings, it).launchIn(appScope) }
@@ -263,6 +284,7 @@ class AppGraph(
         observeLiveStrokes = ObserveLiveStrokesUseCase(sessions),
         sendLiveEvent = SendLiveEventUseCase(sessions),
         observeNotices = ObserveSessionNoticesUseCase(sessions),
+        spotlight = SpotlightUseCases(sessions),
         importMedia = ImportMediaUseCase(assets, PlatformImageProcessor(), addItem, sounds = PlatformSoundProbe()),
         assets = assets,
         soundPlayer = PlatformSoundPlayer(),
@@ -307,6 +329,7 @@ class AppGraph(
         useCases = GameScreenUseCases(
             observeGame = observeGameUseCase,
             sendGuess = sendGuessUseCase,
+            chooseWord = chooseWordUseCase,
             requestClear = requestClearUseCase,
             gameHost = gameHostUseCases,
             observeBoard = ObserveBoardUseCase(boards),
@@ -325,6 +348,18 @@ class AppGraph(
         now = now,
     )
 
+    fun quizLobbyViewModel() = QuizLobbyViewModel(quizBanks, hostQuizUseCase)
+
+    fun quizGameViewModel(route: Route.Quiz) = QuizGameViewModel(
+        sessionId = route.sessionId,
+        observeBoardSession = ObserveBoardSessionUseCase(sessions),
+        observeQuiz = observeQuizUseCase,
+        submitAnswerUseCase = submitAnswerUseCase,
+        quizHostUseCases = quizHostUseCases,
+        leaveSessionUseCase = LeaveSessionUseCase(sessions),
+        navigator = navigator,
+    )
+
     fun latexEditorViewModel() = LatexEditorViewModel(validateLatex, InsertFormulaUseCase(validateLatex, addItem))
 
     fun grapherViewModel() = GrapherViewModel(parseExpression, InsertGraphUseCase(parseExpression, addItem))
@@ -332,7 +367,12 @@ class AppGraph(
     /** True where the Connect AI panel exists (desktop). */
     val hasAssistant: Boolean get() = mcpEndpoint != null
 
-    fun assistantSettingsViewModel() = AssistantSettingsViewModel(assistantSettings, checkNotNull(mcpEndpoint) { "No MCP endpoint on this platform" })
+    fun assistantSettingsViewModel() = AssistantSettingsViewModel(
+        assistantSettings,
+        checkNotNull(mcpEndpoint) { "No MCP endpoint on this platform" },
+        clientConfigs = clientConfigs,
+        bridgeLauncher = bridgeLauncher,
+    )
 
     /** Writes every unsaved edit now (REQ-3.9.1). */
     suspend fun flushAll() = flushBoards()

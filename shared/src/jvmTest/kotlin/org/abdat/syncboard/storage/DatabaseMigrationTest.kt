@@ -8,8 +8,8 @@ import kotlin.test.assertTrue
 class DatabaseMigrationTest {
 
     @Test
-    fun `schema version is 4`() {
-        assertEquals(4L, SyncBoardDatabase.Schema.version)
+    fun `schema version is 5`() {
+        assertEquals(5L, SyncBoardDatabase.Schema.version)
     }
 
     @Test

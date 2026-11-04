@@ -178,6 +178,8 @@ sealed interface HomeAction {
     data class HostGamePinEnabledChanged(val enabled: Boolean) : HomeAction
     data class HostGamePinChanged(val pin: String) : HomeAction
     data object SubmitHostGame : HomeAction
+    // Host Quiz game
+    data object OpenQuizSetup : HomeAction
     data class PromptPinChanged(val pin: String) : HomeAction
     data object SubmitPin : HomeAction
     data object CancelPin : HomeAction

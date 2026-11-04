@@ -66,6 +66,16 @@ fun AppRoot(shell: AppShellViewModel) {
                 is Route.Game -> org.abdat.syncboard.game.ui.GameScreen(
                     viewModel = viewModel { graph.gameViewModel(route) },
                 )
+                Route.QuizSetup -> org.abdat.syncboard.quiz.ui.QuizLobbyScreen(
+                    viewModel = viewModel { graph.quizLobbyViewModel() },
+                    onBack = { graph.navigator.back() },
+                    onSessionStarted = { session ->
+                        graph.navigator.navigate(Route.Quiz(session.id, session.boardId))
+                    },
+                )
+                is Route.Quiz -> org.abdat.syncboard.quiz.ui.QuizGameScreen(
+                    viewModel = viewModel { graph.quizGameViewModel(route) },
+                )
             }
         }
     }

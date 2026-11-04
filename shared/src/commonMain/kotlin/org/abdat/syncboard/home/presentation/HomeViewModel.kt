@@ -198,6 +198,7 @@ class HomeViewModel(
                 state.copy(hostGameForm = state.hostGameForm?.copy(pin = digits(action.pin), pinError = null))
             }
             HomeAction.SubmitHostGame -> submitHostGame()
+            HomeAction.OpenQuizSetup -> navigator.navigate(Route.QuizSetup)
             is HomeAction.PromptPinChanged -> local.update { state ->
                 state.copy(pinPrompt = state.pinPrompt?.copy(pin = digits(action.pin)))
             }
@@ -463,10 +464,10 @@ class HomeViewModel(
     }
 
     private fun routeFor(session: Session): Route =
-        if (session.kind == SessionKind.Game) {
-            Route.Game(session.id, session.boardId)
-        } else {
-            Route.Board(session.boardId, session.id)
+        when (session.kind) {
+            SessionKind.Game -> Route.Game(session.id, session.boardId)
+            SessionKind.Quiz -> Route.Quiz(session.id, session.boardId)
+            else -> Route.Board(session.boardId, session.id)
         }
 
     /**

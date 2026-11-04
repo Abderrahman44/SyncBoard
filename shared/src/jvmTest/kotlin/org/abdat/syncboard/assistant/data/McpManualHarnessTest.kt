@@ -30,6 +30,11 @@ import org.abdat.syncboard.latex.application.ValidateLatexUseCase
  *
  * It serves an in-memory board on 127.0.0.1:7781 (or `SYNCBOARD_MCP_HARNESS_PORT`) and prints
  * the board's items when it stops.
+ *
+ * To check the stdio bridge (mcp-stdio-bridge spec) against it, point a client at the packaged launcher
+ * from `./gradlew :desktopApp:createDistributable` with `--mcp-stdio --port 7781` and
+ * `SYNCBOARD_MCP_TOKEN=harness-token`. Starting the client before the harness shows only
+ * `syncboard_status`; the board tools appear within 5 s of starting the harness.
  */
 class McpManualHarnessTest {
 

@@ -8,11 +8,13 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import java.awt.Dimension
+import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.app.di.AppGraph
+import org.abdat.syncboard.assistant.data.McpStdioBridge
 import org.abdat.syncboard.assistant.data.desktopAssistant
 import org.abdat.syncboard.discovery.data.JmdnsMdnsPlatform
 import org.abdat.syncboard.session.application.HostingKeepAlive
@@ -21,7 +23,14 @@ import org.abdat.syncboard.storage.DatabaseDriverFactory
 /** Matches `packageVersion` in build.gradle.kts; MCP clients see it in `initialize`. */
 private const val APP_VERSION = "1.0.0"
 
-fun main() = application {
+fun main(args: Array<String>) {
+    // `SyncBoard --mcp-stdio`: the AI agent's own stdio bridge to a running SyncBoard (mcp-stdio-bridge
+    // spec). It opens no window and touches no database, so it starts before Compose does.
+    McpStdioBridge.runIfAsked(args, APP_VERSION)?.let { exitProcess(it) }
+    desktop()
+}
+
+private fun desktop() = application {
     val windowState = rememberWindowState(size = DpSize(1280.dp, 800.dp))
     val graph = remember {
         // A desktop always hosts in the foreground, so it needs no keep-alive (SRS §4.3). Only the

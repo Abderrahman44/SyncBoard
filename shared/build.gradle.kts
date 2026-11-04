@@ -65,6 +65,9 @@ kotlin {
             implementation(libs.mp3spi)
             // Local MCP endpoint for AI agents (assistant/mcp, mcp-server spec).
             implementation(libs.mcp.server)
+            // Our own stateless /mcp endpoint installs McpJson negotiation itself; same versions the SDK uses at runtime.
+            implementation(libs.ktor.serverContentNegotiation)
+            implementation(libs.ktor.serializationKotlinxJson)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)

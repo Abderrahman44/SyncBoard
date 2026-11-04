@@ -162,17 +162,18 @@ fun ContextActionBar(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val spacing = SyncBoardTheme.spacing
     Layout(
         content = {
             FloatingSurface(shape = SyncBoardTheme.shapes.md) {
-                Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+                Row(Modifier.padding(spacing.clusterPadding), horizontalArrangement = Arrangement.spacedBy(spacing.xxs), verticalAlignment = Alignment.CenterVertically, content = content)
             }
         },
         modifier = modifier.fillMaxSize(),
     ) { measurables, constraints ->
         val bar = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
         val r = selection()
-        val gap = 12.dp.toPx()
+        val gap = spacing.md.toPx()
         val placement = contextBarPlacement(r.top, bar.height.toFloat(), gap, safeTop)
         val y = if (placement == BarPlacement.Above) r.top - gap - bar.height else r.bottom + gap
         val x = (r.center.x - bar.width / 2f).coerceIn(8f, max(8f, constraints.maxWidth - bar.width - 8f))

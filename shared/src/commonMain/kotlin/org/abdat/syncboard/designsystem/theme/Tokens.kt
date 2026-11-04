@@ -13,16 +13,39 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** 4dp spacing grid. */
+/** 4dp spacing grid plus adaptive semantic layout parameters. */
 @Immutable
 data class Spacing(
+    val xxs: Dp = 2.dp,
     val xs: Dp = 4.dp,
     val sm: Dp = 8.dp,
     val md: Dp = 12.dp,
     val lg: Dp = 16.dp,
     val xl: Dp = 24.dp,
     val xxl: Dp = 32.dp,
+    val screenHorizontal: Dp = 16.dp,
+    val screenVertical: Dp = 12.dp,
+    val chromeInset: Dp = 12.dp,
+    val cardPadding: Dp = 12.dp,
+    val dialogPadding: Dp = 24.dp,
+    val sheetHorizontal: Dp = 16.dp,
+    val sectionGap: Dp = 16.dp,
+    val itemGap: Dp = 12.dp,
+    val inlineGap: Dp = 8.dp,
+    val clusterPadding: Dp = 4.dp,
 )
+
+val CompactSpacing = Spacing()
+
+val ExpandedSpacing = Spacing(
+    screenHorizontal = 24.dp,
+    screenVertical = 24.dp,
+    chromeInset = 16.dp,
+    cardPadding = 16.dp,
+    sectionGap = 24.dp,
+)
+
+fun syncBoardSpacing(dense: Boolean): Spacing = if (dense) ExpandedSpacing else CompactSpacing
 
 @Immutable
 data class SyncBoardShapes(

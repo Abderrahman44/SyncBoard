@@ -33,13 +33,14 @@ import syncboard.shared.generated.resources.join_info_title
 @Composable
 internal fun JoinQrCode(link: String, sessionTitle: String, showFirewallHint: Boolean, modifier: Modifier = Modifier) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     val painter = rememberQrCodePainter(link) {
         colors {
             dark = QrBrush.solid(Color.Black)
             light = QrBrush.solid(Color.White)
         }
     }
-    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
         Text(stringResource(Res.string.join_info_title), style = SyncBoardTheme.typography.titleSmall)
         Image(
             painter = painter,
@@ -48,7 +49,7 @@ internal fun JoinQrCode(link: String, sessionTitle: String, showFirewallHint: Bo
                 .size(208.dp)
                 .clip(SyncBoardTheme.shapes.md)
                 .background(Color.White)
-                .padding(12.dp), // quiet zone
+                .padding(spacing.md), // quiet zone
         )
         Text(
             stringResource(Res.string.join_info_scan),

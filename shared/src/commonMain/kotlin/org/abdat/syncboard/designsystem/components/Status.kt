@@ -51,6 +51,7 @@ fun StatusChip(
     small: Boolean = false,
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     val (container, content) = when (tone) {
         ChipTone.Neutral -> colors.surfaceVariant to colors.onSurface
         ChipTone.Primary -> colors.primaryContainer to colors.onPrimaryContainer
@@ -64,8 +65,8 @@ fun StatusChip(
             .height(if (small) 20.dp else 28.dp)
             .clip(SyncBoardTheme.shapes.pill)
             .background(container)
-            .padding(horizontal = if (small) 7.dp else 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (small) 4.dp else 6.dp),
+            .padding(horizontal = if (small) spacing.sm else spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(if (small) spacing.xs else spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when {
@@ -154,11 +155,12 @@ fun PeerAvatarStack(
     onClick: (() -> Unit)? = null,
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Row(
         modifier
             .clip(SyncBoardTheme.shapes.md)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "Participants", onClick = onClick) else Modifier)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            .padding(horizontal = spacing.sm, vertical = spacing.xs),
         horizontalArrangement = Arrangement.spacedBy((-8).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -176,9 +178,10 @@ fun PersonRow(
     modifier: Modifier = Modifier,
     trailing: @Composable () -> Unit = {},
 ) {
+    val spacing = SyncBoardTheme.spacing
     Row(
-        modifier.padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier.padding(vertical = spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(spacing.itemGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(avatar.label, avatar.color, size = 36.dp)

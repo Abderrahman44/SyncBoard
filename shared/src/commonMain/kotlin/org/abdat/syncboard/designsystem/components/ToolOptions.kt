@@ -48,10 +48,11 @@ fun ToolOptionsPopover(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    AnchoredPopup(placement, onDismissRequest = onDismiss, gap = 12.dp) {
+    val spacing = SyncBoardTheme.spacing
+    AnchoredPopup(placement, onDismissRequest = onDismiss, gap = spacing.md) {
         FloatingSurface(level = Elevation.Overlay) {
             // IntrinsicSize.Max lets dividers span the widest row instead of the whole window.
-            Column(Modifier.width(IntrinsicSize.Max).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+            Column(Modifier.width(IntrinsicSize.Max).padding(spacing.md), verticalArrangement = Arrangement.spacedBy(spacing.sm), content = content)
         }
     }
 }
@@ -77,7 +78,8 @@ fun ColorSwatchRow(
 ) {
     val ring = SyncBoardTheme.colors.primary
     val edge = SyncBoardTheme.colors.outline
-    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val spacing = SyncBoardTheme.spacing
+    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap), verticalAlignment = Alignment.CenterVertically) {
         colors.forEachIndexed { index, color ->
             val selected = index == selectedIndex
             Box(
@@ -85,7 +87,7 @@ fun ColorSwatchRow(
                     .size(36.dp)
                     .semantics { contentDescription = labels.getOrElse(index) { "Color" } }
                     .selectable(selected, role = Role.RadioButton, onClick = { onSelect(index) })
-                    .padding(4.dp)
+                    .padding(spacing.xs)
                     .drawBehind {
                         val r = size.minDimension / 2f
                         if (outlined) drawCircle(color, r - 2.dp.toPx(), style = Stroke(3.dp.toPx())) else drawCircle(color, r)
@@ -105,7 +107,8 @@ fun StrokeWidthRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = SyncBoardTheme.colors
-    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    val spacing = SyncBoardTheme.spacing
+    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
         widths.forEachIndexed { index, width ->
             val selected = index == selectedIndex
             Box(

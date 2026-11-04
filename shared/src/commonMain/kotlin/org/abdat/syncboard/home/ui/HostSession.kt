@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -107,7 +108,17 @@ internal fun HostSessionSheetContent(
     device: LocalDevice,
     onAction: (HomeAction) -> Unit = {},
 ) {
-    HostForm(form, device, onAction, Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding()) {
+    val spacing = SyncBoardTheme.spacing
+    HostForm(
+        form,
+        device,
+        onAction,
+        Modifier
+            .padding(horizontal = spacing.sheetHorizontal)
+            .padding(bottom = spacing.lg)
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
         SbButton("Start session", { onAction(HomeAction.StartHosting) }, Modifier.fillMaxWidth(), icon = SbIcons.Play, loading = form.isStarting, large = true)
     }
 }
@@ -119,14 +130,15 @@ internal fun HostSessionDialogContent(
     onAction: (HomeAction) -> Unit = {},
 ) {
     val dismiss = { onAction(HomeAction.DismissHostForm) }
+    val spacing = SyncBoardTheme.spacing
     FloatingSurface(Modifier.width(480.dp), shape = SyncBoardTheme.shapes.xl, level = Elevation.Modal) {
-        Column(Modifier.padding(24.dp)) {
+        Column(Modifier.padding(spacing.dialogPadding)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Host a session", style = SyncBoardTheme.typography.title, modifier = Modifier.weight(1f))
                 SbIconButton(SbIcons.Close, "Close", dismiss, size = 36.dp)
             }
             HostForm(form, device, onAction, showTitle = false) {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                Row(Modifier.fillMaxWidth().padding(top = spacing.sm), horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap, Alignment.End)) {
                     SbButton("Cancel", dismiss, style = ButtonStyle.Ghost)
                     SbButton("Start session", { onAction(HomeAction.StartHosting) }, icon = SbIcons.Play, loading = form.isStarting)
                 }
@@ -145,16 +157,17 @@ private fun HostForm(
     actions: @Composable () -> Unit,
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
         if (showTitle) Text("Host a session", style = SyncBoardTheme.typography.title)
         Text(
             "Anyone on ${device.networkName ?: "this Wi-Fi"} will see it under Nearby.",
             style = SyncBoardTheme.typography.bodySmall,
             color = colors.onSurfaceMuted,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
             Text("Session name", style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted)
             SbTextField(
                 value = form.name,
@@ -183,7 +196,7 @@ private fun HostForm(
             { onAction(HomeAction.HostPinEnabledChanged(it)) },
         )
         if (form.pinEnabled) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                 SbTextField(
                     value = form.pin,
                     onValueChange = { onAction(HomeAction.HostPinChanged(it)) },
@@ -202,8 +215,8 @@ private fun HostForm(
             }
         }
         Row(
-            Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(start = spacing.md, end = spacing.xs, top = spacing.sm, bottom = spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SbIcon(SbIcons.Info, null, tint = colors.info, size = 20.dp)

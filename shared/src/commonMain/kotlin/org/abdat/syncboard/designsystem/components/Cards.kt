@@ -56,19 +56,20 @@ fun SessionCard(
 ) {
     val colors = SyncBoardTheme.colors
     val type = SyncBoardTheme.typography
+    val spacing = SyncBoardTheme.spacing
     Row(
         modifier
             .fillMaxWidth()
             .clip(SyncBoardTheme.shapes.lg)
             .background(colors.surface)
             .border(1.dp, if (status == SessionCardStatus.Failed) colors.error else colors.outline, SyncBoardTheme.shapes.lg)
-            .padding(if (dense) 10.dp else 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(if (dense) spacing.sm else spacing.cardPadding),
+        horizontalArrangement = Arrangement.spacedBy(spacing.itemGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(avatar.label, avatar.color, size = if (dense) 32.dp else 40.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     title,
                     style = if (dense) type.label.copy(fontSize = type.body.fontSize) else type.titleSmall,
@@ -80,14 +81,14 @@ fun SessionCard(
             }
             Text(subtitle, style = type.bodySmall, color = colors.onSurfaceMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             when (status) {
-                SessionCardStatus.Connecting -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                SessionCardStatus.Connecting -> Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.primary)
                     Text("Connecting…", style = type.caption, color = colors.primary)
                 }
                 SessionCardStatus.Failed -> Text(failureText ?: "Couldn't reach host", style = type.caption, color = colors.error)
                 SessionCardStatus.Idle -> when {
                     note != null -> Text(note, style = type.caption, color = colors.onSurfaceMuted)
-                    live && !dense -> StatusChip("Live", ChipTone.Success, dot = true, modifier = Modifier.padding(top = 4.dp))
+                    live && !dense -> StatusChip("Live", ChipTone.Success, dot = true, modifier = Modifier.padding(top = spacing.xs))
                 }
             }
         }
@@ -114,6 +115,7 @@ fun BoardCard(
     thumbnail: @Composable BoxScope.() -> Unit,
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Column(
         modifier
             .clip(SyncBoardTheme.shapes.lg)
@@ -123,11 +125,11 @@ fun BoardCard(
     ) {
         Box(Modifier.fillMaxWidth().height(110.dp).background(colors.canvas)) {
             thumbnail()
-            if (live) StatusChip("Live", ChipTone.Success, dot = true, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
+            if (live) StatusChip("Live", ChipTone.Success, dot = true, modifier = Modifier.align(Alignment.TopEnd).padding(spacing.sm))
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
         Row(
-            Modifier.padding(start = 12.dp, end = if (menu == null) 12.dp else 2.dp, top = 10.dp, bottom = 10.dp),
+            Modifier.padding(start = spacing.md, end = if (menu == null) spacing.md else spacing.xxs, top = spacing.sm, bottom = spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -149,17 +151,18 @@ fun EmptyState(
     actions: @Composable ColumnScope.() -> Unit = {},
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Column(
-        modifier.padding(horizontal = 24.dp, vertical = 32.dp),
+        modifier.padding(horizontal = spacing.xl, vertical = spacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         Box(Modifier.size(72.dp).clip(SyncBoardTheme.shapes.pill).background(colors.primaryContainer), contentAlignment = Alignment.Center) {
             SbIcon(icon, null, tint = colors.primary, size = 32.dp)
         }
         Text(title, style = SyncBoardTheme.typography.titleSmall)
         Text(body, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted, textAlign = TextAlign.Center)
-        Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally, content = actions)
+        Column(Modifier.padding(top = spacing.xs), verticalArrangement = Arrangement.spacedBy(spacing.inlineGap), horizontalAlignment = Alignment.CenterHorizontally, content = actions)
     }
 }
 
@@ -172,10 +175,11 @@ fun WarningBanner(
     action: (@Composable () -> Unit)? = null,
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     FloatingSurface(modifier, shape = SyncBoardTheme.shapes.md, color = colors.warningContainer) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.padding(horizontal = spacing.md, vertical = spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SbIcon(icon, null, tint = colors.onWarningContainer, size = 20.dp)

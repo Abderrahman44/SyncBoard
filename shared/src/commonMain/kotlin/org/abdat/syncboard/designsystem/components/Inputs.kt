@@ -105,6 +105,7 @@ private fun FieldFrame(
 ) {
     val colors = SyncBoardTheme.colors
     val type = SyncBoardTheme.typography
+    val spacing = SyncBoardTheme.spacing
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val border = when {
@@ -118,11 +119,11 @@ private fun FieldFrame(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
-                .then(if (focused && !isError) Modifier.border(4.dp, colors.primaryContainer, SyncBoardTheme.shapes.md) else Modifier)
+                .then(if (focused && !isError) Modifier.border(spacing.xs, colors.primaryContainer, SyncBoardTheme.shapes.md) else Modifier)
                 .clip(SyncBoardTheme.shapes.md)
                 .background(if (focused) colors.surface else colors.surfaceVariant)
                 .border(1.dp, border, SyncBoardTheme.shapes.md)
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(horizontal = spacing.md, vertical = spacing.sm),
             contentAlignment = Alignment.CenterStart,
         ) {
             if (isEmpty && placeholder.isNotEmpty()) Text(placeholder, style = style, color = colors.onSurfaceMuted)
@@ -136,7 +137,8 @@ private fun FieldFrame(
 @Composable
 fun FieldError(message: String, modifier: Modifier = Modifier) {
     val colors = SyncBoardTheme.colors
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val spacing = SyncBoardTheme.spacing
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(spacing.xs), verticalAlignment = Alignment.CenterVertically) {
         SbIcon(SbIcons.Warning, null, tint = colors.error, size = 14.dp)
         Text(message, style = SyncBoardTheme.typography.bodySmall, color = colors.error)
     }
@@ -167,7 +169,8 @@ fun SwitchRow(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val spacing = SyncBoardTheme.spacing
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
         Column(Modifier.weight(1f)) {
             Text(title, style = SyncBoardTheme.typography.label.copy(fontSize = SyncBoardTheme.typography.body.fontSize))
             if (subtitle != null) Text(subtitle, style = SyncBoardTheme.typography.bodySmall, color = SyncBoardTheme.colors.onSurfaceMuted)
@@ -187,13 +190,14 @@ fun <T> SegmentedTabs(
     fill: Boolean = false,
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Row(
         modifier
             .clip(SyncBoardTheme.shapes.md)
             .background(colors.surfaceVariant)
-            .padding(3.dp)
+            .padding(spacing.xs)
             .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {
         options.forEach { option ->
             val isSelected = option == selected
@@ -205,7 +209,7 @@ fun <T> SegmentedTabs(
                     .clip(SyncBoardTheme.shapes.sm)
                     .background(if (isSelected) colors.surface else Color.Transparent)
                     .selectable(isSelected, role = Role.Tab, onClick = { onSelect(option) })
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .padding(horizontal = spacing.md, vertical = spacing.xs),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

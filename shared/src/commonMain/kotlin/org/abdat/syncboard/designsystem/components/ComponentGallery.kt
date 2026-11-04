@@ -40,10 +40,11 @@ import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 @Composable
 fun ComponentGallery(modifier: Modifier = Modifier) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     val expanded = LocalLayoutMode.current == LayoutMode.Expanded
     Column(
-        modifier.background(colors.chrome).verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        modifier.background(colors.chrome).verticalScroll(rememberScrollState()).padding(spacing.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(spacing.sectionGap),
     ) {
         Section("ToolButton · ToolPill · ToolRail") {
             ToolPill {
@@ -64,12 +65,12 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
             }
         }
         Section("ConnectionChip · StatusChip") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
                 ConnectionChip(ConnectionChipState.Live(4))
                 ConnectionChip(ConnectionChipState.Hosting(12))
                 ConnectionChip(ConnectionChipState.Reconnecting)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
                 ConnectionChip(ConnectionChipState.Offline)
                 ConnectionChip(ConnectionChipState.ViewOnly())
                 ConnectionChip(ConnectionChipState.LocalOnly)
@@ -93,7 +94,7 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
         }
         Section("Tool options") {
             FloatingSurface {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(spacing.md), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                     OptionLabel("Color")
                     ColorSwatchRow(
                         persistentListOf(colors.ink.black, colors.ink.red, colors.ink.blue, colors.ink.green, colors.ink.purple, colors.ink.amber),
@@ -118,12 +119,12 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
             }
         }
         Section("Buttons") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
                 SbButton("Start session", {})
                 SbButton("Join", {}, style = ButtonStyle.Tonal)
                 SbButton("Cancel", {}, style = ButtonStyle.Ghost)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
                 SbButton("Retry", {}, style = ButtonStyle.Secondary, icon = SbIcons.Refresh)
                 SbButton("End session", {}, style = ButtonStyle.Danger, icon = SbIcons.Logout)
             }
@@ -153,7 +154,8 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
 
 @Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.Start) {
+    val spacing = SyncBoardTheme.spacing
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.itemGap), horizontalAlignment = Alignment.Start) {
         Text(title, style = SyncBoardTheme.typography.titleSmall)
         content()
     }

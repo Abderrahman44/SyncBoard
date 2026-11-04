@@ -167,9 +167,10 @@ private fun LatexEditorContent(
         }
     }
 
+    val spacing = SyncBoardTheme.spacing
     if (expanded) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth().height(148.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
+            Row(Modifier.fillMaxWidth().height(148.dp), horizontalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
                 input(Modifier.weight(1f).fillMaxHeight())
                 PreviewCard(state, Modifier.weight(1f).fillMaxHeight())
             }
@@ -183,15 +184,15 @@ private fun LatexEditorContent(
         val focusManager = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
         Column(
-            Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.padding(horizontal = spacing.sheetHorizontal).padding(bottom = spacing.lg).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
         ) {
             PreviewCard(state, Modifier.fillMaxWidth().height(112.dp))
             input(Modifier.fillMaxWidth())
             state.visibleIssue?.let { FieldError(it.message()) }
             if (imeVisible) {
                 // Keyboard up: the grid collapses behind one "Symbols" chip plus quick inserts.
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.clip(SyncBoardTheme.shapes.pill).clickable(role = Role.Button) { hideKeyboard(keyboard, focusManager) }) {
                         StatusChip("Symbols", ChipTone.Primary, icon = SbIcons.Keyboard)
                     }
@@ -218,12 +219,13 @@ private fun hideKeyboard(keyboard: SoftwareKeyboardController?, focusManager: Fo
 @Composable
 private fun PreviewCard(state: LatexEditorUiState, modifier: Modifier) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Box(
         modifier
             .clip(SyncBoardTheme.shapes.lg)
             .border(1.dp, colors.outline, SyncBoardTheme.shapes.lg)
             .background(colors.surface)
-            .padding(12.dp),
+            .padding(spacing.md),
     ) {
         Text("PREVIEW", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted, modifier = Modifier.align(Alignment.TopStart))
         Text(
@@ -242,9 +244,10 @@ private fun PreviewCard(state: LatexEditorUiState, modifier: Modifier) {
 @Composable
 private fun SymbolGrid(symbols: ImmutableList<MathSymbol>, columns: Int, onInsert: (MathSymbol) -> Unit) {
     val colors = SyncBoardTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val spacing = SyncBoardTheme.spacing
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
         symbols.chunked(columns).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
                 row.forEach { symbol ->
                     Box(
                         Modifier
@@ -268,7 +271,7 @@ private fun SymbolGrid(symbols: ImmutableList<MathSymbol>, columns: Int, onInser
 private fun ShortcutHint() {
     val style = SyncBoardTheme.typography.caption
     val muted = SyncBoardTheme.colors.onSurfaceMuted
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(horizontalArrangement = Arrangement.spacedBy(SyncBoardTheme.spacing.xs), verticalAlignment = Alignment.CenterVertically) {
         Text("Drag the header to move ·", style = style, color = muted)
         KeyCap("Esc")
         Text("cancel ·", style = style, color = muted)

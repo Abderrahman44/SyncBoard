@@ -114,10 +114,11 @@ fun StemToolHost(
 
 @Composable
 private fun CompactHeader(title: String, onDismiss: () -> Unit, primaryAction: @Composable () -> Unit) {
+    val spacing = SyncBoardTheme.spacing
     Row(
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(start = spacing.sm, end = spacing.lg, top = spacing.xs, bottom = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
     ) {
         SbIconButton(SbIcons.Close, "Close", onDismiss)
         Text(title, style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -140,11 +141,12 @@ fun DraggableCard(
 ) {
     var drag by remember { mutableStateOf(Offset.Zero) }
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     FloatingSurface(
         modifier
             .layout { measurable, constraints ->
                 val card = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-                val margin = 24.dp.roundToPx()
+                val margin = spacing.xl.roundToPx()
                 val maxX = max(margin, constraints.maxWidth - card.width - margin)
                 val maxY = max(margin, constraints.maxHeight - card.height - margin)
                 val x = (maxX + drag.x).roundToInt().coerceIn(margin, maxX)
@@ -167,9 +169,9 @@ fun DraggableCard(
                             drag += amount
                         }
                     }
-                    .padding(start = 12.dp, end = 8.dp),
+                    .padding(start = spacing.md, end = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
             ) {
                 SbIcon(SbIcons.Drag, "Drag to move", tint = colors.onSurfaceMuted, size = 18.dp)
                 Text(title, style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -179,8 +181,8 @@ fun DraggableCard(
             Column(Modifier.weight(1f).fillMaxWidth(), content = content)
             HorizontalRule()
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = spacing.lg, vertical = spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
                 verticalAlignment = Alignment.CenterVertically,
                 content = footer,
             )
@@ -196,6 +198,7 @@ fun SbBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
@@ -209,7 +212,7 @@ fun SbBottomSheet(
         contentColor = colors.onSurface,
         scrimColor = colors.scrim,
         dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).width(36.dp).height(4.dp).clip(SyncBoardTheme.shapes.pill).background(colors.outline))
+            Box(Modifier.padding(top = spacing.sm, bottom = spacing.xs).width(36.dp).height(4.dp).clip(SyncBoardTheme.shapes.pill).background(colors.outline))
         },
         content = content,
     )

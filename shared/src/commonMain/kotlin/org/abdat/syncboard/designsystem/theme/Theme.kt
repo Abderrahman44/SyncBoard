@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 
 val LocalSyncBoardColors = staticCompositionLocalOf { LightColors }
 val LocalSyncBoardTypography = staticCompositionLocalOf<SyncBoardTypography> { error("SyncBoardTheme is missing") }
-val LocalSpacing = staticCompositionLocalOf { Spacing() }
+val LocalSpacing = staticCompositionLocalOf { CompactSpacing }
 val LocalSyncBoardShapes = staticCompositionLocalOf { SyncBoardShapes() }
 val LocalMotion = staticCompositionLocalOf { Motion() }
 
@@ -40,7 +40,7 @@ object SyncBoardTheme {
  * Provides the SyncBoard tokens and maps them onto Material 3, so stock components
  * (sheets, switches, text fields, tooltips) pick up the same look for free (design D1).
  *
- * @param dense Expanded layout uses the denser 14/20 body style.
+ * @param dense Expanded layout uses the denser 14/20 body style and ExpandedSpacing.
  */
 @Composable
 fun SyncBoardTheme(
@@ -51,9 +51,11 @@ fun SyncBoardTheme(
 ) {
     val colors = if (darkTheme) DarkColors else LightColors
     val typography = syncBoardTypography(dense)
+    val spacing = syncBoardSpacing(dense)
     CompositionLocalProvider(
         LocalSyncBoardColors provides colors,
         LocalSyncBoardTypography provides typography,
+        LocalSpacing provides spacing,
         LocalMotion provides Motion(reduceMotion = reduceMotion),
     ) {
         MaterialTheme(

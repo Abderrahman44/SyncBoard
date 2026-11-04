@@ -79,10 +79,11 @@ fun FloatingCluster(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val spacing = SyncBoardTheme.spacing
     FloatingSurface(modifier) {
         Row(
-            Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            Modifier.padding(spacing.clusterPadding),
+            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
             verticalAlignment = Alignment.CenterVertically,
             content = content,
         )
@@ -95,12 +96,13 @@ fun ToolPill(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val spacing = SyncBoardTheme.spacing
     FloatingSurface(modifier, shape = RoundedCornerShape(22.dp)) {
         Row(
             Modifier
                 .horizontalScroll(rememberScrollState())
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
             verticalAlignment = Alignment.CenterVertically,
             content = content,
         )
@@ -113,10 +115,11 @@ fun ToolRail(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val spacing = SyncBoardTheme.spacing
     FloatingSurface(modifier) {
         Column(
-            Modifier.padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            Modifier.padding(spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(spacing.xxs),
             horizontalAlignment = Alignment.CenterHorizontally,
             content = content,
         )
@@ -126,9 +129,13 @@ fun ToolRail(
 @Composable
 fun ToolDivider(vertical: Boolean, modifier: Modifier = Modifier) {
     val color = SyncBoardTheme.colors.outline
+    val spacing = SyncBoardTheme.spacing
     Box(
         modifier
-            .then(if (vertical) Modifier.padding(vertical = 8.dp, horizontal = 3.dp).width(1.dp).height(28.dp) else Modifier.padding(vertical = 6.dp, horizontal = 6.dp).height(1.dp).width(32.dp))
+            .then(
+                if (vertical) Modifier.padding(vertical = spacing.sm, horizontal = spacing.xs).width(1.dp).height(28.dp)
+                else Modifier.padding(spacing.xs).height(1.dp).width(32.dp),
+            )
             .background(color),
     )
 }

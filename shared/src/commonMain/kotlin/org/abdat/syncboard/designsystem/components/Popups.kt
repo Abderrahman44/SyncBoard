@@ -77,12 +77,13 @@ fun AnchoredPopup(
     placement: PopupPlacement,
     onDismissRequest: (() -> Unit)?,
     focusable: Boolean = true,
-    gap: Dp = 10.dp,
+    gap: Dp = SyncBoardTheme.spacing.sm,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
-    val provider = remember(placement, density) {
-        with(density) { AnchoredPositionProvider(placement, gap.roundToPx(), 8.dp.roundToPx()) }
+    val margin = SyncBoardTheme.spacing.sm
+    val provider = remember(placement, density, gap, margin) {
+        with(density) { AnchoredPositionProvider(placement, gap.roundToPx(), margin.roundToPx()) }
     }
     Popup(
         popupPositionProvider = provider,
@@ -114,7 +115,7 @@ fun HoverTooltip(
     Box(modifier.hoverable(interaction)) {
         content()
         if (visible) {
-            AnchoredPopup(placement, onDismissRequest = null, focusable = false, gap = 8.dp) {
+            AnchoredPopup(placement, onDismissRequest = null, focusable = false, gap = SyncBoardTheme.spacing.sm) {
                 TooltipBubble(text, shortcut)
             }
         }
@@ -125,12 +126,13 @@ fun HoverTooltip(
 private fun TooltipBubble(text: String, shortcut: Char?) {
     val colors = SyncBoardTheme.colors
     val type = SyncBoardTheme.typography
+    val spacing = SyncBoardTheme.spacing
     Row(
         Modifier
             .clip(SyncBoardTheme.shapes.sm)
             .background(colors.onSurface)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, style = type.label, color = colors.surface)
@@ -142,6 +144,7 @@ private fun TooltipBubble(text: String, shortcut: Char?) {
 @Composable
 fun KeyCap(label: String, inverted: Boolean = false) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     val fg = if (inverted) colors.surface else colors.onSurfaceMuted
     Text(
         label,
@@ -149,7 +152,7 @@ fun KeyCap(label: String, inverted: Boolean = false) {
         color = fg,
         modifier = Modifier
             .border(1.dp, fg.copy(alpha = 0.6f), SyncBoardTheme.shapes.sm)
-            .padding(horizontal = 5.dp, vertical = 1.dp),
+            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
     )
 }
 

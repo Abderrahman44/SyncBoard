@@ -49,12 +49,13 @@ fun SbButton(
     large: Boolean = false,
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     val shape = SyncBoardTheme.shapes.md
     val height = if (large) 48.dp else 40.dp
-    val padding = PaddingValues(horizontal = if (large) 22.dp else 16.dp)
+    val padding = PaddingValues(horizontal = if (large) spacing.xl else spacing.lg)
     val sized = modifier.height(height).defaultMinSize(minWidth = 64.dp)
     val label: @Composable () -> Unit = {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap), verticalAlignment = Alignment.CenterVertically) {
             when {
                 loading -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                 icon != null -> SbIcon(icon, null, size = 18.dp)

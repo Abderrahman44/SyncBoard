@@ -51,9 +51,10 @@ internal fun JoinLinkDialog(link: JoinLinkUi, onAction: (HomeAction) -> Unit) {
 internal fun JoinLinkDialogContent(link: JoinLinkUi, onAction: (HomeAction) -> Unit = {}) {
     val colors = SyncBoardTheme.colors
     val type = SyncBoardTheme.typography
+    val spacing = SyncBoardTheme.spacing
     LibraryDialogFrame(stringResource(Res.string.join_link_title), onClose = { onAction(HomeAction.CancelJoinLink) }) {
         when (val phase = link.phase) {
-            JoinLinkPhase.Checking -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            JoinLinkPhase.Checking -> Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.primary)
                 Text(stringResource(Res.string.join_link_checking, link.address.toString()), style = type.body, color = colors.onSurfaceMuted)
             }

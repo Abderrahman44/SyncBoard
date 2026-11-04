@@ -38,7 +38,9 @@ import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.session.application.AssetAccess
 import org.abdat.syncboard.session.application.CloseCode
 import org.abdat.syncboard.session.application.HostGameHooks
+import org.abdat.syncboard.session.application.HostQuizHooks
 import org.abdat.syncboard.session.application.HostedGame
+import org.abdat.syncboard.session.application.HostedQuiz
 import org.abdat.syncboard.session.application.SyncLink
 import org.abdat.syncboard.session.application.SyncServer
 import org.abdat.syncboard.session.domain.ChangeVerdict
@@ -52,8 +54,10 @@ import org.abdat.syncboard.session.domain.LiveStroke
 import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.PeerCursor
+import org.abdat.syncboard.session.domain.PeerLaser
 import org.abdat.syncboard.session.domain.PinGuard
 import org.abdat.syncboard.session.domain.PresenceSlots
+import org.abdat.syncboard.session.domain.QuizMessage
 import org.abdat.syncboard.session.domain.RejectReason
 import org.abdat.syncboard.session.domain.SessionKind
 import org.abdat.syncboard.session.domain.SessionLimits
@@ -108,9 +112,11 @@ class HostSession(
     private val log: (String) -> Unit = {},
     private val assetLimits: AssetLimits = AssetLimits(),
     hooks: HostGameHooks? = null,
+    quizHooks: HostQuizHooks? = null,
 ) {
 
     var hooks: HostGameHooks? = hooks
+    var quizHooks: HostQuizHooks? = quizHooks
 
     /** One link: its lanes and liveness. A peer gets one after a valid `hello`. */
     private inner class Conn(val link: SyncLink) {
@@ -135,6 +141,14 @@ class HostSession(
     private val banned = HashSet<PeerId>()
     private var ending = false
     private val liveBuffer = mutableListOf<TaggedLiveEvent>()
+
+    /** Whether Follow me is on, and the host's latest viewport, for peers admitted meanwhile (spotlight spec). */
+    private val _spotlight = MutableStateFlow(false)
+    val spotlight: StateFlow<Boolean> = _spotlight.asStateFlow()
+    private var lastViewport: LiveEvent.Viewport? = null
+
+    /** Students who may use the laser pointer; empty by default (spotlight spec). Touched only inside writer turns. */
+    private val pointers = mutableSetOf<PeerId>()
     private var liveTick: Job? = null
     private var lastHeartbeat = 0L
     private val jobs = mutableListOf<Job>()
@@ -158,6 +172,10 @@ class HostSession(
     private val previews = LivePreviews(limits.livePreviewStaleMillis)
     private val _liveStrokes = MutableStateFlow<List<LiveStroke>>(emptyList())
     private val _cursors = MutableStateFlow<List<PeerCursor>>(emptyList())
+    private val _lasers = MutableStateFlow<List<PeerLaser>>(emptyList())
+
+    /** Students' laser pointers, for the host's laser layer (spotlight spec). */
+    val lasers: StateFlow<List<PeerLaser>> = _lasers.asStateFlow()
 
     /** Students' strokes in progress, for the host's live-ink layer (live-canvas spec). */
     val liveStrokes: StateFlow<List<LiveStroke>> = _liveStrokes.asStateFlow()
@@ -216,6 +234,7 @@ class HostSession(
         entries.remove(peerId)
         uploads.remove(peerId)
         hooks?.removed(peerId)
+        quizHooks?.removed(peerId)
     }
 
     /** Sends [message] to one player on the reliable lane; one writer turn. */
@@ -267,8 +286,58 @@ class HostSession(
         override suspend fun clearDrawing() { this@HostSession.clearDrawing() }
     }
 
-    /** The host's own live event (stroke in progress, cursor), relayed with the next tick. */
+    /** Sends [message] to one player on the reliable lane; one writer turn. */
+    suspend fun sendQuiz(to: PeerId, message: QuizMessage) = writer.run {
+        val entry = entries[to] ?: return@run
+        val conn = entry.conn ?: return@run
+        send(conn, SyncMessage.Quiz(message))
+    }
+
+    /** Broadcasts [message] to every connected player on the reliable lane; one writer turn. */
+    suspend fun broadcastQuiz(message: QuizMessage) = writer.run {
+        val msg = SyncMessage.Quiz(message)
+        entries.values.forEach { entry ->
+            val conn = entry.conn ?: return@forEach
+            send(conn, msg)
+        }
+    }
+
+    /** A [HostedQuiz] port instance for quiz referee attachment (add-quiz-game spec). */
+    fun asHostedQuiz(): HostedQuiz = object : HostedQuiz {
+        override val hostPeer: Peer get() = host
+        override val scope: CoroutineScope get() = this@HostSession.scope
+        override suspend fun send(to: PeerId, message: QuizMessage) = this@HostSession.sendQuiz(to, message)
+        override suspend fun broadcast(message: QuizMessage) = this@HostSession.broadcastQuiz(message)
+    }
+
+    /** Turns Follow me on or off for every connected student (reliable); only the host may. */
+    suspend fun setSpotlight(on: Boolean) = writer.run {
+        if (_spotlight.value == on) return@run
+        _spotlight.value = on
+        if (!on) lastViewport = null
+        val message = SyncMessage.Control(ControlAction.Spotlight(on))
+        entries.values.forEach { entry -> entry.conn?.let { send(it, message) } }
+    }
+
+    /** Allows or blocks one student's laser pointer. The host's own is always allowed. */
+    suspend fun setCanPoint(peerId: PeerId, canPoint: Boolean) = writer.run {
+        if (peerId == host.id || entries[peerId] == null) return@run
+        if (canPoint) pointers += peerId else pointers -= peerId
+        entries[peerId]?.conn?.let { send(it, SyncMessage.Control(ControlAction.Pointer(canPoint))) }
+    }
+
+    /** The host's own live event (stroke in progress, cursor, viewport, laser), relayed with the next tick. */
     suspend fun sendLive(event: LiveEvent) = writer.run {
+        if (event is LiveEvent.Viewport) {
+            if (!_spotlight.value) return@run
+            lastViewport = event
+            liveBuffer.removeAll { it.from == host.id && it.event is LiveEvent.Viewport }
+        }
+        if (event is LiveEvent.Laser) {
+            val tagged = TaggedLiveEvent(host.id, event)
+            previews.onEvent(tagged, now())
+            publishPreviews()
+        }
         liveBuffer += TaggedLiveEvent(host.id, event)
         scheduleLiveTick()
     }
@@ -379,6 +448,7 @@ class HostSession(
             publishPreviews()
             peersChanged()
             hooks?.left(entry.peer.id)
+            quizHooks?.left(entry.peer.id)
         }
     }
 
@@ -418,6 +488,7 @@ class HostSession(
             is SyncMessage.Op -> change(entry, conn, message.change)
             is SyncMessage.Live -> live(entry, message.event)
             is SyncMessage.Game -> hooks?.received(entry.peer, message.message)
+            is SyncMessage.Quiz -> quizHooks?.received(entry.peer, message.message)
             else -> Unit // heartbeats only refresh lastSeen; students send nothing else
         }
     }
@@ -462,9 +533,13 @@ class HostSession(
             ?: SyncMessage.CatchUp.FullBoard(board.items)
         // A fresh key to /asset for this link only (asset-transfer spec).
         conn.assetToken = Uuid.random().toHexString()
-        send(conn, SyncMessage.Welcome(SessionRole.Student, entry.peer.canDraw, entry.peer.presenceSlot, wirePeers(), board.title, boards.log.last, catchUp, conn.assetToken!!, kind = kind))
+        send(conn, SyncMessage.Welcome(SessionRole.Student, entry.peer.canDraw, entry.peer.presenceSlot, wirePeers(), board.title, boards.log.last, catchUp, conn.assetToken!!, kind = kind, spotlight = _spotlight.value))
+        // A student admitted while Follow me is on gets the current view at once.
+        lastViewport?.takeIf { _spotlight.value }?.let { conn.lossy.trySend(SyncMessage.LiveBatch(listOf(TaggedLiveEvent(host.id, it)))) }
+        if (hello.peerId in pointers) send(conn, SyncMessage.Control(ControlAction.Pointer(true)))
         peersChanged()
         hooks?.admitted(entry.peer)
+        quizHooks?.admitted(entry.peer)
     }
 
     private suspend fun change(entry: Entry, conn: Conn, change: BoardChange) {
@@ -523,6 +598,9 @@ class HostSession(
 
     private fun live(entry: Entry, event: LiveEvent) {
         if (event is LiveEvent.StrokeProgress && !entry.peer.canDraw) return
+        // Only the host moves everyone's view; a student's laser needs permission (spotlight spec).
+        if (event is LiveEvent.Viewport) return
+        if (event is LiveEvent.Laser && entry.peer.id !in pointers) return
         val tagged = TaggedLiveEvent(entry.peer.id, event)
         liveBuffer += tagged
         _live.tryEmit(tagged)
@@ -534,6 +612,7 @@ class HostSession(
     private fun publishPreviews() {
         _liveStrokes.value = previews.strokes
         _cursors.value = previews.cursors
+        _lasers.value = previews.lasers
     }
 
     private fun scheduleLiveTick() {

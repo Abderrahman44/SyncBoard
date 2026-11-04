@@ -32,6 +32,12 @@ data class SessionLimits(
     val liveTickMillis: Long = 33,
     /** A remote in-progress stroke disappears after this long without news. */
     val livePreviewStaleMillis: Long = 3_000,
+    /** A laser trail fades out this long after the pen lifts. */
+    val laserFadeMillis: Long = 1_000,
+    /** A student's view animates to the host's viewport over this long. */
+    val spotlightTweenMillis: Long = 120,
+    /** Points kept in a laser trail. */
+    val laserTrailPoints: Int = 12,
     /** After this long offline, the student is asked whether to keep retrying. */
     val reconnectAskAfterMillis: Long = 120_000,
     val reconnectBaseMillis: Long = 500,

@@ -16,6 +16,8 @@ import org.abdat.syncboard.session.domain.BoardSession
 import org.abdat.syncboard.session.domain.HostPreview
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.LiveStroke
+import org.abdat.syncboard.session.domain.PeerLaser
+import org.abdat.syncboard.session.domain.SpotlightState
 import org.abdat.syncboard.session.domain.LocalDevice
 import org.abdat.syncboard.session.domain.Session
 import org.abdat.syncboard.session.domain.SessionError
@@ -51,10 +53,11 @@ class JoinSessionUseCase(private val sessions: SessionRepository) {
     suspend operator fun invoke(sessionId: SessionId, pin: SessionPin? = null): Result<Session> = sessions.join(sessionId, pin)
 }
 
-/** Manual-join fallback: validates `ipv4:port` before any connection attempt. */
+/** Manual-join fallback: validates `ipv4:port` or `syncboard://join` link before any connection attempt. */
 class JoinByAddressUseCase(private val sessions: SessionRepository) {
     suspend operator fun invoke(input: String, pin: SessionPin? = null): Result<Session> {
-        val address = HostAddress.parse(input) ?: return Result.failure(SessionError.InvalidAddress(input))
+        val link = org.abdat.syncboard.discovery.domain.JoinLink.parse(input.trim())
+        val address = link?.address ?: HostAddress.parse(input.trim()) ?: return Result.failure(SessionError.InvalidAddress(input))
         return sessions.joinByAddress(address, pin)
     }
 }
@@ -132,6 +135,14 @@ class ObserveLiveStrokesUseCase(private val sessions: SessionRepository) {
 /** Shares our stroke in progress or our cursor; never stored. */
 class SendLiveEventUseCase(private val sessions: SessionRepository) {
     suspend operator fun invoke(sessionId: SessionId, event: LiveEvent) = sessions.sendLive(sessionId, event)
+}
+
+/** Follow me and the laser pointer (spotlight spec): what this device sees, and what the host can switch. */
+class SpotlightUseCases(private val sessions: SessionRepository) {
+    fun observe(sessionId: SessionId): Flow<SpotlightState> = sessions.observeSpotlight(sessionId)
+    fun observeLasers(sessionId: SessionId): Flow<List<PeerLaser>> = sessions.observeLasers(sessionId)
+    suspend fun setSpotlight(sessionId: SessionId, on: Boolean) = sessions.setSpotlight(sessionId, on)
+    suspend fun setCanPoint(sessionId: SessionId, peerId: PeerId, canPoint: Boolean) = sessions.setCanPoint(sessionId, peerId, canPoint)
 }
 
 class ObserveSessionNoticesUseCase(private val sessions: SessionRepository) {

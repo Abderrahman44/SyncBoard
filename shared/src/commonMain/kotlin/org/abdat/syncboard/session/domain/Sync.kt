@@ -12,7 +12,7 @@ import org.abdat.syncboard.board.domain.SoundItem
 import org.abdat.syncboard.board.domain.TextItem
 
 /** The SyncBoard protocol version this build speaks (SRS §4.4). */
-const val PROTOCOL_VERSION: Int = 2
+const val PROTOCOL_VERSION: Int = 3
 
 /** The host's change number: 1 for the first accepted change, then +1. Zero means "nothing yet". */
 @JvmInline

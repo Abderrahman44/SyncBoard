@@ -16,6 +16,12 @@ sealed interface LiveEvent {
     data class StrokeProgress(val strokeKey: Int, val newPoints: List<Point>, val ink: InkColor, val width: StrokeWidth) : LiveEvent
 
     data class Cursor(val position: Point) : LiveEvent
+
+    /** The host's visible centre (world units) and zoom while Follow me is on (spotlight spec). */
+    data class Viewport(val center: Point, val zoom: Float) : LiveEvent
+
+    /** A laser pointer sample; [down] false ends the trail (spotlight spec). */
+    data class Laser(val position: Point, val down: Boolean) : LiveEvent
 }
 
 /** A live event tagged by the host with the peer bound to the link it came from. */
@@ -52,9 +58,11 @@ sealed interface SyncMessage {
         val assetToken: String,
         /** The session kind; defaults to [SessionKind.Board]. */
         val kind: SessionKind = SessionKind.Board,
+        /** Whether the host's Follow me is on (spotlight spec). */
+        val spotlight: Boolean = false,
     ) : SyncMessage {
         override fun toString(): String =
-            "Welcome(role=$role, canDraw=$canDraw, presenceSlot=$presenceSlot, peers=$peers, title=$title, seq=$seq, catchUp=$catchUp, assetToken=***, kind=$kind)"
+            "Welcome(role=$role, canDraw=$canDraw, presenceSlot=$presenceSlot, peers=$peers, title=$title, seq=$seq, catchUp=$catchUp, assetToken=***, kind=$kind, spotlight=$spotlight)"
 
         companion object {
             const val TOKEN_LENGTH = 32
@@ -91,6 +99,12 @@ sealed interface SyncMessage {
         data class Permission(val canDraw: Boolean) : ControlAction
         data object Removed : ControlAction
         data object Ended : ControlAction
+
+        /** Host → students: Follow me turned on or off (spotlight spec). */
+        data class Spotlight(val on: Boolean) : ControlAction
+
+        /** Host → one student: its laser pointer is allowed or blocked (spotlight spec). */
+        data class Pointer(val canPoint: Boolean) : ControlAction
     }
 
     /** Student → host: one live event; the host fills in the sender. */
@@ -101,6 +115,9 @@ sealed interface SyncMessage {
 
     /** A game message that rides on the session (design D2, D5). Reliable lane. */
     data class Game(val message: GameMessage) : SyncMessage
+
+    /** A quiz message that rides on the session (add-quiz-game spec). Reliable lane. */
+    data class Quiz(val message: QuizMessage) : SyncMessage
 
     data object Heartbeat : SyncMessage
 }

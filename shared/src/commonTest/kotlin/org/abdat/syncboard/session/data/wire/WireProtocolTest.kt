@@ -67,7 +67,7 @@ class WireProtocolTest {
         val stroke = FreehandStroke(ItemId("a1"), listOf(Point(0f, 0f), Point(1f, 1f), Point(2f, 2f)), InkColor.Black, StrokeWidth.Thin)
         val text = encode(SyncMessage.Op(BoardChange.Add(ChangeId(PeerId("s1"), 17), stroke, null), null))
         assertEquals(
-            """{"type":"op","pv":2,"change":{"kind":"add","id":{"peer":"s1","n":17},""" +
+            """{"type":"op","pv":3,"change":{"kind":"add","id":{"peer":"s1","n":17},""" +
                 """"item":{"type":"stroke","id":"a1","points":[0.0,0.0,1.0,1.0,2.0,2.0],"ink":"Black","width":"Thin","kind":"Pen"}}}""",
             text,
         )
@@ -84,7 +84,7 @@ class WireProtocolTest {
     @Test
     fun `a welcome needs a valid asset token`() {
         fun head(token: String) =
-            """{"type":"welcome","pv":2,"role":"Student","canDraw":true,"slot":1,"peers":[],"title":"T","seq":0,"catchUp":"board","count":0,"assetToken":"$token"}"""
+            """{"type":"welcome","pv":3,"role":"Student","canDraw":true,"slot":1,"peers":[],"title":"T","seq":0,"catchUp":"board","count":0,"assetToken":"$token"}"""
         assertIs<GateResult.Pass>(studentReads(head("0123456789abcdef0123456789abcdef")))
         assertEquals(ErrorCode.INVALID, studentReads(head("0123456789ABCDEF0123456789ABCDEF")).code())
         assertEquals(ErrorCode.INVALID, studentReads(head("short")).code())
@@ -112,7 +112,7 @@ class WireProtocolTest {
         assertEquals(listOf("BAD_PIN", "VERSION_MISMATCH", "SESSION_FULL", "REMOVED", "SESSION_ENDED"), RejectReason.entries.map { it.name })
         assertEquals(listOf("LOCKED", "INVALID", "TOO_LARGE", "RATE_LIMITED", "NOT_APPLICABLE"), ErrorCode.entries.map { it.name })
         assertEquals(
-            setOf("hello", "welcome", "snapshot_chunk", "reject", "op", "ack", "error", "presence", "control", "live", "hb", "game"),
+            setOf("hello", "welcome", "snapshot_chunk", "reject", "op", "ack", "error", "presence", "control", "live", "hb", "game", "quiz"),
             WireType.all,
         )
     }
@@ -279,14 +279,83 @@ class WireProtocolTest {
         assertEquals(SyncMessage.Live(org.abdat.syncboard.session.domain.LiveEvent.Cursor(Point(1f, 2f))), live)
     }
 
+    @Test
+    fun `viewport, laser and spotlight controls map on the wire and reject bad values`() {
+        // Spotlight and pointer controls round-trip
+        val spotlightOn = SyncMessage.Control(SyncMessage.ControlAction.Spotlight(true))
+        assertEquals("""{"type":"control","pv":3,"action":"spotlight","on":true}""", encode(spotlightOn))
+        assertEquals(spotlightOn, studentReads(encode(spotlightOn)).message())
+
+        val pointerOn = SyncMessage.Control(SyncMessage.ControlAction.Pointer(true))
+        assertEquals("""{"type":"control","pv":3,"action":"pointer","on":true}""", encode(pointerOn))
+        assertEquals(pointerOn, studentReads(encode(pointerOn)).message())
+
+        // Welcome spotlight flag round-trips and defaults to false when omitted
+        val welcomeWithSpotlight = """{"type":"welcome","pv":3,"role":"Student","canDraw":true,"slot":1,"peers":[],"title":"Algebra","seq":0,"catchUp":"board","count":0,"assetToken":"0123456789abcdef0123456789abcdef","spotlight":true}"""
+        val headOn = (studentReads(welcomeWithSpotlight) as GateResult.Pass).inbound as Inbound.WelcomeHead
+        assertEquals(true, headOn.welcome.spotlight)
+
+        val welcomeDefault = """{"type":"welcome","pv":3,"role":"Student","canDraw":true,"slot":1,"peers":[],"title":"Algebra","seq":0,"catchUp":"board","count":0,"assetToken":"0123456789abcdef0123456789abcdef"}"""
+        val headDefault = (studentReads(welcomeDefault) as GateResult.Pass).inbound as Inbound.WelcomeHead
+        assertEquals(false, headDefault.welcome.spotlight)
+
+        // Viewport and laser live events round-trip
+        val viewport = org.abdat.syncboard.session.domain.LiveEvent.Viewport(Point(100f, -200f), 1.5f)
+        val laser = org.abdat.syncboard.session.domain.LiveEvent.Laser(Point(12f, 34f), down = true)
+        val batch = SyncMessage.LiveBatch(
+            listOf(
+                org.abdat.syncboard.session.domain.TaggedLiveEvent(PeerId("host"), viewport),
+                org.abdat.syncboard.session.domain.TaggedLiveEvent(PeerId("s1"), laser),
+            ),
+        )
+        assertEquals(batch, studentReads(encode(batch)).message())
+        assertEquals(SyncMessage.Live(laser), hostReads(encode(SyncMessage.Live(laser))).message())
+
+        // Unknown live event kinds in a host batch are skipped without dropping known events
+        val mixedBatch = """{"type":"live","pv":3,"events":[{"from":"host","kind":"future_widget","x":1},{"from":"s1","kind":"laser","x":5,"y":6,"down":false}]}"""
+        assertEquals(
+            SyncMessage.LiveBatch(
+                listOf(org.abdat.syncboard.session.domain.TaggedLiveEvent(PeerId("s1"), org.abdat.syncboard.session.domain.LiveEvent.Laser(Point(5f, 6f), down = false))),
+            ),
+            studentReads(mixedBatch).message(),
+        )
+
+        // Bad viewport and laser frames are rejected by the gate and mapper
+        val badLiveFrames = listOf(
+            """{"type":"live","pv":3,"events":[{"kind":"viewport","cx":0,"cy":0,"zoom":0}]}""",
+            """{"type":"live","pv":3,"events":[{"kind":"viewport","cx":0,"cy":0,"zoom":-1}]}""",
+            """{"type":"live","pv":3,"events":[{"kind":"viewport","cx":0,"cy":0,"zoom":1001}]}""",
+            """{"type":"live","pv":3,"events":[{"kind":"viewport","cx":1e30,"cy":0,"zoom":1}]}""",
+            """{"type":"live","pv":3,"events":[{"kind":"laser","x":1,"y":2}]}""",
+            """{"type":"live","pv":3,"events":[{"kind":"laser","x":1e30,"y":2,"down":true}]}""",
+        )
+        badLiveFrames.forEach { bad -> assertEquals(ErrorCode.INVALID, hostReads(bad).code(), bad) }
+        assertEquals(ErrorCode.INVALID, studentReads("""{"type":"control","pv":3,"action":"spotlight"}""").code())
+        assertEquals(ErrorCode.INVALID, studentReads("""{"type":"control","pv":3,"action":"pointer"}""").code())
+
+        // Non-finite floats in Viewport and Laser DTOs are rejected by the mapper
+        assertTrue(mapper.fromStudent(LiveMsg(events = listOf(WireLiveEvent(kind = "viewport", cx = Float.NaN, cy = 0f, zoom = 1f)))).isFailure)
+        assertTrue(mapper.fromStudent(LiveMsg(events = listOf(WireLiveEvent(kind = "viewport", cx = 0f, cy = 0f, zoom = Float.POSITIVE_INFINITY)))).isFailure)
+        assertTrue(mapper.fromStudent(LiveMsg(events = listOf(WireLiveEvent(kind = "laser", x = Float.NaN, y = 0f, down = true)))).isFailure)
+    }
+
     // ---- game protocol tests ----
 
     @Test
     fun `golden guess`() {
         val guess = SyncMessage.Game(GameMessage.Guess("zebra"))
         assertEquals(
-            """{"type":"game","pv":2,"kind":"guess","text":"zebra"}""",
+            """{"type":"game","pv":3,"kind":"guess","text":"zebra"}""",
             encode(guess),
+        )
+    }
+
+    @Test
+    fun `golden choose_word`() {
+        val choose = SyncMessage.Game(GameMessage.ChooseWord("telescope"))
+        assertEquals(
+            """{"type":"game","pv":3,"kind":"choose_word","text":"telescope"}""",
+            encode(choose),
         )
     }
 
@@ -294,7 +363,7 @@ class WireProtocolTest {
     fun `golden secret`() {
         val secret = SyncMessage.Game(GameMessage.Secret(round = 0, name = "giraffe", picture = ObjectPicture.Emoji("🦒")))
         assertEquals(
-            """{"type":"game","pv":2,"kind":"secret","name":"giraffe","emoji":"🦒"}""",
+            """{"type":"game","pv":3,"kind":"secret","name":"giraffe","emoji":"🦒"}""",
             encode(secret),
         )
     }
@@ -334,6 +403,22 @@ class WireProtocolTest {
             )
         )
         assertEquals(stateLobby, studentReads(encode(stateLobby)).message())
+
+        // 1b. State - Choosing
+        val stateChoosing = SyncMessage.Game(
+            GameMessage.State(
+                PublicGameState(
+                    phase = GamePhase.Choosing,
+                    settings = settings.copy(customWords = true),
+                    round = 1,
+                    remaining = 15000L,
+                    drawer = PeerId("p1"),
+                    scores = listOf(score),
+                    feed = listOf(FeedEntry(FeedEntryKind.DrawerSkipped, PeerId("p1"), "Ada took too long")),
+                )
+            )
+        )
+        assertEquals(stateChoosing, studentReads(encode(stateChoosing)).message())
 
         // 2. State - Round
         val stateRound = SyncMessage.Game(
@@ -416,26 +501,44 @@ class WireProtocolTest {
         // 9. ClearRequest (Student -> Host)
         val clear = SyncMessage.Game(GameMessage.ClearRequest)
         assertEquals(clear, hostReads(encode(clear)).message())
+
+        // 10. ChooseWord (Student -> Host)
+        val chooseWord = SyncMessage.Game(GameMessage.ChooseWord("telescope"))
+        assertEquals(chooseWord, hostReads(encode(chooseWord)).message())
+    }
+
+    @Test
+    fun `choose_word with single character or empty is invalid`() {
+        val shortWordFrame = """{"type":"game","pv":3,"kind":"choose_word","text":"a"}"""
+        val result = hostReads(shortWordFrame)
+        assertEquals(ErrorCode.INVALID, result.code())
+    }
+
+    @Test
+    fun `choose_word sent to student is invalid`() {
+        val chooseWordFrame = """{"type":"game","pv":3,"kind":"choose_word","text":"telescope"}"""
+        val result = studentReads(chooseWordFrame)
+        assertEquals(ErrorCode.INVALID, result.code())
     }
 
     @Test
     fun `secret sent to the host is invalid and link stays open`() {
-        val secretFrame = """{"type":"game","pv":2,"kind":"secret","name":"giraffe","emoji":"🦒"}"""
+        val secretFrame = """{"type":"game","pv":3,"kind":"secret","name":"giraffe","emoji":"🦒"}"""
         val result = hostReads(secretFrame)
         assertEquals(ErrorCode.INVALID, result.code())
     }
 
     @Test
     fun `unknown kind in welcome maps to Board`() {
-        val welcomeWithQuiz = """{"type":"welcome","pv":2,"role":"Student","canDraw":true,"slot":1,"peers":[],"title":"Algebra","seq":0,"catchUp":"board","count":0,"assetToken":"0123456789abcdef0123456789abcdef","kind":"quiz"}"""
-        val pass = studentReads(welcomeWithQuiz) as GateResult.Pass
+        val welcomeWithUnknown = """{"type":"welcome","pv":3,"role":"Student","canDraw":true,"slot":1,"peers":[],"title":"Algebra","seq":0,"catchUp":"board","count":0,"assetToken":"0123456789abcdef0123456789abcdef","kind":"dance"}"""
+        val pass = studentReads(welcomeWithUnknown) as GateResult.Pass
         val head = pass.inbound as Inbound.WelcomeHead
         assertEquals(SessionKind.Board, head.welcome.kind)
     }
 
     @Test
     fun `an unknown game kind is ignored without reply`() {
-        val unknownGameFrame = """{"type":"game","pv":2,"kind":"dance","tempo":120}"""
+        val unknownGameFrame = """{"type":"game","pv":3,"kind":"dance","tempo":120}"""
         assertEquals(GateResult.Drop, hostReads(unknownGameFrame))
         assertEquals(GateResult.Drop, studentReads(unknownGameFrame))
     }
@@ -452,7 +555,7 @@ class WireProtocolTest {
             }
         }
         val preGameGate = InboundGate(codec = PreGameCodec())
-        val stateFrame = """{"type":"game","pv":2,"kind":"state","phase":"lobby"}"""
+        val stateFrame = """{"type":"game","pv":3,"kind":"state","phase":"lobby"}"""
         assertEquals(GateResult.Drop, preGameGate.screen(frame(stateFrame), LinkSide.Student))
     }
 }

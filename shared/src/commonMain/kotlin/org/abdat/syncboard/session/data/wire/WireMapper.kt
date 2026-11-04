@@ -28,7 +28,17 @@ import org.abdat.syncboard.session.domain.GameSettingsWire
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.ObjectPicture
 import org.abdat.syncboard.session.domain.Peer
+import org.abdat.syncboard.session.domain.PeerProgressWire
 import org.abdat.syncboard.session.domain.PublicGameState
+import org.abdat.syncboard.session.domain.PublicQuizState
+import org.abdat.syncboard.session.domain.QuizAnswerKeyItem
+import org.abdat.syncboard.session.domain.QuizAnswerKeyWire
+import org.abdat.syncboard.session.domain.QuizBankWire
+import org.abdat.syncboard.session.domain.QuizMessage
+import org.abdat.syncboard.session.domain.QuizPhase
+import org.abdat.syncboard.session.domain.QuizQuestionWire
+import org.abdat.syncboard.session.domain.QuizRevealInfo
+import org.abdat.syncboard.session.domain.QuizSettingsWire
 import org.abdat.syncboard.session.domain.RejectReason
 import org.abdat.syncboard.session.domain.RevealInfo
 import org.abdat.syncboard.session.domain.RoundOutcome
@@ -93,8 +103,24 @@ class WireMapper(
                     val text = singleLine(msg.text ?: invalid(), 40)
                     SyncMessage.Game(GameMessage.Guess(text))
                 }
+                WireValues.GAME_CHOOSE_WORD -> {
+                    val raw = msg.text ?: invalid()
+                    val text = singleLine(raw, 30)
+                    if (text.length < 2) invalid()
+                    SyncMessage.Game(GameMessage.ChooseWord(text))
+                }
                 WireValues.GAME_CLEAR -> SyncMessage.Game(GameMessage.ClearRequest)
                 WireValues.GAME_STATE, WireValues.GAME_FEED, WireValues.GAME_SECRET, WireValues.GAME_CLOSE -> invalid()
+                else -> null
+            }
+            is QuizMsg -> when (msg.kind) {
+                WireValues.QUIZ_ANSWER -> {
+                    val qIdx = msg.questionIndex ?: invalid()
+                    val optIdx = msg.optionIndex ?: invalid()
+                    if (qIdx < 0 || optIdx !in 0..3) invalid()
+                    SyncMessage.Quiz(QuizMessage.Answer(qIdx, optIdx))
+                }
+                WireValues.QUIZ_BANK, WireValues.QUIZ_STATE, WireValues.QUIZ_KEY -> invalid()
                 else -> null
             }
             else -> invalid()
@@ -112,6 +138,7 @@ class WireMapper(
                 }
                 val sessionKind = when (msg.kind) {
                     WireValues.KIND_GAME -> SessionKind.Game
+                    WireValues.KIND_QUIZ -> SessionKind.Quiz
                     else -> SessionKind.Board
                 }
                 val welcome = SyncMessage.Welcome(
@@ -124,6 +151,7 @@ class WireMapper(
                     catchUp = if (board) CatchUp.FullBoard(emptyList()) else CatchUp.Changes(emptyList()),
                     assetToken = msg.assetToken.takeIf(SyncMessage.Welcome::isToken) ?: invalid(),
                     kind = sessionKind,
+                    spotlight = msg.spotlight ?: false,
                 )
                 if (msg.count < 0) invalid()
                 Inbound.WelcomeHead(welcome, board, msg.count)
@@ -150,12 +178,19 @@ class WireMapper(
                         WireValues.CONTROL_PERMISSION -> ControlAction.Permission(msg.canDraw ?: invalid())
                         WireValues.CONTROL_REMOVED -> ControlAction.Removed
                         WireValues.CONTROL_ENDED -> ControlAction.Ended
+                        WireValues.CONTROL_SPOTLIGHT -> ControlAction.Spotlight(msg.on ?: invalid())
+                        WireValues.CONTROL_POINTER -> ControlAction.Pointer(msg.on ?: invalid())
                         else -> invalid()
                     },
                 ),
             )
             is LiveMsg -> Inbound.Message(
-                SyncMessage.LiveBatch(msg.events.map { TaggedLiveEvent(peerId(it.from ?: invalid()), liveEvent(it)) }),
+                // A kind this build does not know is skipped, not fatal (live-relay spec).
+                SyncMessage.LiveBatch(
+                    msg.events.mapNotNull { dto ->
+                        if (dto.kind !in KNOWN_LIVE_KINDS) null else TaggedLiveEvent(peerId(dto.from ?: invalid()), liveEvent(dto))
+                    },
+                ),
             )
             is HeartbeatMsg -> Inbound.Message(SyncMessage.Heartbeat)
             is GameMsg -> when (msg.kind) {
@@ -163,7 +198,14 @@ class WireMapper(
                 WireValues.GAME_FEED -> Inbound.Message(SyncMessage.Game(GameMessage.Feed(gameFeed(msg))))
                 WireValues.GAME_SECRET -> Inbound.Message(SyncMessage.Game(gameSecret(msg)))
                 WireValues.GAME_CLOSE -> Inbound.Message(SyncMessage.Game(GameMessage.Close(gameClose(msg))))
-                WireValues.GAME_GUESS, WireValues.GAME_CLEAR -> invalid()
+                WireValues.GAME_GUESS, WireValues.GAME_CHOOSE_WORD, WireValues.GAME_CLEAR -> invalid()
+                else -> Inbound.Ignored
+            }
+            is QuizMsg -> when (msg.kind) {
+                WireValues.QUIZ_BANK -> Inbound.Message(SyncMessage.Quiz(QuizMessage.Bank(quizBank(msg))))
+                WireValues.QUIZ_STATE -> Inbound.Message(SyncMessage.Quiz(QuizMessage.State(quizState(msg))))
+                WireValues.QUIZ_KEY -> Inbound.Message(SyncMessage.Quiz(QuizMessage.Key(quizKey(msg))))
+                WireValues.QUIZ_ANSWER -> invalid()
                 else -> Inbound.Ignored
             }
             is HelloMsg -> invalid()
@@ -193,10 +235,13 @@ class WireMapper(
             is ControlAction.Permission -> ControlMsg(action = WireValues.CONTROL_PERMISSION, canDraw = action.canDraw)
             ControlAction.Removed -> ControlMsg(action = WireValues.CONTROL_REMOVED)
             ControlAction.Ended -> ControlMsg(action = WireValues.CONTROL_ENDED)
+            is ControlAction.Spotlight -> ControlMsg(action = WireValues.CONTROL_SPOTLIGHT, on = action.on)
+            is ControlAction.Pointer -> ControlMsg(action = WireValues.CONTROL_POINTER, on = action.canPoint)
         }
         is SyncMessage.Live -> LiveMsg(events = listOf(liveEvent(null, message.event)))
         is SyncMessage.LiveBatch -> LiveMsg(events = message.events.map { liveEvent(it.from.value, it.event) })
         is SyncMessage.Game -> gameToWire(message.message)
+        is SyncMessage.Quiz -> quizToWire(message.message)
         SyncMessage.Heartbeat -> HeartbeatMsg()
     }
 
@@ -214,7 +259,12 @@ class WireMapper(
         },
         count = count,
         assetToken = welcome.assetToken,
-        kind = if (welcome.kind == SessionKind.Game) WireValues.KIND_GAME else null,
+        kind = when (welcome.kind) {
+            SessionKind.Game -> WireValues.KIND_GAME
+            SessionKind.Quiz -> WireValues.KIND_QUIZ
+            SessionKind.Board -> null
+        },
+        spotlight = welcome.spotlight.takeIf { it },
     )
 
     fun item(item: CanvasItem): ItemDto = items.toDto(item)
@@ -266,6 +316,19 @@ class WireMapper(
             val y = dto.y ?: invalid()
             if (!fits(x) || !fits(y)) invalid()
             LiveEvent.Cursor(Point(x, y))
+        }
+        WireValues.LIVE_VIEWPORT -> {
+            val cx = dto.cx ?: invalid()
+            val cy = dto.cy ?: invalid()
+            val zoom = dto.zoom ?: invalid()
+            if (!fits(cx) || !fits(cy) || !zoom.isFinite() || zoom <= 0f || zoom > MAX_VIEWPORT_ZOOM) invalid()
+            LiveEvent.Viewport(Point(cx, cy), zoom)
+        }
+        WireValues.LIVE_LASER -> {
+            val x = dto.x ?: invalid()
+            val y = dto.y ?: invalid()
+            if (!fits(x) || !fits(y)) invalid()
+            LiveEvent.Laser(Point(x, y), dto.down ?: invalid())
         }
         else -> invalid()
     }
@@ -324,6 +387,12 @@ class WireMapper(
             width = event.width.name,
         )
         is LiveEvent.Cursor -> WireLiveEvent(from = from, kind = WireValues.LIVE_CURSOR, x = event.position.x, y = event.position.y)
+        is LiveEvent.Viewport -> WireLiveEvent(
+            from = from, kind = WireValues.LIVE_VIEWPORT, cx = event.center.x, cy = event.center.y, zoom = event.zoom,
+        )
+        is LiveEvent.Laser -> WireLiveEvent(
+            from = from, kind = WireValues.LIVE_LASER, x = event.position.x, y = event.position.y, down = event.down,
+        )
     }
 
     // ---- game helpers ----
@@ -363,6 +432,7 @@ class WireMapper(
             WireValues.FEED_TIMEOUT -> FeedEntryKind.Timeout
             WireValues.FEED_SKIPPED -> FeedEntryKind.Skipped
             WireValues.FEED_DRAWER_LEFT -> FeedEntryKind.DrawerLeft
+            WireValues.FEED_DRAWER_SKIPPED -> FeedEntryKind.DrawerSkipped
             else -> invalid()
         }
         val peer = dto.peer?.let(::peerId)
@@ -378,6 +448,7 @@ class WireMapper(
             FeedEntryKind.Timeout -> WireValues.FEED_TIMEOUT
             FeedEntryKind.Skipped -> WireValues.FEED_SKIPPED
             FeedEntryKind.DrawerLeft -> WireValues.FEED_DRAWER_LEFT
+            FeedEntryKind.DrawerSkipped -> WireValues.FEED_DRAWER_SKIPPED
         },
         peer = entry.peer?.value,
         text = entry.text,
@@ -435,6 +506,7 @@ class WireMapper(
     private fun gameState(msg: GameMsg): PublicGameState {
         val phase = when (msg.phase) {
             WireValues.PHASE_LOBBY -> GamePhase.Lobby
+            WireValues.PHASE_CHOOSING -> GamePhase.Choosing
             WireValues.PHASE_ROUND -> GamePhase.Round
             WireValues.PHASE_REVEAL -> GamePhase.Reveal
             WireValues.PHASE_PODIUM -> GamePhase.Podium
@@ -449,10 +521,11 @@ class WireMapper(
             seconds = settingsDto.seconds,
             deck = deckName,
             hostPlays = settingsDto.hostPlays,
+            customWords = settingsDto.customWords,
         )
         val round = when (phase) {
             GamePhase.Lobby -> if (msg.round != null) invalid() else null
-            GamePhase.Round, GamePhase.Reveal -> {
+            GamePhase.Choosing, GamePhase.Round, GamePhase.Reveal -> {
                 val r = msg.round ?: invalid()
                 if (r !in 1..settings.rounds) invalid()
                 r
@@ -463,13 +536,13 @@ class WireMapper(
         }
         val remaining = when (phase) {
             GamePhase.Lobby, GamePhase.Podium -> if (msg.remaining != null) invalid() else null
-            GamePhase.Round, GamePhase.Reveal -> {
+            GamePhase.Choosing, GamePhase.Round, GamePhase.Reveal -> {
                 val rem = msg.remaining ?: invalid()
                 if (rem !in 0L..120_000L) invalid()
                 rem
             }
         }
-        val drawer = if (phase == GamePhase.Round) {
+        val drawer = if (phase == GamePhase.Round || phase == GamePhase.Choosing) {
             peerId(msg.drawer ?: invalid())
         } else {
             if (msg.drawer != null) invalid()
@@ -535,6 +608,7 @@ class WireMapper(
                 kind = WireValues.GAME_STATE,
                 phase = when (s.phase) {
                     GamePhase.Lobby -> WireValues.PHASE_LOBBY
+                    GamePhase.Choosing -> WireValues.PHASE_CHOOSING
                     GamePhase.Round -> WireValues.PHASE_ROUND
                     GamePhase.Reveal -> WireValues.PHASE_REVEAL
                     GamePhase.Podium -> WireValues.PHASE_PODIUM
@@ -544,6 +618,7 @@ class WireMapper(
                     seconds = s.settings.seconds,
                     deck = s.settings.deck,
                     hostPlays = s.settings.hostPlays,
+                    customWords = s.settings.customWords,
                 ),
                 round = s.round,
                 remaining = s.remaining,
@@ -576,8 +651,176 @@ class WireMapper(
             kind = WireValues.GAME_GUESS,
             text = message.text,
         )
+        is GameMessage.ChooseWord -> GameMsg(
+            kind = WireValues.GAME_CHOOSE_WORD,
+            text = message.word,
+        )
         GameMessage.ClearRequest -> GameMsg(
             kind = WireValues.GAME_CLEAR,
         )
     }
+
+    private fun quizBank(msg: QuizMsg): QuizBankWire {
+        val questions = msg.questions ?: invalid()
+        if (questions.isEmpty() || questions.size > 100) invalid()
+        val mapped = questions.map { q ->
+            if (q.id < 0) invalid()
+            val category = singleLine(q.category, 100)
+            val prompt = singleLine(q.prompt, 500)
+            if (q.options.size != 4) invalid()
+            val options = q.options.map { singleLine(it, 500) }
+            QuizQuestionWire(id = q.id, category = category, prompt = prompt, options = options)
+        }
+        return QuizBankWire(questions = mapped)
+    }
+
+    private fun quizState(msg: QuizMsg): PublicQuizState {
+        val phaseStr = msg.phase ?: invalid()
+        val phase = when (phaseStr) {
+            WireValues.PHASE_LOBBY -> QuizPhase.Lobby
+            "question" -> QuizPhase.Question
+            WireValues.PHASE_REVEAL -> QuizPhase.Reveal
+            WireValues.PHASE_PODIUM -> QuizPhase.Podium
+            else -> invalid()
+        }
+        val s = msg.settings ?: invalid()
+        if (s.rounds !in 1..100) invalid()
+        if (s.seconds !in 10..3600) invalid()
+        val bankId = singleLine(s.bankId, 100)
+        val settings = QuizSettingsWire(rounds = s.rounds, seconds = s.seconds, bankId = bankId, hostPlays = s.hostPlays)
+
+        val qIdx = msg.questionIndex
+        if (qIdx != null && qIdx < 0) invalid()
+
+        val rem = msg.remaining
+        if (rem != null && (rem < 0 || rem > 3_600_000L)) invalid()
+
+        val progress = msg.progress?.map { p ->
+            PeerProgressWire(
+                peerId = peerId(p.peerId),
+                name = name(p.name),
+                questionsAnswered = p.questionsAnswered,
+                totalQuestions = p.totalQuestions,
+                completed = p.completed,
+                score = p.score,
+            )
+        } ?: emptyList()
+
+        val scores = msg.scores?.map { sl ->
+            ScoreLine(
+                peer = peerId(sl.peer),
+                name = name(sl.name),
+                points = sl.points.coerceIn(0, 100_000),
+                online = sl.online,
+            )
+        } ?: emptyList()
+
+        val reveal = msg.reveal?.let { r ->
+            if (r.correctIndex !in 0..3) invalid()
+            val explanation = r.explanation?.let { singleLine(it, 500) }
+            val roundPoints = r.roundPoints.mapKeys { peerId(it.key) }
+            QuizRevealInfo(correctIndex = r.correctIndex, explanation = explanation, roundPoints = roundPoints)
+        }
+
+        return PublicQuizState(
+            phase = phase,
+            settings = settings,
+            questionIndex = qIdx,
+            remaining = rem,
+            deadlineEpochMillis = msg.deadline,
+            scores = scores,
+            progress = progress,
+            reveal = reveal,
+        )
+    }
+
+    private fun quizKey(msg: QuizMsg): QuizAnswerKeyWire {
+        val keys = msg.keys ?: invalid()
+        val mapped = keys.map { k ->
+            QuizAnswerKeyItem(
+                questionIndex = k.questionIndex,
+                correctIndex = k.correctIndex,
+                explanation = k.explanation?.let { singleLine(it, 500) },
+            )
+        }
+        return QuizAnswerKeyWire(items = mapped)
+    }
+
+    private fun quizToWire(message: QuizMessage): QuizMsg = when (message) {
+        is QuizMessage.Bank -> QuizMsg(
+            kind = WireValues.QUIZ_BANK,
+            questions = message.bank.questions.map { q ->
+                WireQuizQuestion(
+                    id = q.id,
+                    category = q.category,
+                    prompt = q.prompt,
+                    options = q.options,
+                )
+            },
+        )
+        is QuizMessage.State -> {
+            val s = message.state
+            QuizMsg(
+                kind = WireValues.QUIZ_STATE,
+                phase = when (s.phase) {
+                    QuizPhase.Lobby -> WireValues.PHASE_LOBBY
+                    QuizPhase.Question -> "question"
+                    QuizPhase.Reveal -> WireValues.PHASE_REVEAL
+                    QuizPhase.Podium -> WireValues.PHASE_PODIUM
+                },
+                settings = WireQuizSettings(
+                    rounds = s.settings.rounds,
+                    seconds = s.settings.seconds,
+                    bankId = s.settings.bankId,
+                    hostPlays = s.settings.hostPlays,
+                ),
+                questionIndex = s.questionIndex,
+                remaining = s.remaining,
+                deadline = s.deadlineEpochMillis,
+                progress = s.progress.map { p ->
+                    WirePeerProgress(
+                        peerId = p.peerId.value,
+                        name = p.name.value,
+                        questionsAnswered = p.questionsAnswered,
+                        totalQuestions = p.totalQuestions,
+                        completed = p.completed,
+                        score = p.score,
+                    )
+                },
+                scores = s.scores.map { WireScoreLine(it.peer.value, it.name.value, it.points, it.online) },
+                reveal = s.reveal?.let { r ->
+                    WireQuizRevealInfo(
+                        correctIndex = r.correctIndex,
+                        explanation = r.explanation,
+                        roundPoints = r.roundPoints.mapKeys { it.key.value },
+                    )
+                },
+            )
+        }
+        is QuizMessage.Key -> QuizMsg(
+            kind = WireValues.QUIZ_KEY,
+            keys = message.key.items.map { item ->
+                WireQuizKeyItem(
+                    questionIndex = item.questionIndex,
+                    correctIndex = item.correctIndex,
+                    explanation = item.explanation,
+                )
+            },
+        )
+        is QuizMessage.Answer -> QuizMsg(
+            kind = WireValues.QUIZ_ANSWER,
+            questionIndex = message.questionIndex,
+            optionIndex = message.optionIndex,
+        )
+    }
 }
+
+private val KNOWN_LIVE_KINDS = setOf(
+    WireValues.LIVE_STROKE,
+    WireValues.LIVE_CURSOR,
+    WireValues.LIVE_VIEWPORT,
+    WireValues.LIVE_LASER,
+)
+
+/** A viewport zoom beyond this is refused as invalid (spotlight spec). */
+private const val MAX_VIEWPORT_ZOOM = 1_000f

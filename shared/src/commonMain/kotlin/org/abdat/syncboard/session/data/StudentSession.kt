@@ -50,6 +50,10 @@ import org.abdat.syncboard.session.domain.ObjectPicture
 import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.PeerCursor
+import org.abdat.syncboard.session.domain.PeerLaser
+import org.abdat.syncboard.session.domain.QuizAnswerKeyWire
+import org.abdat.syncboard.session.domain.QuizBankWire
+import org.abdat.syncboard.session.domain.QuizMessage
 import org.abdat.syncboard.session.domain.ReadOnlyReason
 import org.abdat.syncboard.session.domain.ReconnectPolicy
 import org.abdat.syncboard.session.domain.RejectReason
@@ -123,6 +127,22 @@ class StudentSession(
     private val previews = LivePreviews(limits.livePreviewStaleMillis)
     private val _liveStrokes = MutableStateFlow<List<LiveStroke>>(emptyList())
     private val _cursors = MutableStateFlow<List<PeerCursor>>(emptyList())
+    private val _lasers = MutableStateFlow<List<PeerLaser>>(emptyList())
+    private val _spotlight = MutableStateFlow(false)
+    private val _canPoint = MutableStateFlow(false)
+
+    /** Whether the host allows this student's laser pointer. */
+    val canPoint: StateFlow<Boolean> = _canPoint.asStateFlow()
+    private val _viewport = MutableStateFlow<LiveEvent.Viewport?>(null)
+
+    /** Other peers' laser pointers, with their trails (spotlight spec). */
+    val lasers: StateFlow<List<PeerLaser>> = _lasers.asStateFlow()
+
+    /** Whether the host's Follow me is on. */
+    val spotlight: StateFlow<Boolean> = _spotlight.asStateFlow()
+
+    /** The host's latest viewport while Follow me is on. */
+    val viewport: StateFlow<LiveEvent.Viewport?> = _viewport.asStateFlow()
 
     /** Other peers' strokes in progress (live-relay spec). */
     val liveStrokes: StateFlow<List<LiveStroke>> = _liveStrokes.asStateFlow()
@@ -157,6 +177,26 @@ class StudentSession(
     /** Sends a game message (guess, clear) directly to the link, never through the outbox (design D6). */
     suspend fun sendGame(message: GameMessage) {
         link?.send(SyncMessage.Game(message))
+    }
+
+    private val _quizBank = MutableStateFlow<QuizBankWire?>(null)
+    val quizBank: StateFlow<QuizBankWire?> = _quizBank.asStateFlow()
+
+    private val _quizState = MutableStateFlow<QuizMessage.State?>(null)
+    val quizState: StateFlow<QuizMessage.State?> = _quizState.asStateFlow()
+
+    private val _quizKey = MutableStateFlow<QuizAnswerKeyWire?>(null)
+    val quizKey: StateFlow<QuizAnswerKeyWire?> = _quizKey.asStateFlow()
+
+    val quizMessages: Flow<QuizMessage> = merge(
+        _quizBank.filterNotNull().map { QuizMessage.Bank(it) },
+        _quizState.filterNotNull(),
+        _quizKey.filterNotNull().map { QuizMessage.Key(it) },
+    )
+
+    /** Sends a quiz message (answer) directly to the link (add-quiz-game spec). */
+    suspend fun sendQuiz(message: QuizMessage) {
+        link?.send(SyncMessage.Quiz(message))
     }
 
     private val outgoingLive = mutableListOf<LiveEvent>()
@@ -273,6 +313,7 @@ class StudentSession(
                     if (boards.applyWelcome(message) == Outcome.Ok) {
                         welcomed = true
                         _kind.value = message.kind
+                        _spotlight.value = message.spotlight
                         _peers.value = message.peers.map { it.copy(isLocal = it.id == me) }
                         _status.value = ConnectionStatus.Live(message.peers.size)
                         val token = message.assetToken
@@ -301,6 +342,18 @@ class StudentSession(
                 is SyncMessage.Control -> when (val action = message.action) {
                     is ControlAction.Permission -> {
                         _peers.value = _peers.value.map { if (it.id == me) it.copy(canDraw = action.canDraw) else it }
+                        true
+                    }
+                    is ControlAction.Pointer -> {
+                        _canPoint.value = action.canPoint
+                        true
+                    }
+                    is ControlAction.Spotlight -> {
+                        _spotlight.value = action.on
+                        if (!action.on) {
+                            previewLock.withLock { previews.clearViewport() }
+                            _viewport.value = null
+                        }
                         true
                     }
                     ControlAction.Ended -> { end = End.Ended; _notices.tryEmit(SessionNotice.Ended); false }
@@ -356,7 +409,16 @@ class StudentSession(
                 is GameMessage.State -> _gameState.value = gm
                 is GameMessage.Secret -> _gameSecret.value = gm
                 is GameMessage.Feed, is GameMessage.Close -> _gameEvents.tryEmit(gm)
-                is GameMessage.Guess, is GameMessage.ClearRequest -> Unit
+                is GameMessage.Guess, is GameMessage.ChooseWord, is GameMessage.ClearRequest -> Unit
+            }
+            true
+        }
+        is SyncMessage.Quiz -> {
+            when (val qm = message.message) {
+                is QuizMessage.Bank -> _quizBank.value = qm.bank
+                is QuizMessage.State -> _quizState.value = qm
+                is QuizMessage.Key -> _quizKey.value = qm.key
+                is QuizMessage.Answer -> Unit
             }
             true
         }
@@ -433,6 +495,8 @@ class StudentSession(
     private suspend fun publishLive() = previewLock.withLock {
         _liveStrokes.value = previews.strokes
         _cursors.value = previews.cursors
+        _lasers.value = previews.lasers
+        _viewport.value = if (_spotlight.value) previews.viewport else null
     }
 
     private companion object {
@@ -440,14 +504,23 @@ class StudentSession(
         const val PACE_STEP_MILLIS = 5L
         const val FORBIDDEN = 403
 
-        /** Joins the points of each stroke and keeps only the latest cursor. */
+        /** Joins the points of each stroke and keeps the latest cursor, laser and viewport events. */
         fun merge(events: List<LiveEvent>): List<LiveEvent> {
             if (events.isEmpty()) return events
             val strokes = events.filterIsInstance<LiveEvent.StrokeProgress>()
                 .groupBy { it.strokeKey }
                 .map { (_, parts) -> parts.last().copy(newPoints = parts.flatMap { it.newPoints }) }
             val cursor = events.filterIsInstance<LiveEvent.Cursor>().lastOrNull()
-            return strokes + listOfNotNull(cursor)
+            val lasers = events.filterIsInstance<LiveEvent.Laser>()
+            val laser = if (lasers.isEmpty()) {
+                emptyList()
+            } else {
+                val lastDown = lasers.lastOrNull { it.down }
+                val lastUp = lasers.lastOrNull { !it.down }
+                if (lasers.last().down) listOfNotNull(lastDown) else listOfNotNull(lastDown, lastUp)
+            }
+            val viewport = events.filterIsInstance<LiveEvent.Viewport>().lastOrNull()
+            return strokes + listOfNotNull(cursor) + laser + listOfNotNull(viewport)
         }
     }
 }

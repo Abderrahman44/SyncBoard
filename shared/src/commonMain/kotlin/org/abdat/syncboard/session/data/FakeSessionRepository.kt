@@ -27,7 +27,9 @@ import org.abdat.syncboard.kernel.Point
 import org.abdat.syncboard.kernel.SessionId
 import org.abdat.syncboard.session.application.DeviceRepository
 import org.abdat.syncboard.session.application.HostGameHooks
+import org.abdat.syncboard.session.application.HostQuizHooks
 import org.abdat.syncboard.session.application.HostedGame
+import org.abdat.syncboard.session.application.HostedQuiz
 import org.abdat.syncboard.session.application.SessionRepository
 import org.abdat.syncboard.session.domain.BoardSession
 import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
@@ -35,10 +37,12 @@ import org.abdat.syncboard.session.domain.HostPreview
 import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.GameMessage
+import org.abdat.syncboard.session.domain.QuizMessage
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.LiveStroke
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.PeerCursor
+import org.abdat.syncboard.session.domain.PeerLaser
 import org.abdat.syncboard.session.domain.ReadOnlyReason
 import org.abdat.syncboard.session.domain.RejectReason
 import org.abdat.syncboard.session.domain.Session
@@ -48,6 +52,8 @@ import org.abdat.syncboard.session.domain.SessionName
 import org.abdat.syncboard.session.domain.SessionNotice
 import org.abdat.syncboard.session.domain.SessionPin
 import org.abdat.syncboard.session.domain.SessionRole
+import org.abdat.syncboard.session.domain.SpotlightState
+import kotlinx.coroutines.flow.combine
 
 /**
  * Simulates hosting and joining so the UI can be built before the Ktor/WebSocket layer exists.
@@ -152,6 +158,42 @@ class FakeSessionRepository(
         return Result.success(session)
     }
 
+    override suspend fun hostQuiz(
+        name: SessionName,
+        pin: SessionPin?,
+        attach: (HostedQuiz) -> HostQuizHooks,
+    ): Result<Session> {
+        if (active.value.values.any { it.role == SessionRole.Student }) return Result.failure(SessionError.NotHost())
+        delay(timing.hostStartMillis)
+        val device = devices.localDevice()
+        val session = Session(
+            id = SessionId("hosted-quiz-${now()}"),
+            name = name,
+            hostName = device.name,
+            participantCount = 0,
+            address = device.address,
+            boardId = BoardId("quiz-board-${now()}"),
+            studentsCanDraw = false,
+            kind = SessionKind.Quiz,
+        )
+        val me = Peer(localPeerId, device.name, SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = true)
+        val hostedQuiz = object : HostedQuiz {
+            override val hostPeer: Peer get() = me
+            override val scope: CoroutineScope get() = hostScope ?: CoroutineScope(Dispatchers.Default)
+            override suspend fun send(to: PeerId, message: QuizMessage) {}
+            override suspend fun broadcast(message: QuizMessage) {}
+        }
+        val hooks = attach(hostedQuiz)
+        active.update {
+            it + (session.id to ActiveSession(
+                session, SessionRole.Host, listOf(me), ConnectionStatus.Hosting(0),
+                studentPool = FakeLan.displayNames("Amina", "Yacine", "Lina", "Karim", "Sara"),
+                pin = pin,
+            ))
+        }
+        return Result.success(session)
+    }
+
     override suspend fun join(sessionId: SessionId, pin: SessionPin?): Result<Session> {
         val remote = FakeLan.find(sessionId) ?: return Result.failure(SessionError.SessionNotFound(sessionId))
         if (remote.pin != null && pin == null) return Result.failure(SessionError.PinRequired())
@@ -246,6 +288,69 @@ class FakeSessionRepository(
     /** The fake LAN has no remote strokes in progress; its peers only move cursors. */
     override fun observeLiveStrokes(sessionId: SessionId): Flow<List<LiveStroke>> = flowOf(emptyList())
 
+    private val spotlights = MutableStateFlow<Map<SessionId, SpotlightState>>(emptyMap())
+    private val remoteLasers = MutableStateFlow<Map<SessionId, List<PeerLaser>>>(emptyMap())
+    private val _pointerPeers = MutableStateFlow<Map<SessionId, Set<PeerId>>>(emptyMap())
+    val pointerPeers: StateFlow<Map<SessionId, Set<PeerId>>> = _pointerPeers.asStateFlow()
+
+    override fun observeSpotlight(sessionId: SessionId): Flow<SpotlightState> = combine(active, spotlights) { all, states ->
+        val current = all[sessionId] ?: return@combine SpotlightState()
+        val stored = states[sessionId]
+        if (current.role == SessionRole.Host) {
+            SpotlightState(on = stored?.on == true, canPoint = true)
+        } else {
+            stored ?: SpotlightState()
+        }
+    }.distinctUntilChanged()
+
+    override fun observeLasers(sessionId: SessionId): Flow<List<PeerLaser>> =
+        remoteLasers.map { it[sessionId].orEmpty() }.distinctUntilChanged()
+
+    override suspend fun setSpotlight(sessionId: SessionId, on: Boolean) {
+        if (active.value[sessionId]?.role != SessionRole.Host) return
+        spotlights.update { all ->
+            val prev = all[sessionId] ?: SpotlightState(canPoint = true)
+            all + (sessionId to prev.copy(on = on, viewport = if (on) prev.viewport else null, canPoint = true))
+        }
+    }
+
+    override suspend fun setCanPoint(sessionId: SessionId, peerId: PeerId, canPoint: Boolean) {
+        if (active.value[sessionId]?.role != SessionRole.Host) return
+        _pointerPeers.update { all ->
+            val current = all[sessionId].orEmpty()
+            all + (sessionId to if (canPoint) current + peerId else current - peerId)
+        }
+    }
+
+    /** Test helper: simulates the host turning Follow me on or off on a joined session. */
+    fun setRemoteSpotlight(sessionId: SessionId, on: Boolean, viewport: LiveEvent.Viewport? = spotlights.value[sessionId]?.viewport) {
+        spotlights.update { all ->
+            val prev = all[sessionId] ?: SpotlightState()
+            all + (sessionId to prev.copy(on = on, viewport = if (on) viewport else null))
+        }
+    }
+
+    /** Test helper: simulates the host sending a viewport live event on a joined session. */
+    fun setRemoteViewport(sessionId: SessionId, viewport: LiveEvent.Viewport) {
+        spotlights.update { all ->
+            val prev = all[sessionId] ?: SpotlightState()
+            if (!prev.on) all else all + (sessionId to prev.copy(viewport = viewport))
+        }
+    }
+
+    /** Test helper: simulates the host allowing or blocking this student's laser pointer. */
+    fun setLocalCanPoint(sessionId: SessionId, canPoint: Boolean) {
+        spotlights.update { all ->
+            val prev = all[sessionId] ?: SpotlightState()
+            all + (sessionId to prev.copy(canPoint = canPoint))
+        }
+    }
+
+    /** Test helper: simulates remote laser pointers on a session. */
+    fun setRemoteLasers(sessionId: SessionId, lasers: List<PeerLaser>) {
+        remoteLasers.update { it + (sessionId to lasers) }
+    }
+
     private val _sentLive = MutableStateFlow<List<LiveEvent>>(emptyList())
 
     /** Every live event sent, in order, so tests can check what the board shares. */
@@ -263,6 +368,21 @@ class FakeSessionRepository(
     }
 
     override fun observeGame(sessionId: SessionId): Flow<GameMessage> = scriptedGameMessages
+
+    private val scriptedQuizMessages = MutableSharedFlow<QuizMessage>(extraBufferCapacity = 64)
+    val scriptedQuiz: MutableSharedFlow<QuizMessage> get() = scriptedQuizMessages
+
+    private val _sentQuiz = MutableStateFlow<List<Pair<SessionId, QuizMessage>>>(emptyList())
+    val sentQuiz: StateFlow<List<Pair<SessionId, QuizMessage>>> get() = _sentQuiz.asStateFlow()
+
+    override suspend fun sendQuiz(sessionId: SessionId, message: QuizMessage) {
+        val current = active.value[sessionId]
+        if (current?.role == SessionRole.Student) {
+            _sentQuiz.update { it + (sessionId to message) }
+        }
+    }
+
+    override fun observeQuiz(sessionId: SessionId): Flow<QuizMessage> = scriptedQuizMessages
 
     private val notices = MutableSharedFlow<SessionNotice>(extraBufferCapacity = 16)
 

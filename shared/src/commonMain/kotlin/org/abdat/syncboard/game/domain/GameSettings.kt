@@ -17,12 +17,14 @@ data class GameSettings(
     val seconds: Int = GameLimits.DEFAULT_SECONDS,
     val deck: String = DEFAULT_DECK_ID,
     val hostPlays: Boolean = true,
+    val customWords: Boolean = false,
 ) {
     fun toWire(): GameSettingsWire = GameSettingsWire(
         rounds = rounds,
         seconds = seconds,
         deck = deck,
         hostPlays = hostPlays,
+        customWords = customWords,
     )
 
     companion object {
@@ -33,6 +35,7 @@ data class GameSettings(
             seconds: Int,
             deck: String,
             hostPlays: Boolean,
+            customWords: Boolean = false,
             limits: GameLimits = GameLimits(),
         ): Result<GameSettings> {
             if (rounds !in limits.minRounds..limits.maxRounds) {
@@ -44,10 +47,10 @@ data class GameSettings(
             val validDeck = TextRules.singleLine(deck, limits.maxNameLength).getOrElse {
                 return Result.failure(GameSettingsError.InvalidDeck(deck))
             }
-            return Result.success(GameSettings(rounds, seconds, validDeck, hostPlays))
+            return Result.success(GameSettings(rounds, seconds, validDeck, hostPlays, customWords))
         }
 
         fun fromWire(wire: GameSettingsWire, limits: GameLimits = GameLimits()): Result<GameSettings> =
-            validate(wire.rounds, wire.seconds, wire.deck, wire.hostPlays, limits)
+            validate(wire.rounds, wire.seconds, wire.deck, wire.hostPlays, wire.customWords, limits)
     }
 }

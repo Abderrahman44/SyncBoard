@@ -41,6 +41,7 @@ import org.abdat.syncboard.game.application.GameSettingsStore
 import org.abdat.syncboard.game.application.ObserveGameUseCase
 import org.abdat.syncboard.game.application.RequestClearUseCase
 import org.abdat.syncboard.game.application.SendGuessUseCase
+import org.abdat.syncboard.game.application.ChooseWordUseCase
 import org.abdat.syncboard.game.domain.Deck
 import org.abdat.syncboard.game.domain.DeckSummary
 import org.abdat.syncboard.game.domain.GameObject
@@ -141,6 +142,7 @@ class GameViewModelTest {
         val useCases = GameScreenUseCases(
             observeGame = ObserveGameUseCase(sessionsRepo, activeGame, now = { 0L }),
             sendGuess = SendGuessUseCase(sessionsRepo, activeGame),
+            chooseWord = ChooseWordUseCase(sessionsRepo, activeGame),
             requestClear = RequestClearUseCase(sessionsRepo, activeGame),
             gameHost = GameHostUseCases(activeGame, fakeSettingsStore, RemovePeerUseCase(sessionsRepo)),
             observeBoard = ObserveBoardUseCase(boards),
@@ -341,5 +343,105 @@ class GameViewModelTest {
         assertNotNull(stroke)
         assertEquals(Point(0f, 1000f), stroke.points[0])
         assertEquals(Point(500f, 500f), stroke.points[1])
+    }
+
+    @Test
+    fun `vm reflects choosing phase and allows drawer to type and submit custom word`() = liveTest {
+        val session = sessions.join(SessionId("physics-2b")).getOrThrow()
+        val myPeerId = sessions.observeBoardSession(session.id).first().localPeerId
+
+        val route = Route.Game(session.id, session.boardId)
+        val vm = createViewModel(route)
+        runCurrent()
+
+        val state = PublicGameState(
+            phase = GamePhase.Choosing,
+            settings = GameSettingsWire(rounds = 5, seconds = 60, deck = "builtin-en", hostPlays = true, customWords = true),
+            round = 1,
+            remaining = 15_000L,
+            drawer = myPeerId,
+            hint = null,
+            scores = listOf(ScoreLine(myPeerId, DisplayName.parse("Me").getOrThrow(), 0, true)),
+            feed = emptyList(),
+        )
+        sessions.scriptedGame.emit(GameMessage.State(state))
+        runCurrent()
+
+        assertTrue(vm.state.value.isChoosing)
+        assertTrue(vm.state.value.canChooseWord)
+        assertTrue(vm.state.value.isDrawer)
+        assertFalse(vm.state.value.isGuessFieldEnabled)
+
+        vm.onAction(GameAction.CustomWordInputChanged("Dolphin"))
+        runCurrent()
+        assertEquals("Dolphin", vm.state.value.customWordInput)
+
+        vm.onAction(GameAction.SubmitCustomWord)
+        runCurrent()
+        assertEquals("", vm.state.value.customWordInput)
+    }
+
+    @Test
+    fun `vm reflects choosing phase for guesser with canChooseWord false`() = liveTest {
+        val session = sessions.join(SessionId("physics-2b")).getOrThrow()
+        val myPeerId = sessions.observeBoardSession(session.id).first().localPeerId
+        val otherPeerId = PeerId("drawer-peer")
+
+        val route = Route.Game(session.id, session.boardId)
+        val vm = createViewModel(route)
+        runCurrent()
+
+        val state = PublicGameState(
+            phase = GamePhase.Choosing,
+            settings = GameSettingsWire(rounds = 5, seconds = 60, deck = "builtin-en", hostPlays = true, customWords = true),
+            round = 1,
+            remaining = 15_000L,
+            drawer = otherPeerId,
+            hint = null,
+            scores = listOf(
+                ScoreLine(myPeerId, DisplayName.parse("Me").getOrThrow(), 0, true),
+                ScoreLine(otherPeerId, DisplayName.parse("Artist").getOrThrow(), 0, true),
+            ),
+            feed = emptyList(),
+        )
+        sessions.scriptedGame.emit(GameMessage.State(state))
+        runCurrent()
+
+        assertTrue(vm.state.value.isChoosing)
+        assertFalse(vm.state.value.canChooseWord)
+        assertFalse(vm.state.value.isDrawer)
+        assertFalse(vm.state.value.isGuessFieldEnabled)
+        assertEquals("Artist", vm.state.value.drawerName)
+    }
+
+    @Test
+    fun `vm handles SetCustomWords action in lobby`() = liveTest {
+        val hostSessions = FakeSessionRepository(
+            FakeDeviceRepository("Test device"),
+            now = { 0L },
+            timing = FakeSessionRepository.Timing(hostStartMillis = 0, dropAfterMillis = 1_000_000_000),
+            boards = boards,
+            hostScope = backgroundScope,
+        )
+        var attachedHost: GameHost? = null
+        val session = hostSessions.hostGame(SessionName.parse("Game").getOrThrow(), null) { hostedGame ->
+            GameHost(
+                hostedGame = hostedGame,
+                decks = fakeDecks,
+                activeGame = activeGame,
+                initialSettings = GameSettings(hostPlays = true),
+                now = { 0L },
+            ).also { attachedHost = it }
+        }.getOrThrow()
+        activeGame.registerHost(requireNotNull(attachedHost))
+
+        val route = Route.Game(session.id, session.boardId)
+        val vm = createViewModel(route, sessionsRepo = hostSessions)
+        runCurrent()
+
+        vm.onAction(GameAction.SetCustomWords(true))
+        runCurrent()
+
+        assertEquals(true, fakeSettingsStore.settings.value.customWords)
     }
 }

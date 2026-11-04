@@ -54,6 +54,10 @@ data class GameUiState(
     val isHost: Boolean = false,
     val isDrawer: Boolean = false,
     val isReconnecting: Boolean = false,
+    val isChoosing: Boolean = false,
+    val canChooseWord: Boolean = false,
+    val drawerName: String = "",
+    val customWordInput: String = "",
 
     // Top Bar
     val currentRound: Int = 1,
@@ -88,6 +92,7 @@ data class GameUiState(
     val settingsSeconds: Int = GameLimits.DEFAULT_SECONDS,
     val settingsDeckId: String = GameSettings.DEFAULT_DECK_ID,
     val settingsHostPlays: Boolean = true,
+    val settingsCustomWords: Boolean = false,
     val availableDecks: ImmutableList<DeckOptionUi> = persistentListOf(),
     val canStart: Boolean = false,
     val startDisabledReason: String? = null,
@@ -129,7 +134,12 @@ sealed interface GameAction {
     data class SetSeconds(val seconds: Int) : GameAction
     data class SetDeck(val deckId: String) : GameAction
     data class SetHostPlays(val hostPlays: Boolean) : GameAction
+    data class SetCustomWords(val customWords: Boolean) : GameAction
     data object StartGame : GameAction
+
+    // Word Selection
+    data class CustomWordInputChanged(val text: String) : GameAction
+    data object SubmitCustomWord : GameAction
 
     // Host Game Controls
     data object SkipRound : GameAction

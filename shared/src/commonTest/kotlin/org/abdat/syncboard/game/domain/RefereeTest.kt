@@ -305,4 +305,107 @@ class RefereeTest {
         }
         assertTrue(hostGotSecret, "Playing host should be able to draw and receive secret")
     }
+
+    @Test
+    fun `drawer custom words mode lifecycle`() {
+        val referee = Referee(host, Random(20), GameLimits())
+        val now = 1000L
+        referee.configure(GameSettings(rounds = 2, seconds = 60, deck = "custom", hostPlays = false, customWords = true), now)
+        referee.join(alice, now)
+        referee.join(bob, now)
+
+        // 1. Start enters Choosing phase
+        val startEffects = referee.start(emptyList(), now)
+        assertEquals(GamePhase.Choosing, referee.phase)
+        val drawer = referee.currentDrawer!!
+        val guesser = if (drawer == alice.id) bob.id else alice.id
+
+        // Guessers receive state with phase=Choosing and no hint
+        val stateMsg = assertIs<GameMessage.State>((startEffects.last() as GameEffect.Broadcast).message).state
+        assertEquals(GamePhase.Choosing, stateMsg.phase)
+        assertNull(stateMsg.hint)
+        assertEquals(drawer, stateMsg.drawer)
+
+        // 2. Guesser cannot choose word
+        val guesserChoose = referee.chooseWord(guesser, "Rocket", now + 1000)
+        assertTrue(guesserChoose.isEmpty())
+        assertEquals(GamePhase.Choosing, referee.phase)
+
+        // 3. Drawer submits word with < 2 chars -> rejected
+        val shortChoose = referee.chooseWord(drawer, "R", now + 2000)
+        assertTrue(shortChoose.isEmpty())
+        assertEquals(GamePhase.Choosing, referee.phase)
+
+        // 4. Drawer submits valid word -> transitions to Round
+        val validChoose = referee.chooseWord(drawer, "Rocket", now + 3000)
+        assertEquals(GamePhase.Round, referee.phase)
+        assertEquals("Rocket", referee.currentObject?.name)
+        assertNull(referee.currentObject?.picture)
+
+        // Drawer gets secret
+        val secretEffect = validChoose.filterIsInstance<GameEffect.SendTo>().first { it.peer == drawer }
+        val secret = assertIs<GameMessage.Secret>(secretEffect.message)
+        assertEquals("Rocket", secret.name)
+        assertNull(secret.picture)
+
+        // Guesser can guess it
+        val guessEffects = referee.guess(guesser, "rocket", now + 4000)
+        assertEquals(GamePhase.Reveal, referee.phase)
+        val reveal = assertIs<GameMessage.State>((guessEffects.last() as GameEffect.Broadcast).message).state.reveal
+        assertEquals("Rocket", reveal?.name)
+        assertEquals(guesser, reveal?.guesser)
+    }
+
+    @Test
+    fun `selection timeout reassigns drawer to another player`() {
+        val referee = Referee(host, Random(21), GameLimits())
+        var now = 1000L
+        referee.configure(GameSettings(rounds = 2, seconds = 60, deck = "custom", hostPlays = false, customWords = true), now)
+        referee.join(alice, now)
+        referee.join(bob, now)
+
+        referee.start(emptyList(), now)
+        assertEquals(GamePhase.Choosing, referee.phase)
+        val firstDrawer = referee.currentDrawer!!
+
+        // Advance 15 seconds without choosing
+        now += 15_000L
+        val timeoutEffects = referee.timeout(now, emptyList())
+
+        // Still in Choosing, but drawer changed
+        assertEquals(GamePhase.Choosing, referee.phase)
+        val secondDrawer = referee.currentDrawer!!
+        assertTrue(secondDrawer != firstDrawer)
+
+        // Feed has DrawerSkipped entry for firstDrawer
+        val stateEffect = timeoutEffects.filterIsInstance<GameEffect.Broadcast>().first()
+        val feed = assertIs<GameMessage.State>(stateEffect.message).state.feed
+        assertTrue(feed.any { it.kind == FeedEntryKind.DrawerSkipped && it.peer == firstDrawer })
+
+        // Second drawer can submit a word
+        val chooseEffects = referee.chooseWord(secondDrawer, "Spaceship", now + 1000)
+        assertEquals(GamePhase.Round, referee.phase)
+        assertEquals("Spaceship", referee.currentObject?.name)
+    }
+
+    @Test
+    fun `host skip in choosing phase reassigns drawer immediately`() {
+        val referee = Referee(host, Random(22), GameLimits())
+        val now = 1000L
+        referee.configure(GameSettings(rounds = 2, seconds = 60, deck = "custom", hostPlays = false, customWords = true), now)
+        referee.join(alice, now)
+        referee.join(bob, now)
+
+        referee.start(emptyList(), now)
+        val firstDrawer = referee.currentDrawer!!
+
+        val skipEffects = referee.skip(now + 2000)
+        assertEquals(GamePhase.Choosing, referee.phase)
+        val secondDrawer = referee.currentDrawer!!
+        assertTrue(secondDrawer != firstDrawer)
+
+        val stateEffect = skipEffects.filterIsInstance<GameEffect.Broadcast>().first()
+        val feed = assertIs<GameMessage.State>(stateEffect.message).state.feed
+        assertTrue(feed.any { it.kind == FeedEntryKind.DrawerSkipped && it.peer == firstDrawer })
+    }
 }

@@ -50,6 +50,7 @@ class GameHost(
         data object End : GameInput
         data object PlayAgain : GameInput
         data class Guess(val text: String) : GameInput
+        data class ChooseWord(val word: String) : GameInput
         data object ClearRequest : GameInput
 
         data class Timeout(val token: Long) : GameInput
@@ -131,6 +132,10 @@ class GameHost(
         channel.trySend(GameInput.Guess(text))
     }
 
+    fun chooseWord(word: String) {
+        channel.trySend(GameInput.ChooseWord(word))
+    }
+
     fun requestClear() {
         channel.trySend(GameInput.ClearRequest)
     }
@@ -152,6 +157,7 @@ class GameHost(
             is GameInput.MessageReceived -> {
                 when (val msg = input.message) {
                     is GameMessage.Guess -> referee.guess(input.from.id, msg.text, currentTime)
+                    is GameMessage.ChooseWord -> referee.chooseWord(input.from.id, msg.word, currentTime)
                     is GameMessage.ClearRequest -> referee.clearRequest(input.from.id)
                     else -> emptyList()
                 }
@@ -174,6 +180,9 @@ class GameHost(
             }
             is GameInput.Guess -> {
                 referee.guess(hostedGame.hostPeer.id, input.text, currentTime)
+            }
+            is GameInput.ChooseWord -> {
+                referee.chooseWord(hostedGame.hostPeer.id, input.word, currentTime)
             }
             is GameInput.ClearRequest -> {
                 referee.clearRequest(hostedGame.hostPeer.id)
@@ -240,6 +249,7 @@ class GameHost(
         val pub = referee.publicState(now)
         val phaseStr = when (pub.phase) {
             GamePhase.Lobby -> "lobby"
+            GamePhase.Choosing -> "choosing"
             GamePhase.Round -> "round"
             GamePhase.Reveal -> "reveal"
             GamePhase.Podium -> "podium"

@@ -12,14 +12,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -121,6 +127,7 @@ fun GameScreenContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     val layoutMode = LocalLayoutMode.current
     val expanded = layoutMode == LayoutMode.Expanded
 
@@ -139,7 +146,11 @@ fun GameScreenContent(
         // Reconnecting banner
         if (state.isReconnecting) {
             Box(
-                Modifier.fillMaxWidth().background(colors.warning).padding(vertical = 4.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .background(colors.warning)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(vertical = spacing.xs),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -168,9 +179,13 @@ fun GameScreenContent(
                     GameCanvasArea(state, onAction)
                 }
                 Box(
-                    Modifier.width(320.dp).fillMaxHeight()
+                    Modifier
+                        .width(320.dp)
+                        .fillMaxHeight()
                         .background(colors.surface)
                         .border(1.dp, colors.outline)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End))
+                        .imePadding()
                 ) {
                     ExpandedSidePanel(state, onAction)
                 }
@@ -180,7 +195,14 @@ fun GameScreenContent(
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     GameCanvasArea(state, onAction)
                 }
-                Box(Modifier.fillMaxWidth().height(220.dp).background(colors.surface)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                        .imePadding()
+                        .height(220.dp)
+                ) {
                     CompactBottomPanel(state, onAction)
                 }
             }
@@ -208,12 +230,23 @@ private fun GameTopBar(
     expanded: Boolean,
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    val topSides = if (state.isReconnecting) {
+        WindowInsetsSides.Horizontal
+    } else {
+        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+    }
     Row(
-        Modifier.fillMaxWidth().height(56.dp).background(colors.surface).padding(horizontal = 16.dp),
+        Modifier
+            .fillMaxWidth()
+            .background(colors.surface)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(topSides))
+            .height(56.dp)
+            .padding(horizontal = spacing.screenHorizontal),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
             SbIconButton(SbIcons.Back, "Back", { onAction(GameAction.Back) })
             Column {
                 Text(
@@ -231,8 +264,20 @@ private fun GameTopBar(
         }
 
         // Countdown & Hint / Word
-        if (state.phase == GamePhase.Round) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (state.phase == GamePhase.Choosing) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.lg)) {
+                state.remainingMillis?.let { ms ->
+                    val sec = (ms / 1000).coerceAtLeast(0)
+                    Text(
+                        "${sec}s",
+                        style = SyncBoardTheme.typography.mono.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                        color = if (sec <= 5) colors.error else colors.primary,
+                    )
+                }
+                Text("Choosing word…", style = SyncBoardTheme.typography.title, color = colors.onSurfaceMuted)
+            }
+        } else if (state.phase == GamePhase.Round) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.lg)) {
                 state.remainingMillis?.let { ms ->
                     val sec = (ms / 1000).coerceAtLeast(0)
                     Text(
@@ -243,7 +288,7 @@ private fun GameTopBar(
                 }
                 if (state.isDrawer) {
                     state.secret?.let { s ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
                             PictureView(s.picture, size = 20.dp)
                             Text(s.name, style = SyncBoardTheme.typography.title, color = colors.primary)
                         }
@@ -260,7 +305,7 @@ private fun GameTopBar(
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
             if (!expanded && state.phase != GamePhase.Lobby && state.phase != GamePhase.Podium) {
                 SbIconButton(
                     SbIcons.Users,
@@ -268,7 +313,7 @@ private fun GameTopBar(
                     { onAction(GameAction.ToggleScoreStrip) },
                 )
             }
-            if (state.isHost && state.phase == GamePhase.Round) {
+            if (state.isHost && (state.phase == GamePhase.Round || state.phase == GamePhase.Choosing)) {
                 SbButton("Skip", { onAction(GameAction.SkipRound) }, style = ButtonStyle.Tonal)
             }
             if (state.isHost) {
@@ -345,6 +390,21 @@ private fun GameCanvasArea(
         // Phase specific overlays
         when (state.phase) {
             GamePhase.Lobby -> LobbyOverlay(state, onAction)
+            GamePhase.Choosing -> {
+                if (state.canChooseWord) {
+                    WordSelectionModal(
+                        input = state.customWordInput,
+                        remainingMillis = state.remainingMillis,
+                        onInputChanged = { onAction(GameAction.CustomWordInputChanged(it)) },
+                        onSubmit = { onAction(GameAction.SubmitCustomWord) },
+                    )
+                } else {
+                    GuesserWaitingOverlay(
+                        drawerName = state.drawerName,
+                        remainingMillis = state.remainingMillis,
+                    )
+                }
+            }
             GamePhase.Reveal -> RevealOverlay(state.reveal)
             GamePhase.Podium -> PodiumOverlay(state, onAction)
             else -> Unit
@@ -357,28 +417,29 @@ private fun DrawerOverlays(
     state: GameUiState,
     onAction: (GameAction) -> Unit,
 ) {
-    Box(Modifier.fillMaxSize()) {
+    val spacing = SyncBoardTheme.spacing
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         // Object card at top-left
         state.secret?.let { secret ->
             FloatingSurface(
-                Modifier.padding(16.dp).align(Alignment.TopStart),
+                Modifier.padding(spacing.chromeInset).align(Alignment.TopStart),
                 shape = SyncBoardTheme.shapes.lg,
                 level = Elevation.Overlay,
             ) {
                 if (state.isObjectCardCollapsed) {
                     Row(
-                        Modifier.clickable { onAction(GameAction.ToggleObjectCardCollapse) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                        Modifier.clickable { onAction(GameAction.ToggleObjectCardCollapse) }.padding(horizontal = spacing.md, vertical = spacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
                     ) {
                         PictureView(secret.picture, size = 20.dp)
                         Text(secret.name, style = SyncBoardTheme.typography.label)
                     }
                 } else {
                     Column(
-                        Modifier.clickable { onAction(GameAction.ToggleObjectCardCollapse) }.padding(16.dp),
+                        Modifier.clickable { onAction(GameAction.ToggleObjectCardCollapse) }.padding(spacing.cardPadding),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
                         PictureView(secret.picture, size = 48.dp)
                         Text(secret.name, style = SyncBoardTheme.typography.title, fontWeight = FontWeight.Bold)
@@ -394,14 +455,14 @@ private fun DrawerOverlays(
 
         // Tools bar at bottom-center
         FloatingSurface(
-            Modifier.padding(16.dp).align(Alignment.BottomCenter),
+            Modifier.padding(spacing.chromeInset).align(Alignment.BottomCenter),
             shape = SyncBoardTheme.shapes.pill,
             level = Elevation.Overlay,
         ) {
             Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.padding(horizontal = spacing.md, vertical = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
             ) {
                 // Pen button
                 SbIconButton(
@@ -420,7 +481,7 @@ private fun DrawerOverlays(
                     )
                 }
 
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(spacing.xs))
 
                 // 3 Widths: Thin, Medium, Bold
                 listOf(StrokeWidth.Thin, StrokeWidth.Medium, StrokeWidth.Bold).forEach { width ->
@@ -431,7 +492,7 @@ private fun DrawerOverlays(
                     )
                 }
 
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(spacing.xs))
 
                 // Eraser button
                 SbIconButton(
@@ -528,20 +589,27 @@ private fun LobbyOverlay(
     state: GameUiState,
     onAction: (GameAction) -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+    val spacing = SyncBoardTheme.spacing
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.5f))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.Center,
+    ) {
         FloatingSurface(
-            Modifier.padding(24.dp).width(500.dp),
+            Modifier.padding(spacing.dialogPadding).width(500.dp),
             shape = SyncBoardTheme.shapes.xl,
             level = Elevation.Overlay,
         ) {
-            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.padding(spacing.dialogPadding), verticalArrangement = Arrangement.spacedBy(spacing.lg)) {
                 Text("Draw & Guess Lobby", style = SyncBoardTheme.typography.title)
 
                 if (state.isHost) {
                     // Host Controls: Rounds, Seconds, Deck, HostPlays
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Rounds: ${state.settingsRounds}", style = SyncBoardTheme.typography.body)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
                             SbButton("-", { onAction(GameAction.SetRounds((state.settingsRounds - 1).coerceAtLeast(1))) }, style = ButtonStyle.Tonal)
                             SbButton("+", { onAction(GameAction.SetRounds((state.settingsRounds + 1).coerceAtMost(GameLimits.MAX_ROUNDS))) }, style = ButtonStyle.Tonal)
                         }
@@ -549,7 +617,7 @@ private fun LobbyOverlay(
 
                     // Time per round
                     Text("Time per round", style = SyncBoardTheme.typography.label)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
                         listOf(30, 60, 90, 120).forEach { s ->
                             SbButton(
                                 "${s}s",
@@ -559,19 +627,36 @@ private fun LobbyOverlay(
                         }
                     }
 
+                    // Drawer's choice toggle
+                    SwitchRow(
+                        title = "Drawer's Choice (Custom Words)",
+                        subtitle = "Active drawer types a secret word instead of choosing from a deck",
+                        checked = state.settingsCustomWords,
+                        onCheckedChange = { onAction(GameAction.SetCustomWords(it)) },
+                    )
+
                     // Deck selector
-                    Text("Deck", style = SyncBoardTheme.typography.label)
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        state.availableDecks.forEach { deck ->
-                            SbButton(
-                                "${deck.name} (${deck.objectCount})",
-                                { onAction(GameAction.SetDeck(deck.id)) },
-                                style = if (state.settingsDeckId == deck.id) ButtonStyle.Primary else ButtonStyle.Tonal,
-                            )
+                    if (!state.settingsCustomWords) {
+                        Text("Deck", style = SyncBoardTheme.typography.label)
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
+                        ) {
+                            state.availableDecks.forEach { deck ->
+                                SbButton(
+                                    "${deck.name} (${deck.objectCount})",
+                                    { onAction(GameAction.SetDeck(deck.id)) },
+                                    style = if (state.settingsDeckId == deck.id) ButtonStyle.Primary else ButtonStyle.Tonal,
+                                )
+                            }
                         }
+                    } else {
+                        Text("Deck", style = SyncBoardTheme.typography.label)
+                        Text(
+                            "Custom words per round (no deck used)",
+                            style = SyncBoardTheme.typography.bodySmall,
+                            color = SyncBoardTheme.colors.onSurfaceMuted,
+                        )
                     }
 
                     // "I play too"
@@ -590,7 +675,7 @@ private fun LobbyOverlay(
                     }
 
                     // Start Game Button
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                         SbButton(
                             "Start game",
                             { onAction(GameAction.StartGame) },
@@ -610,14 +695,15 @@ private fun LobbyOverlay(
                 } else {
                     // Student read-only view
                     Text("Waiting for host to start…", style = SyncBoardTheme.typography.body)
-                    Text("Rounds: ${state.settingsRounds} · Time: ${state.settingsSeconds}s", style = SyncBoardTheme.typography.bodySmall, color = SyncBoardTheme.colors.onSurfaceMuted)
+                    val modeLabel = if (state.settingsCustomWords) "Drawer's Choice" else "Deck"
+                    Text("Rounds: ${state.settingsRounds} · Time: ${state.settingsSeconds}s · Mode: $modeLabel", style = SyncBoardTheme.typography.bodySmall, color = SyncBoardTheme.colors.onSurfaceMuted)
                 }
 
                 // Players in lobby
                 Text("Players (${state.scores.size})", style = SyncBoardTheme.typography.label)
-                LazyColumn(Modifier.fillMaxWidth().height(120.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().height(120.dp), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                     items(state.scores) { score ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = spacing.xs), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(score.name, style = SyncBoardTheme.typography.body)
                             if (score.isLocal) Text("(You)", style = SyncBoardTheme.typography.caption, color = SyncBoardTheme.colors.primary)
                         }
@@ -629,18 +715,198 @@ private fun LobbyOverlay(
 }
 
 @Composable
-private fun RevealOverlay(reveal: RevealInfo?) {
-    if (reveal == null) return
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) {
+private fun WordSelectionModal(
+    input: String,
+    remainingMillis: Long?,
+    onInputChanged: (String) -> Unit,
+    onSubmit: () -> Unit,
+) {
+    val layoutMode = LocalLayoutMode.current
+    val isExpanded = layoutMode == LayoutMode.Expanded
+    val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    val trimmed = input.trim()
+    val isValid = trimmed.length in GameLimits.MIN_CUSTOM_WORD_LENGTH..GameLimits.MAX_CUSTOM_WORD_LENGTH
+    val sec = ((remainingMillis ?: 15_000L) / 1000).coerceAtLeast(0)
+
+    val contentAlignment = if (isExpanded) Alignment.Center else Alignment.BottomCenter
+    val surfaceModifier = if (isExpanded) {
+        Modifier.padding(spacing.dialogPadding).width(440.dp)
+    } else {
+        Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal, vertical = spacing.dialogPadding)
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.5f))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .imePadding(),
+        contentAlignment = contentAlignment,
+    ) {
         FloatingSurface(
-            Modifier.padding(24.dp).width(360.dp),
+            modifier = surfaceModifier,
             shape = SyncBoardTheme.shapes.xl,
             level = Elevation.Overlay,
         ) {
             Column(
-                Modifier.padding(24.dp),
+                Modifier.padding(spacing.dialogPadding),
+                verticalArrangement = Arrangement.spacedBy(spacing.lg),
+            ) {
+                // Header with title and countdown timer chip
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("You're Drawing!", style = SyncBoardTheme.typography.title, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Choose a secret word for others to guess",
+                            style = SyncBoardTheme.typography.bodySmall,
+                            color = colors.onSurfaceMuted,
+                        )
+                    }
+                    Spacer(Modifier.width(spacing.inlineGap))
+                    Box(
+                        Modifier
+                            .clip(SyncBoardTheme.shapes.pill)
+                            .background(if (sec <= 5) colors.errorContainer else colors.primaryContainer)
+                            .padding(horizontal = spacing.md, vertical = spacing.xs),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "${sec}s",
+                            style = SyncBoardTheme.typography.mono.copy(fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                            color = if (sec <= 5) colors.error else colors.primary,
+                        )
+                    }
+                }
+
+                // Text field
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    SbTextField(
+                        value = input,
+                        onValueChange = {
+                            if (it.length <= GameLimits.MAX_CUSTOM_WORD_LENGTH && !it.contains('\n')) {
+                                onInputChanged(it)
+                            }
+                        },
+                        placeholder = "Type secret word (2–30 letters)...",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (isValid) onSubmit() }),
+                    )
+                    // Live character counter
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            if (input.isNotEmpty() && trimmed.length < GameLimits.MIN_CUSTOM_WORD_LENGTH) "Min 2 characters" else "",
+                            style = SyncBoardTheme.typography.caption,
+                            color = colors.error,
+                        )
+                        Text(
+                            "${input.length}/${GameLimits.MAX_CUSTOM_WORD_LENGTH}",
+                            style = SyncBoardTheme.typography.caption,
+                            color = if (input.length > GameLimits.MAX_CUSTOM_WORD_LENGTH) colors.error else colors.onSurfaceMuted,
+                        )
+                    }
+                }
+
+                // Submit button
+                SbButton(
+                    "Start Drawing",
+                    onClick = onSubmit,
+                    enabled = isValid,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = ButtonStyle.Primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuesserWaitingOverlay(
+    drawerName: String,
+    remainingMillis: Long?,
+) {
+    val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    val sec = ((remainingMillis ?: 15_000L) / 1000).coerceAtLeast(0)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.4f))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.Center,
+    ) {
+        FloatingSurface(
+            Modifier.padding(spacing.dialogPadding).width(380.dp),
+            shape = SyncBoardTheme.shapes.xl,
+            level = Elevation.Overlay,
+        ) {
+            Column(
+                Modifier.padding(spacing.dialogPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(spacing.lg),
+            ) {
+                Box(
+                    Modifier
+                        .clip(SyncBoardTheme.shapes.pill)
+                        .background(if (sec <= 5) colors.errorContainer else colors.primaryContainer)
+                        .padding(horizontal = spacing.lg, vertical = spacing.xs),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "${sec}s",
+                        style = SyncBoardTheme.typography.mono.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp),
+                        color = if (sec <= 5) colors.error else colors.primary,
+                    )
+                }
+
+                Text(
+                    "$drawerName is choosing a word…",
+                    style = SyncBoardTheme.typography.title,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+
+                Text(
+                    "Get ready to guess as soon as they start drawing!",
+                    style = SyncBoardTheme.typography.bodySmall,
+                    color = colors.onSurfaceMuted,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RevealOverlay(reveal: RevealInfo?) {
+    if (reveal == null) return
+    val spacing = SyncBoardTheme.spacing
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.4f))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.Center,
+    ) {
+        FloatingSurface(
+            Modifier.padding(spacing.dialogPadding).width(360.dp),
+            shape = SyncBoardTheme.shapes.xl,
+            level = Elevation.Overlay,
+        ) {
+            Column(
+                Modifier.padding(spacing.dialogPadding),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.itemGap),
             ) {
                 Text("It was:", style = SyncBoardTheme.typography.caption, color = SyncBoardTheme.colors.onSurfaceMuted)
                 PictureView(reveal.picture, size = 64.dp)
@@ -663,16 +929,23 @@ private fun PodiumOverlay(
     state: GameUiState,
     onAction: (GameAction) -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+    val spacing = SyncBoardTheme.spacing
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.6f))
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.Center,
+    ) {
         FloatingSurface(
-            Modifier.padding(24.dp).width(440.dp),
+            Modifier.padding(spacing.dialogPadding).width(440.dp),
             shape = SyncBoardTheme.shapes.xl,
             level = Elevation.Overlay,
         ) {
             Column(
-                Modifier.padding(24.dp),
+                Modifier.padding(spacing.dialogPadding),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(spacing.lg),
             ) {
                 Text("Game Over!", style = SyncBoardTheme.typography.title, fontWeight = FontWeight.Bold)
 
@@ -689,10 +962,10 @@ private fun PodiumOverlay(
                 }
 
                 // Full Rankings list
-                LazyColumn(Modifier.fillMaxWidth().height(140.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().height(140.dp), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                     items(state.podiumScores) { score ->
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = spacing.sm, vertical = spacing.xxs),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text("${score.rank}. ${score.name.value}", style = SyncBoardTheme.typography.body)
@@ -702,7 +975,7 @@ private fun PodiumOverlay(
                 }
 
                 // Controls
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
                     if (state.isHost) {
                         SbButton("Play again", { onAction(GameAction.PlayAgain) }, style = ButtonStyle.Primary)
                         SbButton("End game", { onAction(GameAction.Back) }, style = ButtonStyle.Danger)
@@ -748,14 +1021,15 @@ private fun ExpandedSidePanel(
     state: GameUiState,
     onAction: (GameAction) -> Unit,
 ) {
+    val spacing = SyncBoardTheme.spacing
     Column(Modifier.fillMaxSize()) {
         // Scoreboard at top
         Text(
             "Scoreboard",
             style = SyncBoardTheme.typography.label,
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(spacing.md),
         )
-        LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(horizontal = spacing.md), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
             items(state.scores) { score ->
                 ScoreRow(score, onAction)
             }
@@ -765,12 +1039,12 @@ private fun ExpandedSidePanel(
         Text(
             "Chat & Guesses",
             style = SyncBoardTheme.typography.label,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = spacing.md, vertical = spacing.xs),
         )
-        FeedArea(state.feed, Modifier.fillMaxWidth().weight(1.5f).padding(horizontal = 12.dp))
+        FeedArea(state.feed, Modifier.fillMaxWidth().weight(1.5f).padding(horizontal = spacing.md))
 
         // Guess input at bottom
-        GuessInput(state, onAction, Modifier.fillMaxWidth().padding(12.dp))
+        GuessInput(state, onAction, Modifier.fillMaxWidth().padding(spacing.md))
     }
 }
 
@@ -779,22 +1053,28 @@ private fun CompactBottomPanel(
     state: GameUiState,
     onAction: (GameAction) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(8.dp)) {
+    val spacing = SyncBoardTheme.spacing
+    Column(Modifier.fillMaxSize().padding(spacing.sm)) {
         FeedArea(state.feed, Modifier.weight(1f).fillMaxWidth())
-        GuessInput(state, onAction, Modifier.fillMaxWidth().padding(top = 8.dp))
+        GuessInput(state, onAction, Modifier.fillMaxWidth().padding(top = spacing.sm))
     }
 }
 
 @Composable
 private fun CompactScoreStrip(scores: List<ScoreLineUi>) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Row(
-        Modifier.fillMaxWidth().background(colors.surfaceVariant).padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier
+            .fillMaxWidth()
+            .background(colors.surfaceVariant)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(horizontal = spacing.md, vertical = spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         scores.forEach { score ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
                 if (score.isDrawer) SbIcon(SbIcons.Pen, "Drawer", size = 12.dp)
                 Text(
                     "${score.name}: ${score.points}",
@@ -809,16 +1089,17 @@ private fun CompactScoreStrip(scores: List<ScoreLineUi>) {
 @Composable
 private fun ScoreRow(score: ScoreLineUi, onAction: (GameAction) -> Unit) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Row(
         Modifier
             .fillMaxWidth()
             .clip(SyncBoardTheme.shapes.sm)
             .background(if (score.isLocal) colors.primaryContainer.copy(alpha = 0.3f) else Color.Transparent)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = spacing.sm, vertical = spacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
             if (score.isDrawer) {
                 SbIcon(SbIcons.Pen, "Drawing", tint = colors.primary, size = 14.dp)
             }
@@ -828,7 +1109,7 @@ private fun ScoreRow(score: ScoreLineUi, onAction: (GameAction) -> Unit) {
                 color = if (score.isOffline) colors.onSurfaceMuted.copy(alpha = 0.5f) else colors.onSurface,
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
             Text("${score.points} pts", style = SyncBoardTheme.typography.mono)
             if (score.canRemove) {
                 SbIconButton(SbIcons.Delete, "Remove", { onAction(GameAction.RequestRemovePlayer(score.peerId)) }, size = 16.dp)
@@ -840,7 +1121,8 @@ private fun ScoreRow(score: ScoreLineUi, onAction: (GameAction) -> Unit) {
 @Composable
 private fun FeedArea(feed: List<FeedLineUi>, modifier: Modifier = Modifier) {
     val colors = SyncBoardTheme.colors
-    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val spacing = SyncBoardTheme.spacing
+    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
         items(feed) { line ->
             val textColor = when {
                 line.isClose -> colors.warning
@@ -865,8 +1147,9 @@ private fun GuessInput(
     modifier: Modifier = Modifier,
 ) {
     if (state.isDrawer) return
+    val spacing = SyncBoardTheme.spacing
 
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
         SbTextField(
             value = state.guessText,
             onValueChange = { onAction(GameAction.GuessTextChanged(it)) },
@@ -896,8 +1179,16 @@ private fun FullScreenNotice(
     onClick: () -> Unit,
 ) {
     val colors = SyncBoardTheme.colors
-    Box(Modifier.fillMaxSize().background(colors.canvas).padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val spacing = SyncBoardTheme.spacing
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(spacing.dialogPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(spacing.lg)) {
             Text(title, style = SyncBoardTheme.typography.title, fontWeight = FontWeight.Bold)
             Text(body, style = SyncBoardTheme.typography.body, color = colors.onSurfaceMuted, textAlign = TextAlign.Center)
             SbButton(buttonText, onClick, style = ButtonStyle.Primary)
@@ -1078,6 +1369,51 @@ private fun samplePodiumState() = GameUiState(
     ),
 )
 
+private fun sampleHostCustomWordsLobbyState() = sampleHostLobbyState().copy(
+    settingsCustomWords = true,
+)
+
+private fun sampleDrawerChoosingState() = GameUiState(
+    sessionId = SessionId("game-1"),
+    boardId = BoardId("board-1"),
+    sessionName = "Draw & Guess Party",
+    phase = GamePhase.Choosing,
+    role = SessionRole.Student,
+    isDrawer = true,
+    isChoosing = true,
+    canChooseWord = true,
+    drawerName = "Karim",
+    customWordInput = "Rocket",
+    remainingMillis = 12_000L,
+    currentRound = 2,
+    totalRounds = 5,
+    scores = persistentListOf(
+        ScoreLineUi(PeerId("p1"), "Karim", 120, isDrawer = true, isLocal = true),
+        ScoreLineUi(PeerId("host"), "Marie", 80),
+        ScoreLineUi(PeerId("p2"), "Sara", 50),
+    ),
+)
+
+private fun sampleGuesserWaitingState() = GameUiState(
+    sessionId = SessionId("game-1"),
+    boardId = BoardId("board-1"),
+    sessionName = "Draw & Guess Party",
+    phase = GamePhase.Choosing,
+    role = SessionRole.Student,
+    isDrawer = false,
+    isChoosing = true,
+    canChooseWord = false,
+    drawerName = "Karim",
+    remainingMillis = 11_000L,
+    currentRound = 2,
+    totalRounds = 5,
+    scores = persistentListOf(
+        ScoreLineUi(PeerId("p1"), "Karim", 120, isDrawer = true),
+        ScoreLineUi(PeerId("host"), "Marie", 80),
+        ScoreLineUi(PeerId("p2"), "Sara", 50, isLocal = true),
+    ),
+)
+
 // 1. Host Lobby
 @Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
 @Composable
@@ -1226,6 +1562,39 @@ private fun GamePodiumPreviewExpandedLight() = SyncBoardPreview(dark = false, La
 @Composable
 private fun GamePodiumPreviewExpandedDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
     GameScreenContent(samplePodiumState())
+}
+
+// 7. Drawer Choosing Word
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun GameDrawerChoosingPreviewCompactLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    GameScreenContent(sampleDrawerChoosingState())
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun GameDrawerChoosingPreviewExpandedLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    GameScreenContent(sampleDrawerChoosingState())
+}
+
+// 8. Guesser Waiting for Word
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun GameGuesserWaitingPreviewCompactLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    GameScreenContent(sampleGuesserWaitingState())
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun GameGuesserWaitingPreviewExpandedLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    GameScreenContent(sampleGuesserWaitingState())
+}
+
+// 9. Host Lobby with Custom Words
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun GameHostCustomWordsLobbyPreviewExpandedLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
+    GameScreenContent(sampleHostCustomWordsLobbyState())
 }
 
 // endregion

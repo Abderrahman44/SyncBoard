@@ -31,19 +31,23 @@ sealed interface GameMessage {
     /** A guess text from a guesser. */
     data class Guess(val text: String) : GameMessage
 
+    /** The drawer submits a secret custom word during Choosing phase. */
+    data class ChooseWord(val word: String) : GameMessage
+
     /** The drawer asks the host to clear the game board. */
     data object ClearRequest : GameMessage
 }
 
 // ─── Public state ────────────────────────────────────────────────────────────
 
-enum class GamePhase { Lobby, Round, Reveal, Podium }
+enum class GamePhase { Lobby, Choosing, Round, Reveal, Podium }
 
 data class GameSettingsWire(
     val rounds: Int,
     val seconds: Int,
     val deck: String,
     val hostPlays: Boolean,
+    val customWords: Boolean = false,
 )
 
 data class PublicGameState(
@@ -70,7 +74,7 @@ data class ScoreLine(
     val online: Boolean,
 )
 
-enum class FeedEntryKind { Drawing, Wrong, Guessed, Timeout, Skipped, DrawerLeft }
+enum class FeedEntryKind { Drawing, Wrong, Guessed, Timeout, Skipped, DrawerLeft, DrawerSkipped }
 
 data class FeedEntry(
     val kind: FeedEntryKind,

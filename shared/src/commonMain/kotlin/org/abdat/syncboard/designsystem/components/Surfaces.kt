@@ -36,7 +36,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.abdat.syncboard.designsystem.icons.SbIcon
+import org.abdat.syncboard.designsystem.theme.BlockShadow
 import org.abdat.syncboard.designsystem.theme.Elevation
+import org.abdat.syncboard.designsystem.theme.pressableBlock
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 import org.abdat.syncboard.designsystem.theme.elevated
 import org.jetbrains.compose.resources.DrawableResource
@@ -53,7 +55,7 @@ fun FloatingSurface(
     val colors = SyncBoardTheme.colors
     Box(
         modifier
-            .elevated(level, shape, colors)
+            .elevated(level, shape)
             .clip(shape)
             .background(color, shape)
             .blockPointerInput(),
@@ -128,7 +130,7 @@ fun ToolRail(
 
 @Composable
 fun ToolDivider(vertical: Boolean, modifier: Modifier = Modifier) {
-    val color = SyncBoardTheme.colors.outline
+    val color = SyncBoardTheme.colors.outlineVariant
     val spacing = SyncBoardTheme.spacing
     Box(
         modifier
@@ -140,39 +142,58 @@ fun ToolDivider(vertical: Boolean, modifier: Modifier = Modifier) {
     )
 }
 
-/** Square icon button with a hover state; 40dp by default, 32dp in dense bars. */
+/**
+ * Square icon button, 44dp by default (32–36dp in dense bars). [ButtonStyle.Ghost] stays flat,
+ * which is how the board chrome uses it; every other style is a square [pressableBlock].
+ */
 @Composable
 fun SbIconButton(
     icon: DrawableResource,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
+    size: Dp = 44.dp,
     enabled: Boolean = true,
     tint: Color = LocalContentColor.current,
     selected: Boolean = false,
+    style: ButtonStyle = ButtonStyle.Ghost,
 ) {
     val colors = SyncBoardTheme.colors
     val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val background = when {
-        selected -> colors.primaryContainer
-        hovered && enabled -> colors.surfaceVariant
-        else -> Color.Transparent
-    }
-    Box(
-        modifier
-            .size(size)
-            .clip(SyncBoardTheme.shapes.md)
-            .background(background)
-            .hoverable(interaction)
-            .then(
-                if (selected) Modifier.selectable(selected = true, interactionSource = interaction, indication = ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
-                else Modifier.clickable(interaction, ripple(), enabled, onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
-            )
-            .alpha(if (enabled) 1f else 0.38f),
-        contentAlignment = Alignment.Center,
-    ) {
-        SbIcon(icon, contentDescription, tint = if (selected) colors.primary else tint, size = if (size < 36.dp) 18.dp else 22.dp)
+    val iconSize = if (size < 36.dp) 18.dp else 22.dp
+    if (style == ButtonStyle.Ghost) {
+        val hovered by interaction.collectIsHoveredAsState()
+        val background = when {
+            selected -> colors.primaryContainer
+            hovered && enabled -> colors.surfaceVariant
+            else -> Color.Transparent
+        }
+        Box(
+            modifier
+                .size(size)
+                .clip(SyncBoardTheme.shapes.md)
+                .background(background)
+                .hoverable(interaction)
+                .then(
+                    if (selected) Modifier.selectable(selected = true, interactionSource = interaction, indication = ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
+                    else Modifier.clickable(interaction, ripple(), enabled, onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
+                )
+                .alpha(if (enabled) 1f else 0.38f),
+            contentAlignment = Alignment.Center,
+        ) {
+            SbIcon(icon, contentDescription, tint = if (selected) colors.primary else tint, size = iconSize)
+        }
+    } else {
+        val look = buttonLook(style)
+        val content = if (enabled) look.content else colors.onDisabled
+        Box(
+            modifier
+                .size(size + BlockShadow)
+                .pressableBlock(interaction, SyncBoardTheme.shapes.md, enabled, look.fill, pressedFill = colors.primaryContainer, shadowColor = look.shadow)
+                .clickable(interaction, indication = null, enabled = enabled, onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            SbIcon(icon, contentDescription, tint = content, size = iconSize)
+        }
     }
 }

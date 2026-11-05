@@ -914,7 +914,7 @@ class BoardViewModelTest {
     // region Follow-me spotlight and laser pointer (spotlight spec)
 
     @Test
-    fun `student follows host viewport, detaches on gesture, rejoins on chip, and resets when host toggles off and on`() = liveTest {
+    fun `student follows host viewport then detaches on gesture then rejoins on chip and resets when host toggles off and on`() = liveTest {
         val (viewModel, id) = joinedViewModel("physics-2b")
         backgroundScope.launch { viewModel.followedViewport.collect {} }
         runCurrent()
@@ -1025,7 +1025,7 @@ class BoardViewModelTest {
     }
 
     @Test
-    fun `laser pointer obeys canPoint, throttles to one per tick plus final down=false, and never touches the board`() = liveTest {
+    fun `laser pointer obeys canPoint and throttles to one per tick plus final down=false and never touches the board`() = liveTest {
         val (viewModel, id) = joinedViewModel("calculus-group")
         fun sentLasers() = sessions.sentLive.value.filterIsInstance<LiveEvent.Laser>()
 

@@ -19,7 +19,7 @@ actual class PlatformSoundPlayer actual constructor() : SoundPlayer {
     // AVAudioPlayer keeps its delegate weakly; this holds it.
     private var delegate: Delegate? = null
 
-    override fun start(bytes: ByteArray, onEnded: () -> Unit): Boolean {
+    actual override fun start(bytes: ByteArray, onEnded: () -> Unit): Boolean {
         stop()
         if (bytes.isEmpty()) return false
         val created = AVAudioPlayer(data = bytes.toNSData(), error = null)
@@ -31,28 +31,28 @@ actual class PlatformSoundPlayer actual constructor() : SoundPlayer {
         return true
     }
 
-    override fun pause() {
+    actual override fun pause() {
         player?.pause()
     }
 
-    override fun resume() {
+    actual override fun resume() {
         player?.play()
     }
 
-    override fun stop() {
+    actual override fun stop() {
         player?.stop()
         player = null
         delegate = null
     }
 
-    override fun seekTo(millis: Long) {
+    actual override fun seekTo(millis: Long) {
         val current = player ?: return
         current.currentTime = (millis / 1_000.0).coerceIn(0.0, current.duration)
     }
 
-    override val positionMillis: Long get() = player?.currentTime?.let { (it * 1_000).toLong() } ?: 0L
+    actual override val positionMillis: Long get() = player?.currentTime?.let { (it * 1_000).toLong() } ?: 0L
 
-    override val durationMillis: Long? get() = player?.duration?.takeIf { it > 0 }?.let { (it * 1_000).toLong() }
+    actual override val durationMillis: Long? get() = player?.duration?.takeIf { it > 0 }?.let { (it * 1_000).toLong() }
 
     private class Delegate(private val onEnded: () -> Unit) : NSObject(), AVAudioPlayerDelegateProtocol {
         override fun audioPlayerDidFinishPlaying(player: AVAudioPlayer, successfully: Boolean) = onEnded()

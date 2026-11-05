@@ -524,14 +524,7 @@ private fun DrawerOverlays(
 
 @Composable
 private fun InkDot(ink: InkColor, isSelected: Boolean, onClick: () -> Unit) {
-    val color = when (ink) {
-        InkColor.Black -> Color.Black
-        InkColor.Red -> Color(0xFFD32F2F)
-        InkColor.Blue -> Color(0xFF1976D2)
-        InkColor.Green -> Color(0xFF388E3C)
-        InkColor.Purple -> Color(0xFF7B1FA2)
-        InkColor.Amber -> Color(0xFFFFA000)
-    }
+    val color = SyncBoardTheme.colors.ink[ink]
     Box(
         Modifier
             .size(24.dp)
@@ -991,11 +984,7 @@ private fun PodiumOverlay(
 @Composable
 private fun PodiumStep(rank: Int, score: RankedScore, height: androidx.compose.ui.unit.Dp) {
     val colors = SyncBoardTheme.colors
-    val stepColor = when (rank) {
-        1 -> Color(0xFFFFD700)
-        2 -> Color(0xFFC0C0C0)
-        else -> Color(0xFFCD7F32)
-    }
+    val stepColor = colors.podium[(rank - 1).coerceIn(0, 2)]
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(score.name.value, style = SyncBoardTheme.typography.caption, fontWeight = FontWeight.Bold)
         Text("${score.points}p", style = SyncBoardTheme.typography.caption)
@@ -1007,7 +996,7 @@ private fun PodiumStep(rank: Int, score: RankedScore, height: androidx.compose.u
                 .background(stepColor),
             contentAlignment = Alignment.Center,
         ) {
-            Text("$rank", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+            Text("$rank", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.onAccent)
         }
     }
 }

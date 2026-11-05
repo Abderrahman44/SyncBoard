@@ -3,6 +3,8 @@ package org.abdat.syncboard.designsystem.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,11 +33,18 @@ import org.abdat.syncboard.designsystem.icons.SbIcons
 import org.abdat.syncboard.designsystem.preview.PreviewDims
 import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
+import org.abdat.syncboard.designsystem.theme.BlockShadow
+import org.abdat.syncboard.designsystem.theme.block
+import org.abdat.syncboard.designsystem.theme.pressableBlock
 import org.jetbrains.compose.resources.DrawableResource
 
-enum class SessionCardStatus { Idle, Connecting, Failed }
+/**
+ * What a nearby session offers: [Locked] needs a PIN, [Joining] is connecting, [Failed] can be
+ * retried and [Incompatible] cannot be joined by this app (another protocol version).
+ */
+enum class SessionCardStatus { Idle, Locked, Joining, Failed, Incompatible }
 
-/** A session found on the LAN. Connecting and failure are shown inline, never as a dialog. */
+/** A session found on the LAN. Joining and failure are shown inline, never as a dialog. */
 @Composable
 fun SessionCard(
     title: String,
@@ -47,22 +57,23 @@ fun SessionCard(
     dense: Boolean = false,
     /** Replaces the Live chip: why the session can't be joined right now, or not by this app. */
     note: String? = null,
-    /** False hides Join, for a session this app cannot join (another protocol version). */
-    joinable: Boolean = true,
-    /** Shows a lock after the title: joining asks for a PIN. */
-    locked: Boolean = false,
     /** Replaces "Couldn't reach host" when the failure has another cause. */
     failureText: String? = null,
 ) {
     val colors = SyncBoardTheme.colors
     val type = SyncBoardTheme.typography
     val spacing = SyncBoardTheme.spacing
+    val failed = status == SessionCardStatus.Failed
+    val incompatible = status == SessionCardStatus.Incompatible
     Row(
         modifier
             .fillMaxWidth()
-            .clip(SyncBoardTheme.shapes.lg)
-            .background(colors.surface)
-            .border(1.dp, if (status == SessionCardStatus.Failed) colors.error else colors.outline, SyncBoardTheme.shapes.lg)
+            .block(
+                SyncBoardTheme.shapes.lg,
+                fill = if (incompatible) colors.surfaceVariant else colors.surface,
+                shadowColor = if (failed) colors.error else Color.Unspecified,
+                outlineColor = if (failed) colors.error else Color.Unspecified,
+            )
             .padding(if (dense) spacing.sm else spacing.cardPadding),
         horizontalArrangement = Arrangement.spacedBy(spacing.itemGap),
         verticalAlignment = Alignment.CenterVertically,
@@ -77,25 +88,28 @@ fun SessionCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (locked) SbIcon(SbIcons.Lock, "PIN required", tint = colors.onSurfaceMuted, size = 14.dp)
+                if (status == SessionCardStatus.Locked) SbIcon(SbIcons.Lock, "PIN required", tint = colors.onSurfaceMuted, size = 14.dp)
             }
             Text(subtitle, style = type.bodySmall, color = colors.onSurfaceMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             when (status) {
-                SessionCardStatus.Connecting -> Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                SessionCardStatus.Joining -> Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = colors.primary)
-                    Text("Connecting…", style = type.caption, color = colors.primary)
+                    Text("Joining…", style = type.caption, color = colors.primary)
                 }
                 SessionCardStatus.Failed -> Text(failureText ?: "Couldn't reach host", style = type.caption, color = colors.error)
-                SessionCardStatus.Idle -> when {
+                SessionCardStatus.Incompatible -> if (note != null) Text(note, style = type.caption, color = colors.onSurfaceMuted)
+                SessionCardStatus.Idle, SessionCardStatus.Locked -> when {
                     note != null -> Text(note, style = type.caption, color = colors.onSurfaceMuted)
-                    live && !dense -> StatusChip("Live", ChipTone.Success, dot = true, modifier = Modifier.padding(top = spacing.xs))
+                    live && !dense -> StatusChip("Live", ChipTone.Live, dot = true, small = true, modifier = Modifier.padding(top = spacing.xs))
                 }
             }
         }
-        when {
-            !joinable -> Unit
-            status == SessionCardStatus.Failed -> SbButton("Retry", onJoin, style = ButtonStyle.Secondary, icon = SbIcons.Refresh)
-            else -> SbButton("Join", onJoin, style = ButtonStyle.Tonal, enabled = status == SessionCardStatus.Idle)
+        when (status) {
+            SessionCardStatus.Incompatible -> Unit
+            SessionCardStatus.Failed -> SbButton("Retry", onJoin, style = ButtonStyle.Secondary, icon = SbIcons.Refresh, size = ButtonSize.Small)
+            SessionCardStatus.Joining -> SbButton("Join", onJoin, style = ButtonStyle.Live, enabled = false, size = ButtonSize.Small)
+            SessionCardStatus.Locked -> SbButton("Join", onJoin, style = ButtonStyle.Secondary, icon = SbIcons.Lock, size = ButtonSize.Small)
+            SessionCardStatus.Idle -> SbButton("Join", onJoin, style = ButtonStyle.Live, size = ButtonSize.Small)
         }
     }
 }
@@ -116,24 +130,24 @@ fun BoardCard(
 ) {
     val colors = SyncBoardTheme.colors
     val spacing = SyncBoardTheme.spacing
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
+            .pressableBlock(interaction, SyncBoardTheme.shapes.lg, fill = colors.surface, pressedFill = colors.primaryContainer)
             .clip(SyncBoardTheme.shapes.lg)
-            .background(colors.surface)
-            .border(1.dp, colors.outline, SyncBoardTheme.shapes.lg)
-            .clickable(role = Role.Button, onClickLabel = "Open $title", onClick = onClick),
+            .clickable(interaction, indication = null, role = Role.Button, onClickLabel = "Open $title", onClick = onClick),
     ) {
         Box(Modifier.fillMaxWidth().height(110.dp).background(colors.canvas)) {
             thumbnail()
-            if (live) StatusChip("Live", ChipTone.Success, dot = true, modifier = Modifier.align(Alignment.TopEnd).padding(spacing.sm))
+            if (live) StatusChip("Live", ChipTone.Live, dot = true, small = true, modifier = Modifier.align(Alignment.TopEnd).padding(spacing.sm))
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
         Row(
             Modifier.padding(start = spacing.md, end = if (menu == null) spacing.md else spacing.xxs, top = spacing.sm, bottom = spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = SyncBoardTheme.typography.label.copy(fontSize = SyncBoardTheme.typography.body.fontSize), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = SyncBoardTheme.typography.titleSmall.copy(fontSize = SyncBoardTheme.typography.body.fontSize), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted, maxLines = 1)
             }
             menu?.invoke()
@@ -157,7 +171,7 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
-        Box(Modifier.size(72.dp).clip(SyncBoardTheme.shapes.pill).background(colors.primaryContainer), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(72.dp + BlockShadow).block(SyncBoardTheme.shapes.xl, fill = colors.primaryContainer), contentAlignment = Alignment.Center) {
             SbIcon(icon, null, tint = colors.primary, size = 32.dp)
         }
         Text(title, style = SyncBoardTheme.typography.titleSmall)
@@ -166,31 +180,8 @@ fun EmptyState(
     }
 }
 
-/** Shown only when the user needs to know something (offline). */
 @Composable
-fun WarningBanner(
-    text: String,
-    icon: DrawableResource,
-    modifier: Modifier = Modifier,
-    action: (@Composable () -> Unit)? = null,
-) {
-    val colors = SyncBoardTheme.colors
-    val spacing = SyncBoardTheme.spacing
-    FloatingSurface(modifier, shape = SyncBoardTheme.shapes.md, color = colors.warningContainer) {
-        Row(
-            Modifier.padding(horizontal = spacing.md, vertical = spacing.sm),
-            horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SbIcon(icon, null, tint = colors.onWarningContainer, size = 20.dp)
-            Text(text, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurface, modifier = Modifier.weight(1f, fill = false))
-            action?.invoke()
-        }
-    }
-}
-
-@Composable
-private fun CardsPreviewContent() {
+internal fun CardsPreviewContent() {
     Column(
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -208,7 +199,7 @@ private fun CardsPreviewContent() {
             title = "Physics Workshop",
             subtitle = "Connecting to peer…",
             avatar = AvatarData("2", "PW", colors.presence(1)),
-            status = SessionCardStatus.Connecting,
+            status = SessionCardStatus.Joining,
             onJoin = {},
         )
         SessionCard(
@@ -217,6 +208,21 @@ private fun CardsPreviewContent() {
             avatar = AvatarData("3", "C2", colors.presence(2)),
             status = SessionCardStatus.Failed,
             onJoin = {},
+        )
+        SessionCard(
+            title = "Chemistry lab",
+            subtitle = "Rami's laptop · 6 people",
+            avatar = AvatarData("4", "RL", colors.presence(4)),
+            status = SessionCardStatus.Locked,
+            onJoin = {},
+        )
+        SessionCard(
+            title = "Old protocol",
+            subtitle = "Sara's Pixel 8 · 4 people",
+            avatar = AvatarData("5", "SP", colors.presence(5)),
+            status = SessionCardStatus.Incompatible,
+            onJoin = {},
+            note = "Needs a newer SyncBoard",
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.weight(1f)) {

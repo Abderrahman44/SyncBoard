@@ -64,7 +64,7 @@ fun OptionLabel(text: String) {
 
 @Composable
 fun OptionDivider() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(SyncBoardTheme.colors.outline))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(SyncBoardTheme.colors.outlineVariant))
 }
 
 @Composable
@@ -149,10 +149,10 @@ private fun ToolOptionsPreviewContent() {
             ColorSwatchRow(
                 colors = persistentListOf(
                     colors.primary,
-                    Color(0xFFE53935),
-                    Color(0xFF1E88E5),
-                    Color(0xFF43A047),
-                    Color(0xFF8E24AA),
+                    colors.ink.red,
+                    colors.ink.blue,
+                    colors.ink.green,
+                    colors.ink.purple,
                 ),
                 labels = persistentListOf("Primary", "Red", "Blue", "Green", "Purple"),
                 selectedIndex = 0,

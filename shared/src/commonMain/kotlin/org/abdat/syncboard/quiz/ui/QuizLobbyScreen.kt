@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.abdat.syncboard.designsystem.components.ButtonSize
 import org.abdat.syncboard.designsystem.components.ButtonStyle
 import org.abdat.syncboard.designsystem.components.SbButton
 import org.abdat.syncboard.designsystem.icons.SbIcon
@@ -365,7 +366,7 @@ fun QuizLobbyScreen(
                 onClick = { viewModel.startMatch(onSessionStarted) },
                 enabled = state.selectedBank != null && state.questionCount >= 1 && !state.isLoading,
                 loading = state.isLoading,
-                large = true,
+                size = ButtonSize.Large,
                 modifier = Modifier.fillMaxWidth(),
                 style = ButtonStyle.Primary,
             )

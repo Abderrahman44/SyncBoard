@@ -329,7 +329,7 @@ private fun Modifier.onSecondaryClick(onClick: () -> Unit): Modifier = pointerIn
 @Composable
 internal fun LeaveSessionDialog(isHost: Boolean, onAction: (BoardAction) -> Unit) {
     if (isHost) {
-        ConfirmDialog(
+        BoardConfirmDialog(
             title = "End session?",
             body = "Everyone will be disconnected and keeps a view-only copy. The board stays saved on this device.",
             confirm = "End session",
@@ -365,7 +365,7 @@ private fun StudentLeaveDialog(onAction: (BoardAction) -> Unit) {
 
 /** "Remove Ada?": she is disconnected and can't come back to this session (session-moderation spec). */
 @Composable
-internal fun RemovePeerDialog(peer: Peer, onAction: (BoardAction) -> Unit) = ConfirmDialog(
+internal fun RemovePeerDialog(peer: Peer, onAction: (BoardAction) -> Unit) = BoardConfirmDialog(
     title = "Remove ${peer.name.value}?",
     body = "They can't rejoin this session.",
     confirm = "Remove",
@@ -374,7 +374,7 @@ internal fun RemovePeerDialog(peer: Peer, onAction: (BoardAction) -> Unit) = Con
 )
 
 @Composable
-internal fun ClearBoardDialog(onAction: (BoardAction) -> Unit) = ConfirmDialog(
+internal fun ClearBoardDialog(onAction: (BoardAction) -> Unit) = BoardConfirmDialog(
     title = "Clear the board for everyone?",
     body = "Every item disappears from every device. You can undo this.",
     confirm = "Clear board",
@@ -383,7 +383,7 @@ internal fun ClearBoardDialog(onAction: (BoardAction) -> Unit) = ConfirmDialog(
 )
 
 @Composable
-private fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
+private fun BoardConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text(title, style = SyncBoardTheme.typography.title) },

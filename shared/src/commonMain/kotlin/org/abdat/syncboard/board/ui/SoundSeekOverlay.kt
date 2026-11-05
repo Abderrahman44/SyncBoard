@@ -71,7 +71,7 @@ internal fun SoundSeekOverlay(
             colors = SliderDefaults.colors(
                 thumbColor = accent,
                 activeTrackColor = accent,
-                inactiveTrackColor = colors.outline,
+                inactiveTrackColor = colors.outlineVariant,
             ),
             modifier = Modifier
                 .fillMaxWidth()

@@ -25,6 +25,7 @@ import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.adaptive.plainTextClipEntry
+import org.abdat.syncboard.designsystem.components.ButtonSize
 import org.abdat.syncboard.designsystem.components.ButtonStyle
 import org.abdat.syncboard.designsystem.components.FieldError
 import org.abdat.syncboard.designsystem.components.FloatingSurface
@@ -119,7 +120,7 @@ internal fun HostSessionSheetContent(
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        SbButton("Start session", { onAction(HomeAction.StartHosting) }, Modifier.fillMaxWidth(), icon = SbIcons.Play, loading = form.isStarting, large = true)
+        SbButton("Start session", { onAction(HomeAction.StartHosting) }, Modifier.fillMaxWidth(), icon = SbIcons.Play, loading = form.isStarting, size = ButtonSize.Large)
     }
 }
 

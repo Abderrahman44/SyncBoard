@@ -26,7 +26,7 @@ fun FrameOverlay(
     modifier: Modifier = Modifier,
     frame: Bounds = GAME_FRAME_BOUNDS,
     borderWidth: Dp = 2.dp,
-    borderColor: Color = SyncBoardTheme.colors.outline,
+    borderColor: Color = SyncBoardTheme.colors.outlineVariant,
     mutedColor: Color = Color.Black.copy(alpha = 0.25f),
 ) {
     Canvas(

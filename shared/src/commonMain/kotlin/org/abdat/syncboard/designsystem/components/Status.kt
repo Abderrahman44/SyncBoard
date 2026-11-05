@@ -6,7 +6,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +24,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -38,7 +40,8 @@ import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 import org.jetbrains.compose.resources.DrawableResource
 
-enum class ChipTone { Neutral, Primary, Success, Warning, Error, Info }
+/** [Live] is teal with ink text, [Pin] is sun, [Dark] is ink. The rest are soft fills. */
+enum class ChipTone { Neutral, Primary, Success, Warning, Error, Info, Live, Pin, Dark }
 
 @Composable
 fun StatusChip(
@@ -59,12 +62,16 @@ fun StatusChip(
         ChipTone.Warning -> colors.warningContainer to colors.onWarningContainer
         ChipTone.Error -> colors.errorContainer to colors.onErrorContainer
         ChipTone.Info -> colors.infoContainer to colors.onInfoContainer
+        ChipTone.Live -> colors.accentQuiz to colors.onAccent
+        ChipTone.Pin -> colors.accentGame to colors.onAccent
+        ChipTone.Dark -> colors.inverseSurface to colors.onInverseSurface
     }
     Row(
         modifier
             .height(if (small) 20.dp else 28.dp)
             .clip(SyncBoardTheme.shapes.pill)
             .background(container)
+            .border(1.5.dp, colors.outline, SyncBoardTheme.shapes.pill)
             .padding(horizontal = if (small) spacing.sm else spacing.md),
         horizontalArrangement = Arrangement.spacedBy(if (small) spacing.xs else spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
@@ -110,8 +117,8 @@ fun ConnectionChip(state: ConnectionChipState, modifier: Modifier = Modifier, sm
     when (state) {
         ConnectionChipState.LocalOnly -> StatusChip("On this device", ChipTone.Neutral, modifier, icon = SbIcons.Lock, small = small)
         ConnectionChipState.Connecting -> StatusChip("Connecting…", ChipTone.Neutral, modifier, dot = true, pulsing = true, small = small)
-        is ConnectionChipState.Hosting -> StatusChip("Hosting · ${state.peers}", ChipTone.Success, modifier, icon = SbIcons.Broadcast, small = small)
-        is ConnectionChipState.Live -> StatusChip("Live · ${state.peers}", ChipTone.Success, modifier, dot = true, small = small)
+        is ConnectionChipState.Hosting -> StatusChip("Hosting · ${state.peers}", ChipTone.Primary, modifier, icon = SbIcons.Broadcast, small = small)
+        is ConnectionChipState.Live -> StatusChip("Live · ${state.peers}", ChipTone.Live, modifier, dot = true, small = small)
         ConnectionChipState.Reconnecting -> StatusChip("Reconnecting…", ChipTone.Warning, modifier, dot = true, pulsing = true, small = small)
         ConnectionChipState.Offline -> StatusChip("Offline", ChipTone.Error, modifier, icon = SbIcons.WifiOff, small = small)
         is ConnectionChipState.ViewOnly -> StatusChip(state.label, ChipTone.Neutral, modifier, icon = SbIcons.Visibility, small = small)
@@ -131,22 +138,31 @@ fun initialsOf(name: String): String {
     }.uppercase()
 }
 
+/**
+ * A rounded square with a 2dp ink outline (1.5dp below 28dp); [round] makes it a circle, for
+ * podiums.
+ */
 @Composable
-fun Avatar(label: String, color: Color, modifier: Modifier = Modifier, size: Dp = 32.dp) {
-    val ring = SyncBoardTheme.colors.surface
+fun Avatar(label: String, color: Color, modifier: Modifier = Modifier, size: Dp = 32.dp, round: Boolean = false) {
+    val shape = if (round) CircleShape else RoundedCornerShape(size * 0.32f)
     Box(
         modifier
             .size(size)
-            .drawBehind { drawCircle(ring, radius = this.size.minDimension / 2f + 2.dp.toPx()) }
-            .clip(CircleShape)
-            .background(color),
+            .clip(shape)
+            .background(color)
+            .border(if (size < 28.dp) 1.5.dp else 2.dp, SyncBoardTheme.colors.outline, shape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = SyncBoardTheme.typography.caption.copy(fontSize = SyncBoardTheme.typography.caption.fontSize * (size.value / 28f)), color = Color.White)
+        Text(
+            label,
+            style = SyncBoardTheme.typography.title.copy(fontSize = (size.value * 0.36f).sp, lineHeight = (size.value * 0.5f).sp),
+            color = Color.White,
+            maxLines = 1,
+        )
     }
 }
 
-/** Presence-colored avatars; at most [max], then "+N". */
+/** Presence-colored avatars, overlapped by 30%; at most [max], then "+N". The outlines separate them. */
 @Composable
 fun PeerAvatarStack(
     avatars: ImmutableList<AvatarData>,
@@ -161,7 +177,7 @@ fun PeerAvatarStack(
             .clip(SyncBoardTheme.shapes.md)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "Participants", onClick = onClick) else Modifier)
             .padding(horizontal = spacing.sm, vertical = spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy((-8).dp),
+        horizontalArrangement = Arrangement.spacedBy(-(32.dp * 0.3f)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         avatars.take(max).forEach { Avatar(it.label, it.color) }
@@ -216,9 +232,17 @@ private fun StatusPreviewContent() {
             StatusChip("Error", ChipTone.Error, dot = true)
             StatusChip("Info", ChipTone.Info)
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusChip("Live 4", ChipTone.Live, dot = true)
+            StatusChip("PIN 4821", ChipTone.Pin)
+            StatusChip("Round 2 / 3", ChipTone.Dark)
+            StatusChip("Neutral", ChipTone.Neutral)
+            StatusChip("Primary", ChipTone.Primary)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar("AH", colors.presence(0), size = 40.dp)
             Avatar("ML", colors.presence(1), size = 32.dp)
+            Avatar("1", colors.presence(2), size = 32.dp, round = true)
             PeerAvatarStack(
                 persistentListOf(
                     AvatarData("1", "AH", colors.presence(0)),

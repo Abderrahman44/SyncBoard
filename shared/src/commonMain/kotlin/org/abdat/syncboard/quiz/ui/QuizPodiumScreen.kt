@@ -33,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -224,11 +223,14 @@ private fun PodiumStep(
         animationSpec = tween(durationMillis = 600, delayMillis = (rank - 1) * 150),
     )
 
-    val (badgeText, stepGradient, textColor) = when (rank) {
-        1 -> Triple("🥇", Brush.verticalGradient(listOf(Color(0xFFFFE082), Color(0xFFFFB300))), Color(0xFF5D4037))
-        2 -> Triple("🥈", Brush.verticalGradient(listOf(Color(0xFFEEEEEE), Color(0xFFBDBDBD))), Color(0xFF424242))
-        else -> Triple("🥉", Brush.verticalGradient(listOf(Color(0xFFFFCCBC), Color(0xFFBCAAA4))), Color(0xFF3E2723))
+    val colors = SyncBoardTheme.colors
+    val badgeText = when (rank) {
+        1 -> "🥇"
+        2 -> "🥈"
+        else -> "🥉"
     }
+    val stepFill = colors.podium[(rank - 1).coerceIn(0, 2)]
+    val textColor = colors.onAccent
 
     Column(
         modifier = modifier.padding(horizontal = spacing.xs),
@@ -262,7 +264,7 @@ private fun PodiumStep(
                 .fillMaxWidth()
                 .height(height)
                 .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                .background(stepGradient)
+                .background(stepFill)
                 .then(
                     if (isLocal) {
                         Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
@@ -316,9 +318,7 @@ private fun RankedRow(
                     .clip(CircleShape)
                     .background(
                         when (score.rank) {
-                            1 -> Color(0xFFFFD54F)
-                            2 -> Color(0xFFE0E0E0)
-                            3 -> Color(0xFFFFAB91)
+                            in 1..3 -> SyncBoardTheme.colors.podium[score.rank - 1]
                             else -> MaterialTheme.colorScheme.surfaceVariant
                         },
                     ),
@@ -328,7 +328,7 @@ private fun RankedRow(
                     text = "${score.rank}",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.Black,
+                    color = SyncBoardTheme.colors.onAccent,
                 )
             }
 

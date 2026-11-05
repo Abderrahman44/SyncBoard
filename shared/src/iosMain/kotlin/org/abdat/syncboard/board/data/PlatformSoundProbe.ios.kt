@@ -8,7 +8,7 @@ import platform.AVFAudio.AVAudioPlayer
 /** AVAudioPlayer reads the length from the clip's bytes. */
 @OptIn(ExperimentalForeignApi::class)
 actual class PlatformSoundProbe actual constructor() : SoundProbe {
-    override suspend fun durationMillis(bytes: ByteArray, type: MediaType): Long? {
+    actual override suspend fun durationMillis(bytes: ByteArray, type: MediaType): Long? {
         if (bytes.isEmpty()) return null
         val player = AVAudioPlayer(data = bytes.toNSData(), error = null)
         val seconds = player.duration

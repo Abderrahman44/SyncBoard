@@ -67,13 +67,6 @@ import org.abdat.syncboard.session.domain.QuizPhase
 import org.abdat.syncboard.session.domain.QuizQuestionWire
 import androidx.compose.ui.tooling.preview.Preview
 
-private val OPTION_BADGE_COLORS = listOf(
-    Color(0xFFE53935), // A - Red
-    Color(0xFF1E88E5), // B - Blue
-    Color(0xFFFB8C00), // C - Orange
-    Color(0xFF43A047), // D - Green
-)
-
 @Composable
 fun QuizGameScreen(
     viewModel: QuizGameViewModel,
@@ -389,7 +382,7 @@ private fun QuizLobbyWaitingView(
                                         .size(8.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (line.online) Color(0xFF4CAF50) else Color.Gray,
+                                            if (line.online) SyncBoardTheme.colors.success else SyncBoardTheme.colors.onSurfaceMuted,
                                         ),
                                 )
                                 Text(
@@ -542,7 +535,8 @@ private fun QuizQuestionView(
                 val isSelected = state.selectedOption == index
                 val hasSelectedAny = state.selectedOption != null
                 val letter = ('A' + index).toString()
-                val badgeColor = OPTION_BADGE_COLORS.getOrElse(index) { MaterialTheme.colorScheme.primary }
+                val answerColors = SyncBoardTheme.colors
+                val badgeColor = answerColors.quizAnswers.getOrElse(index) { answerColors.primary }
 
                 val optionBg = when {
                     isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
@@ -579,14 +573,15 @@ private fun QuizQuestionView(
                             modifier = Modifier
                                 .size(32.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(badgeColor),
+                                .background(badgeColor)
+                                .border(2.dp, answerColors.outline, RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = letter,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = answerColors.onAccent,
                             )
                         }
 
@@ -731,7 +726,7 @@ private fun QuizCompletionView(
                             Text(
                                 text = if (p.completed) "✓ Finished" else "Q ${p.questionsAnswered}/$totalQuestions",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (p.completed) Color(0xFF43A047) else MaterialTheme.colorScheme.primary,
+                                color = if (p.completed) SyncBoardTheme.colors.success else MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
@@ -761,11 +756,7 @@ private fun QuizCompletionView(
                         .fillMaxWidth()
                         .padding(bottom = spacing.itemGap),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isCorrect) {
-                            Color(0xFFE8F5E9)
-                        } else {
-                            Color(0xFFFFEBEE)
-                        },
+                        containerColor = SyncBoardTheme.colors.surface,
                     ),
                     shape = RoundedCornerShape(12.dp),
                 ) {
@@ -779,13 +770,13 @@ private fun QuizCompletionView(
                                 text = "Question ${qIdx + 1}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isCorrect) Color(0xFF2E7D32) else Color(0xFFC62828),
+                                color = if (isCorrect) SyncBoardTheme.colors.success else SyncBoardTheme.colors.error,
                             )
                             Text(
                                 text = if (isCorrect) "✓ Correct" else "✗ Incorrect",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isCorrect) Color(0xFF2E7D32) else Color(0xFFC62828),
+                                color = if (isCorrect) SyncBoardTheme.colors.success else SyncBoardTheme.colors.error,
                             )
                         }
 
@@ -798,8 +789,8 @@ private fun QuizCompletionView(
                             val isActualCorrect = keyItem?.correctIndex == optIdx
 
                             val optBg = when {
-                                isActualCorrect -> Color(0xFFC8E6C9)
-                                isChosen -> Color(0xFFFFCDD2)
+                                isActualCorrect -> SyncBoardTheme.colors.successContainer
+                                isChosen -> SyncBoardTheme.colors.errorContainer
                                 else -> Color.Transparent
                             }
 
@@ -823,9 +814,9 @@ private fun QuizCompletionView(
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (isActualCorrect) {
-                                    Text(text = " (Correct)", color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    Text(text = " (Correct)", color = SyncBoardTheme.colors.onSuccessContainer, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                                 } else if (isChosen) {
-                                    Text(text = " (Your pick)", color = Color(0xFFC62828), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                    Text(text = " (Your pick)", color = SyncBoardTheme.colors.onErrorContainer, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }

@@ -7,8 +7,9 @@ import kotlinx.collections.immutable.persistentListOf
 import org.abdat.syncboard.kernel.InkColor
 
 /**
- * Semantic color tokens (design-system spec). Hex values live only in this file and are mirrored
- * name for name in `design/screens/tokens.css`.
+ * Semantic color tokens (Blocks design system, spec §03). Hex values live only in this package.
+ * The light values are mirrored name for name in the `SyncBoardColors mirror` block of
+ * `srs_docs/design/blocks-design-system.html`; `TokenMirrorTest` keeps the two identical.
  */
 @Immutable
 data class SyncBoardColors(
@@ -21,7 +22,34 @@ data class SyncBoardColors(
     val surfaceVariant: Color,
     val onSurface: Color,
     val onSurfaceMuted: Color,
+    /** Block outlines: always the ink color in Blocks. */
     val outline: Color,
+    /** Hairline dividers inside a block. */
+    val outlineVariant: Color,
+    /** Hard offset block shadows. */
+    val shadow: Color,
+    /** Coral: live sessions and join actions. */
+    val accentLive: Color,
+    /** Sun: Draw & Guess, the active tool and PIN slots. */
+    val accentGame: Color,
+    /** Teal: Quiz, the live chip and switches that are on. */
+    val accentQuiz: Color,
+    /** Sky: the AI panel and AI edits. */
+    val accentAi: Color,
+    /** Text and icons on any accent, answer or podium fill. Always ink. */
+    val onAccent: Color,
+    /** Ink surfaces: the tool dock, toasts and ink buttons. */
+    val inverseSurface: Color,
+    val onInverseSurface: Color,
+    /** Inactive icons on [inverseSurface], such as the dock. */
+    val onInverseMuted: Color,
+    /** Outline and shadow of a disabled block. Deliberately not contrast-checked. */
+    val disabledOutline: Color,
+    val onDisabled: Color,
+    /** The four quiz answer fills (A–D). Always shown with a shape or letter, never color alone. */
+    val quizAnswers: ImmutableList<Color>,
+    /** 1st, 2nd and 3rd place fills. */
+    val podium: ImmutableList<Color>,
     val canvas: Color,
     val canvasGrid: Color,
     val success: Color,
@@ -70,32 +98,54 @@ private val PresencePalette = persistentListOf(
     Color(0xFFF03E3E), Color(0xFFF59F00), Color(0xFF4263EB), Color(0xFFD6336C),
 )
 
+// Accent fills are bright enough to keep ink text in both themes, so they are shared.
+private val BlocksInk = Color(0xFF141414)
+private val BlocksCoral = Color(0xFFFF6B4A)
+private val BlocksSun = Color(0xFFFFC93C)
+private val BlocksTeal = Color(0xFF14B8A6)
+private val BlocksSky = Color(0xFFDDE7FF)
+private val QuizAnswerFills = persistentListOf(BlocksCoral, BlocksSun, BlocksTeal, Color(0xFFFFFFFF))
+
 val LightColors = SyncBoardColors(
-    primary = Color(0xFF2F6F4F),
+    primary = Color(0xFF6C4CF5),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDDEFE4),
-    onPrimaryContainer = Color(0xFF12402A),
-    chrome = Color(0xFFEEF1F5),
+    primaryContainer = Color(0xFFEDE8FF),
+    onPrimaryContainer = Color(0xFF2A1A80),
+    chrome = Color(0xFFFFFDF8),
     surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFF4F6F9),
-    onSurface = Color(0xFF1F2933),
-    onSurfaceMuted = Color(0xFF5B6477),
-    outline = Color(0xFFD5DBE3),
+    surfaceVariant = Color(0xFFF4F1EA),
+    onSurface = Color(0xFF141414),
+    onSurfaceMuted = Color(0xFF5B5B5B),
+    outline = Color(0xFF141414),
+    outlineVariant = Color(0xFFE7E2D6),
+    shadow = Color(0xFF141414),
+    accentLive = BlocksCoral,
+    accentGame = BlocksSun,
+    accentQuiz = BlocksTeal,
+    accentAi = BlocksSky,
+    onAccent = BlocksInk,
+    inverseSurface = BlocksInk,
+    onInverseSurface = Color(0xFFFFFFFF),
+    onInverseMuted = Color(0xFFB9B9B9),
+    disabledOutline = Color(0xFFB8B2A4),
+    onDisabled = Color(0xFF8A8579),
+    quizAnswers = QuizAnswerFills,
+    podium = persistentListOf(BlocksSun, Color(0xFFF4F1EA), BlocksCoral),
     canvas = Color(0xFFFFFFFF),
-    canvasGrid = Color(0xFFE3E7EC),
-    success = Color(0xFF2F9E62),
-    warning = Color(0xFFC27C0E),
-    error = Color(0xFFD92D20),
-    info = Color(0xFF1E6FD9),
-    successContainer = Color(0xFFE3F5EA),
-    onSuccessContainer = Color(0xFF1B5E3A),
-    warningContainer = Color(0xFFFDF1DC),
-    onWarningContainer = Color(0xFF7A4A00),
-    errorContainer = Color(0xFFFDE7E5),
-    onErrorContainer = Color(0xFFA8190F),
-    infoContainer = Color(0xFFE3EEFC),
-    onInfoContainer = Color(0xFF15509E),
-    scrim = Color(0x5C101828),
+    canvasGrid = Color(0xFFEFEDF7),
+    success = Color(0xFF0E6B4C),
+    warning = Color(0xFF8A5A00),
+    error = Color(0xFFC8261A),
+    info = Color(0xFF2A4FD6),
+    successContainer = Color(0xFFDDF6EC),
+    onSuccessContainer = Color(0xFF0E6B4C),
+    warningContainer = Color(0xFFFFF1C7),
+    onWarningContainer = Color(0xFF8A5A00),
+    errorContainer = Color(0xFFFFE3DE),
+    onErrorContainer = Color(0xFFC8261A),
+    infoContainer = Color(0xFFE3EAFF),
+    onInfoContainer = Color(0xFF2A4FD6),
+    scrim = Color(0x73141414),
     ink = InkPalette(
         black = Color(0xFF111827),
         red = Color(0xFFE53935),
@@ -118,7 +168,22 @@ val DarkColors = SyncBoardColors(
     surfaceVariant = Color(0xFF232830),
     onSurface = Color(0xFFE6E9ED),
     onSurfaceMuted = Color(0xFF9AA4B2),
-    outline = Color(0xFF343B45),
+    // Placeholder dark values for the Blocks slots until the dark Blocks palette (redesign R9).
+    outline = Color(0xFFE6E9ED),
+    outlineVariant = Color(0xFF343B45),
+    shadow = Color(0xFF000000),
+    accentLive = BlocksCoral,
+    accentGame = BlocksSun,
+    accentQuiz = BlocksTeal,
+    accentAi = BlocksSky,
+    onAccent = BlocksInk,
+    inverseSurface = BlocksInk,
+    onInverseSurface = Color(0xFFFFFFFF),
+    onInverseMuted = Color(0xFFB9B9B9),
+    disabledOutline = Color(0xFFB8B2A4),
+    onDisabled = Color(0xFF8A8579),
+    quizAnswers = QuizAnswerFills,
+    podium = persistentListOf(BlocksSun, Color(0xFFF4F1EA), BlocksCoral),
     canvas = Color(0xFF16191D),
     canvasGrid = Color(0xFF262B32),
     success = Color(0xFF5CC98C),

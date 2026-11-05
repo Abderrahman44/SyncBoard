@@ -125,7 +125,7 @@ fun BoardThumbnail(items: ImmutableList<CanvasItem>, modifier: Modifier = Modifi
     val typography = SyncBoardTheme.typography
     val measurer = rememberTextMeasurer()
     val painter = remember(measurer, colors, typography) {
-        CanvasPainter(measurer, colors, typography.body, typography.body.copy(fontFamily = FontFamily.Serif))
+        CanvasPainter(measurer, colors, typography.boardText, typography.boardText.copy(fontFamily = FontFamily.Serif))
     }
     val content = remember(items) { contentBounds(items.map(CanvasItem::bounds)) }
     Canvas(modifier.fillMaxSize()) {

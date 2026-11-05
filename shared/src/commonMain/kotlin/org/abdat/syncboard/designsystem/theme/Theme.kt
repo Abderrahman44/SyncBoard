@@ -40,7 +40,7 @@ object SyncBoardTheme {
  * Provides the SyncBoard tokens and maps them onto Material 3, so stock components
  * (sheets, switches, text fields, tooltips) pick up the same look for free (design D1).
  *
- * @param dense Expanded layout uses the denser 14/20 body style and ExpandedSpacing.
+ * @param dense Expanded layout uses ExpandedSpacing (the type scale is the same).
  */
 @Composable
 fun SyncBoardTheme(
@@ -50,7 +50,7 @@ fun SyncBoardTheme(
     content: @Composable () -> Unit,
 ) {
     val colors = if (darkTheme) DarkColors else LightColors
-    val typography = syncBoardTypography(dense)
+    val typography = syncBoardTypography()
     val spacing = syncBoardSpacing(dense)
     CompositionLocalProvider(
         LocalSyncBoardColors provides colors,
@@ -77,7 +77,7 @@ private val MaterialShapes = Shapes(
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )
 
 fun SyncBoardColors.toMaterialScheme(): ColorScheme {
@@ -99,7 +99,7 @@ fun SyncBoardColors.toMaterialScheme(): ColorScheme {
         onSurface = onSurface,
         surfaceVariant = surfaceVariant,
         onSurfaceVariant = onSurfaceMuted,
-        // No tonal tint: elevation is expressed with shadows (and outlines in dark mode).
+        // No tonal tint: elevation is expressed with block outlines and hard shadows.
         surfaceTint = Color.Transparent,
         inverseSurface = onSurface,
         inverseOnSurface = surface,
@@ -108,7 +108,7 @@ fun SyncBoardColors.toMaterialScheme(): ColorScheme {
         errorContainer = errorContainer,
         onErrorContainer = onErrorContainer,
         outline = outline,
-        outlineVariant = outline,
+        outlineVariant = outlineVariant,
         scrim = scrim,
         surfaceBright = surface,
         surfaceDim = surfaceVariant,

@@ -46,6 +46,9 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
         modifier.background(colors.chrome).verticalScroll(rememberScrollState()).padding(spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(spacing.sectionGap),
     ) {
+        Section("Block · rest, raised, pressed, dialog") {
+            BlockSamples()
+        }
         Section("ToolButton · ToolPill · ToolRail") {
             ToolPill {
                 ToolButton(SbIcons.Select, "Select", false, {})
@@ -118,36 +121,72 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
                 }
             }
         }
-        Section("Buttons") {
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
-                SbButton("Start session", {})
-                SbButton("Join", {}, style = ButtonStyle.Tonal)
-                SbButton("Cancel", {}, style = ButtonStyle.Ghost)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
-                SbButton("Retry", {}, style = ButtonStyle.Secondary, icon = SbIcons.Refresh)
-                SbButton("End session", {}, style = ButtonStyle.Danger, icon = SbIcons.Logout)
-            }
-            SbFab("Host", SbIcons.Broadcast, {})
+        Section("Buttons · every style, three sizes, disabled, loading") {
+            ButtonsPreviewContent()
+            SbIconButton(SbIcons.Add, "Add", {}, style = ButtonStyle.Primary)
         }
-        Section("SegmentedTabs · Inputs · Switch") {
-            SegmentedTabs(persistentListOf("Nearby · 3", "My boards · 5"), "Nearby · 3", {}, { it }, Modifier.fillMaxWidth(), fill = true)
-            SbTextField("Physics 2B", {})
-            SbTextField("x^^2", {}, mono = true, isError = true)
-            FieldError("Unexpected “^” at position 3")
-            SwitchRow("Students can draw", "You can change this per student later", checked = true, onCheckedChange = {})
+        Section("Tiles · incl. the French label") {
+            TilesPreviewContent()
         }
         Section("SessionCard · BoardCard") {
-            SessionCard("Physics 2B — Mr. Haddad", "Galaxy Tab S9 · 12 people", AvatarData("p", "GT", colors.presence(1)), SessionCardStatus.Idle, {})
-            SessionCard("Calculus study group", "Sara's Pixel 8 · 4 people", AvatarData("c", "SP", colors.presence(3)), SessionCardStatus.Connecting, {})
-            SessionCard("Chemistry lab", "Rami's laptop · 6 people", AvatarData("r", "RL", colors.presence(5)), SessionCardStatus.Failed, {})
+            val avatar = { key: String, label: String, slot: Int -> AvatarData(key, label, colors.presence(slot)) }
+            SessionCard("Physics 2B — Mr. Haddad", "Galaxy Tab S9 · 12 people", avatar("p", "GT", 1), SessionCardStatus.Idle, {})
+            SessionCard("Calculus study group", "Sara's Pixel 8 · 4 people", avatar("c", "SP", 3), SessionCardStatus.Locked, {})
+            SessionCard("Biology review", "Nora's iPad · 2 people", avatar("b", "NI", 2), SessionCardStatus.Joining, {})
+            SessionCard("Chemistry lab", "Rami's laptop · 6 people", avatar("r", "RL", 5), SessionCardStatus.Failed, {})
+            SessionCard("Old protocol", "Sam's phone · 3 people", avatar("o", "SP", 4), SessionCardStatus.Incompatible, {}, note = "Needs a newer SyncBoard")
             BoardCard("Kinematics lab", "Edited yesterday", live = true, onClick = {}, modifier = Modifier.width(200.dp)) {}
         }
-        Section("WarningBanner · EmptyState") {
-            WarningBanner("Offline — your edits are saved and will sync when reconnected", SbIcons.WifiOff)
+        Section("SbTopBar · BackBlock") {
+            TopBarPreviewContent()
+        }
+        Section("Fields · switch · stepper · segmented tabs (a filter, not navigation)") {
+            SegmentedTabs(persistentListOf("Nearby · 3", "My boards · 5"), "Nearby · 3", {}, { it }, Modifier.fillMaxWidth(), fill = true)
+            SbTextField("Physics 2B", {}, label = "Session name")
+            SbTextField("x^2 + 1", {}, mono = true, label = "Equation")
+            SbTextField("x^^2", {}, mono = true, label = "Equation", error = "Unexpected “^” at position 3")
+            SwitchRow("Students can draw", "You can change this per student later", checked = true, onCheckedChange = {})
+            SwitchRow("View only", null, checked = false, onCheckedChange = {})
+            SbSwitch(checked = true, onCheckedChange = null, enabled = false)
+            SbStepper(value = 3, onValueChange = {}, range = 1..5, label = "Rounds")
+        }
+        Section("StatusChip · every tone") {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
+                StatusChip("Live 4", ChipTone.Live, dot = true)
+                StatusChip("PIN 4821", ChipTone.Pin)
+                StatusChip("Round 2 / 3", ChipTone.Dark)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
+                StatusChip("Neutral", ChipTone.Neutral)
+                StatusChip("Primary", ChipTone.Primary)
+                StatusChip("Success", ChipTone.Success, dot = true)
+                StatusChip("Warning", ChipTone.Warning, dot = true)
+                StatusChip("Error", ChipTone.Error, dot = true)
+                StatusChip("Info", ChipTone.Info)
+            }
+        }
+        Section("Avatars") {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.md), verticalAlignment = Alignment.CenterVertically) {
+                Avatar("AH", colors.presence(0), size = 44.dp)
+                Avatar("ML", colors.presence(1), size = 32.dp)
+                Avatar("1", colors.presence(2), size = 44.dp, round = true)
+                Avatar("SB", colors.presence(3), size = 24.dp)
+            }
+        }
+        Section("SbToast · SbBanner · ConfirmDialog · SbBottomSheet") {
+            FeedbackPreviewContent()
+            SheetSample()
+        }
+        Section("EmptyState") {
             EmptyState(SbIcons.Wifi, "No sessions on this Wi-Fi yet", "Make sure both devices are on the same network.") {
                 SbButton("Host a session", {}, style = ButtonStyle.Tonal)
             }
+        }
+        Section("ToolDock · horizontal and vertical") {
+            ToolDockPreviewContent()
+        }
+        Section("PinKeypad · Podium · AnswerBlock") {
+            GamePreviewContent()
         }
     }
 }

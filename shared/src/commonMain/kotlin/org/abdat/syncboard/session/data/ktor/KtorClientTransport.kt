@@ -110,8 +110,11 @@ class KtorClientTransport(
             }
         }
         if (response.status == HttpStatusCode.NoContent) UploadResult.Stored else UploadResult.Refused(response.status.value)
+    } catch (_: TimeoutCancellationException) {
+        // Its own clause, before CancellationException: the commonMain metadata compile rejects `e is` here.
+        UploadResult.Unreachable
     } catch (e: CancellationException) {
-        if (e is TimeoutCancellationException) UploadResult.Unreachable else throw e
+        throw e
     } catch (_: Exception) {
         UploadResult.Unreachable
     }
@@ -124,8 +127,10 @@ class KtorClientTransport(
             val bytes = response.bodyAsChannel().readRemaining(MAX_ASSET_BYTES + 1L).readByteArray()
             if (bytes.size > MAX_ASSET_BYTES) DownloadResult.Failed else DownloadResult.Fetched(bytes)
         }
+    } catch (_: TimeoutCancellationException) {
+        DownloadResult.Failed
     } catch (e: CancellationException) {
-        if (e is TimeoutCancellationException) DownloadResult.Failed else throw e
+        throw e
     } catch (_: Exception) {
         DownloadResult.Failed
     }

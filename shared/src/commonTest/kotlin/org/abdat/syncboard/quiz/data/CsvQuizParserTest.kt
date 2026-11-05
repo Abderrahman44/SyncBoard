@@ -48,7 +48,7 @@ class CsvQuizParserTest {
     }
 
     @Test
-    fun `handles quoted fields with commas, newlines, and escaped quotes`() {
+    fun `handles quoted fields with commas and newlines and escaped quotes`() {
         val csv = """
             "Question Number","Category","Question","Option A","Option B","Option C","Option D","Correct Answer","Explanation"
             1,"Machine Learning","What is ""overfitting""?","High train error, high test error","Low train error,

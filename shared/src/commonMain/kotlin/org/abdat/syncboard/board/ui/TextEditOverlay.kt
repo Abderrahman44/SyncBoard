@@ -57,7 +57,7 @@ internal fun TextEditOverlay(edit: TextEditState, viewport: ViewportState, onAct
     }
     val scale = viewport.pxPerUnit
     val ink = colors.ink[edit.ink]
-    val style = SyncBoardTheme.typography.body
+    val style = SyncBoardTheme.typography.boardText
         .forBoardText(with(density) { (edit.fontSize * scale).toSp() })
         .copy(color = ink)
     val frame = colors.primary

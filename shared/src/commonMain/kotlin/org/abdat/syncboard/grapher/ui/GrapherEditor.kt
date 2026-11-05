@@ -107,7 +107,7 @@ internal fun GrapherContent(
     if (expanded) {
         Row(modifier.fillMaxSize()) {
             ExpressionList(state, onAction, Modifier.width(260.dp).fillMaxHeight())
-            Box(Modifier.width(1.dp).fillMaxHeight().background(SyncBoardTheme.colors.outline))
+            Box(Modifier.width(1.dp).fillMaxHeight().background(SyncBoardTheme.colors.outlineVariant))
             PlotWithControls(state, onAction, Modifier.weight(1f).fillMaxHeight())
         }
     } else {

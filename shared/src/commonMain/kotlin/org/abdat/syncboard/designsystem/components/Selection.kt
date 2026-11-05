@@ -184,7 +184,7 @@ fun ContextActionBar(
 /** Thin vertical separator inside a ContextActionBar. */
 @Composable
 fun BarSeparator() {
-    Box(Modifier.width(1.dp).height(24.dp).background(SyncBoardTheme.colors.outline))
+    Box(Modifier.width(1.dp).height(24.dp).background(SyncBoardTheme.colors.outlineVariant))
 }
 
 @Composable

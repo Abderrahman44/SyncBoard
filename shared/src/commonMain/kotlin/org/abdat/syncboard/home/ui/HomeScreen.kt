@@ -376,7 +376,7 @@ private fun NearbyColumn(state: HomeUiState, onAction: (HomeAction) -> Unit, mod
             nearbyNotice(state)?.let { NearbyNotice(it, onAction) }
             state.sessions.forEach { NearbySessionCard(it, dense = true, onAction) }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outline))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))
         ManualJoin(state.copy(isManualJoinOpen = true), onAction)
     }
 }
@@ -395,16 +395,16 @@ private fun NearbySessionCard(item: NearbySessionUi, dense: Boolean, onAction: (
         title = session.name.value,
         subtitle = "${session.hostName.value} · ${session.participantCount} ${if (session.participantCount == 1) "person" else "people"}",
         avatar = AvatarData(session.id.value, initialsOf(session.hostName.value), colors.presence(session.id.value.hashCode())),
-        status = when (item.status) {
-            JoinStatus.Idle -> SessionCardStatus.Idle
-            JoinStatus.Connecting -> SessionCardStatus.Connecting
-            JoinStatus.Failed -> SessionCardStatus.Failed
+        status = when {
+            item.compatibility != NearbySession.Compatibility.Compatible -> SessionCardStatus.Incompatible
+            item.status == JoinStatus.Connecting -> SessionCardStatus.Joining
+            item.status == JoinStatus.Failed -> SessionCardStatus.Failed
+            item.requiresPin -> SessionCardStatus.Locked
+            else -> SessionCardStatus.Idle
         },
         onJoin = { onAction(HomeAction.Join(session.id)) },
         dense = dense,
         note = note,
-        joinable = item.compatibility == NearbySession.Compatibility.Compatible,
-        locked = item.requiresPin,
         failureText = when (item.failure) {
             ManualJoinError.Removed -> stringResource(Res.string.join_error_removed)
             ManualJoinError.Full -> stringResource(Res.string.join_error_full)

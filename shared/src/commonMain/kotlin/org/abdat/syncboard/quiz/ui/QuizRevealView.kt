@@ -40,6 +40,7 @@ fun QuizRevealView(
     val q = view.currentQuestion ?: return
     val reveal = view.reveal ?: return
     val spacing = SyncBoardTheme.spacing
+    val colors = SyncBoardTheme.colors
     val selectedOption = view.selectedOption
 
     val correctIndex = reveal.correctIndex
@@ -52,11 +53,7 @@ fun QuizRevealView(
             Card(
                 modifier = Modifier.fillMaxWidth().padding(bottom = spacing.lg),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (isCorrect) {
-                        Color(0xFFE8F5E9)
-                    } else {
-                        Color(0xFFFFEBEE)
-                    },
+                    containerColor = if (isCorrect) colors.successContainer else colors.errorContainer,
                 ),
                 shape = RoundedCornerShape(12.dp),
             ) {
@@ -70,19 +67,19 @@ fun QuizRevealView(
                             text = if (isCorrect) "Correct!" else "Incorrect",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (isCorrect) Color(0xFF2E7D32) else Color(0xFFC62828),
+                            color = if (isCorrect) colors.onSuccessContainer else colors.onErrorContainer,
                         )
                         Text(
                             text = if (isCorrect) "+$playerPoints points" else "No points this round",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (isCorrect) Color(0xFF2E7D32) else Color(0xFFC62828),
+                            color = if (isCorrect) colors.onSuccessContainer else colors.onErrorContainer,
                         )
                     }
                     Text(
                         text = if (isCorrect) "✓" else "✕",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (isCorrect) Color(0xFF2E7D32) else Color(0xFFC62828),
+                        color = if (isCorrect) colors.onSuccessContainer else colors.onErrorContainer,
                     )
                 }
             }
@@ -114,20 +111,20 @@ fun QuizRevealView(
             val isThisSelectedWrong = (i == selectedOption && !isThisCorrect)
 
             val backgroundColor = when {
-                isThisCorrect -> Color(0xFFE8F5E9)
-                isThisSelectedWrong -> Color(0xFFFFEBEE)
+                isThisCorrect -> colors.successContainer
+                isThisSelectedWrong -> colors.errorContainer
                 else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
             }
 
             val borderColor = when {
-                isThisCorrect -> Color(0xFF4CAF50)
-                isThisSelectedWrong -> Color(0xFFEF5350)
+                isThisCorrect -> colors.success
+                isThisSelectedWrong -> colors.error
                 else -> Color.Transparent
             }
 
             val textColor = when {
-                isThisCorrect -> Color(0xFF1B5E20)
-                isThisSelectedWrong -> Color(0xFFB71C1C)
+                isThisCorrect -> colors.onSuccessContainer
+                isThisSelectedWrong -> colors.onErrorContainer
                 else -> MaterialTheme.colorScheme.onSurface
             }
 
@@ -164,14 +161,14 @@ fun QuizRevealView(
                             text = "✓",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF2E7D32),
+                            color = colors.onSuccessContainer,
                         )
                     } else if (isThisSelectedWrong) {
                         Text(
                             text = "✕",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFC62828),
+                            color = colors.onErrorContainer,
                         )
                     }
                 }

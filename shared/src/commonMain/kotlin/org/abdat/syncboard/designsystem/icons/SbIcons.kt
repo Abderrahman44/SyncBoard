@@ -21,6 +21,7 @@ import syncboard.shared.generated.resources.ic_close
 import syncboard.shared.generated.resources.ic_copy
 import syncboard.shared.generated.resources.ic_cube
 import syncboard.shared.generated.resources.ic_delete
+import syncboard.shared.generated.resources.ic_diamond
 import syncboard.shared.generated.resources.ic_drag
 import syncboard.shared.generated.resources.ic_eraser
 import syncboard.shared.generated.resources.ic_expand_more
@@ -80,6 +81,7 @@ object SbIcons {
     val Cube: DrawableResource get() = Res.drawable.ic_cube
     val Delete: DrawableResource get() = Res.drawable.ic_delete
     val Drag: DrawableResource get() = Res.drawable.ic_drag
+    val Diamond: DrawableResource get() = Res.drawable.ic_diamond
     val Eraser: DrawableResource get() = Res.drawable.ic_eraser
     val ExpandMore: DrawableResource get() = Res.drawable.ic_expand_more
     val Fit: DrawableResource get() = Res.drawable.ic_fit

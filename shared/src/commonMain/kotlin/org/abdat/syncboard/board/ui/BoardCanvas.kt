@@ -112,7 +112,7 @@ fun BoardCanvas(
     val typography = SyncBoardTheme.typography
     val measurer = rememberTextMeasurer(cacheSize = 64)
     val painter = remember(measurer, colors, typography, media) {
-        CanvasPainter(measurer, colors, typography.body, typography.body.copy(fontFamily = FontFamily.Serif), media)
+        CanvasPainter(measurer, colors, typography.boardText, typography.boardText.copy(fontFamily = FontFamily.Serif), media)
     }
     val preview = remember { InkPreview() }
 

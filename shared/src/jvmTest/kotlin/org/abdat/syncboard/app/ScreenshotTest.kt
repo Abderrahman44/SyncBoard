@@ -118,6 +118,16 @@ class ScreenshotTest {
         }
     }
 
+    /** Temporary: Unbounded tile labels in English and French at phone width. Delete in redesign-home-blocks. */
+    @Test
+    fun `blocks tracer`() {
+        for (dark in listOf(false, true)) {
+            val theme = if (dark) "dark" else "light"
+            snapshot("blocks-tracer-en-$theme", 360, 780, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { BlocksTracer(TracerEnglish) } }
+            snapshot("blocks-tracer-fr-$theme", 360, 780, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { BlocksTracer(TracerFrench) } }
+        }
+    }
+
     @Test
     fun `home screens`() {
         for (dark in listOf(false, true)) {

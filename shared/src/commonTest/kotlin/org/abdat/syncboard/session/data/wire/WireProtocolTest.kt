@@ -280,7 +280,7 @@ class WireProtocolTest {
     }
 
     @Test
-    fun `viewport, laser and spotlight controls map on the wire and reject bad values`() {
+    fun `viewport and laser and spotlight controls map on the wire and reject bad values`() {
         // Spotlight and pointer controls round-trip
         val spotlightOn = SyncMessage.Control(SyncMessage.ControlAction.Spotlight(true))
         assertEquals("""{"type":"control","pv":3,"action":"spotlight","on":true}""", encode(spotlightOn))

@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -138,21 +137,6 @@ fun SbButton(
     }
 }
 
-/** The Compact home's single primary action. */
-@Composable
-fun SbFab(text: String, icon: DrawableResource, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = SyncBoardTheme.colors
-    ExtendedFloatingActionButton(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        containerColor = colors.primary,
-        contentColor = colors.onPrimary,
-        icon = { SbIcon(icon, null) },
-        text = { Text(text, style = SyncBoardTheme.typography.titleSmall) },
-    )
-}
-
 /** Every style, the three sizes, disabled and loading. Shared by previews and the gallery. */
 @Composable
 internal fun ButtonsPreviewContent() {
@@ -174,7 +158,6 @@ internal fun ButtonsPreviewContent() {
             SbButton("Loading", onClick = {}, loading = true)
             SbButton("Ink", onClick = {}, style = ButtonStyle.Ink, icon = SbIcons.Add)
         }
-        SbFab("New board", SbIcons.Add, onClick = {})
     }
 }
 

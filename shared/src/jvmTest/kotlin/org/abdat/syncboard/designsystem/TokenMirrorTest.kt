@@ -5,18 +5,21 @@ import androidx.compose.ui.graphics.toArgb
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import org.abdat.syncboard.designsystem.theme.DarkColors
 import org.abdat.syncboard.designsystem.theme.LightColors
+import org.abdat.syncboard.designsystem.theme.SyncBoardColors
 
 /**
- * The Blocks spec HTML and the Compose theme must agree: every light token in the spec's
- * `SyncBoardColors mirror` block equals the same-named field of [LightColors], and vice versa.
+ * The Blocks spec HTML and the Compose theme must agree: every token in the spec's
+ * `SyncBoardColors mirror` block equals the same-named field of [LightColors], every token in the
+ * `SyncBoardColors dark mirror` block equals the field of [DarkColors], and vice versa.
  */
 class TokenMirrorTest {
 
     private val spec = File("../../srs_docs/design/blocks-design-system.html")
 
     /** Explicit, so a new slot without a mirror entry (or the other way round) fails the test. */
-    private val tokens: Map<String, Color> = with(LightColors) {
+    private fun tokens(colors: SyncBoardColors): Map<String, Color> = with(colors) {
         mapOf(
             "primary" to primary, "onPrimary" to onPrimary,
             "primaryContainer" to primaryContainer, "onPrimaryContainer" to onPrimaryContainer,
@@ -38,11 +41,11 @@ class TokenMirrorTest {
         )
     }
 
-    private fun mirror(): Map<String, String> {
+    private fun mirror(name: String): Map<String, String> {
         assertTrue(spec.isFile, "spec not found at ${spec.absolutePath}")
         val html = spec.readText()
-        val start = html.indexOf("SyncBoardColors mirror")
-        val end = html.indexOf("end SyncBoardColors mirror")
+        val start = html.indexOf(name)
+        val end = html.indexOf("end $name")
         assertTrue(start >= 0 && end > start, "mirror block markers missing in ${spec.name}")
         return Regex("""--([A-Za-z]+):\s*#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8});""")
             .findAll(html.substring(start, end))
@@ -57,19 +60,25 @@ class TokenMirrorTest {
         return if (alpha == 0xFF) rgb else rgb + alpha.toString(16).uppercase().padStart(2, '0')
     }
 
-    @Test
-    fun `spec mirror block matches LightColors`() {
-        val css = mirror()
+    private fun check(name: String, colors: SyncBoardColors) {
+        val css = mirror(name)
+        val tokens = tokens(colors)
         val problems = buildList {
-            tokens.forEach { (name, color) ->
-                when (val value = css[name]) {
-                    null -> add("--$name is missing from the spec mirror (code has #${color.css()})")
+            tokens.forEach { (token, color) ->
+                when (val value = css[token]) {
+                    null -> add("--$token is missing from the $name block (code has #${color.css()})")
                     color.css() -> Unit
-                    else -> add("--$name: spec #$value but code #${color.css()}")
+                    else -> add("--$token: spec #$value but code #${color.css()}")
                 }
             }
-            (css.keys - tokens.keys).forEach { add("--$it is in the spec mirror but not in LightColors") }
+            (css.keys - tokens.keys).forEach { add("--$it is in the $name block but not in the palette") }
         }
         assertTrue(problems.isEmpty(), problems.joinToString("\n"))
     }
+
+    @Test
+    fun `spec mirror block matches LightColors`() = check("SyncBoardColors mirror", LightColors)
+
+    @Test
+    fun `spec dark mirror block matches DarkColors`() = check("SyncBoardColors dark mirror", DarkColors)
 }

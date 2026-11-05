@@ -141,7 +141,7 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
             TopBarPreviewContent()
         }
         Section("Fields · switch · stepper · segmented tabs (a filter, not navigation)") {
-            SegmentedTabs(persistentListOf("Nearby · 3", "My boards · 5"), "Nearby · 3", {}, { it }, Modifier.fillMaxWidth(), fill = true)
+            SegmentedTabs(persistentListOf("All · 8", "Live · 2"), "All · 8", {}, { it }, Modifier.fillMaxWidth(), fill = true)
             SbTextField("Physics 2B", {}, label = "Session name")
             SbTextField("x^2 + 1", {}, mono = true, label = "Equation")
             SbTextField("x^^2", {}, mono = true, label = "Equation", error = "Unexpected “^” at position 3")

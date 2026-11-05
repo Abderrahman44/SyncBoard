@@ -11,11 +11,32 @@ import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.SessionId
 
 /**
- * The app has two destinations only. Host, Join, Participants and the STEM tools are
- * state-driven overlays, so the canvas stays mounted while they are open (design D8).
+ * Every destination of the app. Home is the only hub: there is no navigation bar, and every
+ * other route leaves with Back, the iOS edge swipe or Esc (app-screens spec). Host, the PIN
+ * prompt, Participants and the STEM tools stay state-driven overlays inside their screen, so the
+ * canvas stays mounted while they are open.
  */
 sealed interface Route {
+    /**
+     * An overlay route is drawn over the route below it on the Expanded layout (a side panel or
+     * dialog), and full screen on Compact (redesign roadmap D8).
+     */
+    val isOverlay: Boolean get() = false
+
     data object Home : Route
+
+    /** My boards: the boards saved on this device. */
+    data object Boards : Route
+
+    /** Nearby sessions and manual join: a dialog over Home on Expanded (redesign-home-blocks D11). */
+    data object Join : Route {
+        override val isOverlay: Boolean get() = true
+    }
+
+    /** The Connect AI panel; it exists only where the assistant does (desktop). */
+    data object ConnectAi : Route {
+        override val isOverlay: Boolean get() = true
+    }
 
     /** [sessionId] is `null` for a board opened only on this device. */
     data class Board(val boardId: BoardId, val sessionId: SessionId?) : Route
@@ -36,6 +57,11 @@ class Navigator(start: Route = Route.Home) {
     val current: Route get() = stack.value.last()
 
     fun navigate(route: Route) = stack.update { (it + route).toImmutableList() }
+
+    /** Replaces the top route, or pushes when only the root is left, so Back skips the replaced screen. */
+    fun replaceTop(route: Route) = stack.update { routes ->
+        (if (routes.size > 1) routes.dropLast(1) + route else routes + route).toImmutableList()
+    }
 
     /** Returns `false` when already at the root, so the platform can handle back itself. */
     fun back(): Boolean {

@@ -16,8 +16,6 @@ import org.abdat.syncboard.session.domain.LocalDevice
 import org.abdat.syncboard.session.domain.Session
 import org.abdat.syncboard.session.domain.SessionPin
 
-enum class HomeTab { Nearby, MyBoards }
-
 enum class JoinStatus { Idle, Connecting, Failed }
 
 data class NearbySessionUi(
@@ -126,7 +124,6 @@ enum class ImportError { TooLarge, Unreadable, NewerVersion, InvalidContent }
 
 data class HomeUiState(
     val device: LocalDevice,
-    val tab: HomeTab = HomeTab.Nearby,
     /** False until the user turns Nearby on once; nothing browses before that (design D9). */
     val nearbyEnabled: Boolean = true,
     /** Set when the platform refuses discovery, for example denied local-network access. */
@@ -138,9 +135,9 @@ data class HomeUiState(
     val boards: ImmutableList<BoardSummary> = persistentListOf(),
     val isManualJoinOpen: Boolean = false,
     val manualJoin: ManualJoinUi = ManualJoinUi(),
-    /** Non-null while the Host sheet (Compact) or dialog (Expanded) is open. */
+    /** The New and Saved kinds' fields; filled while the Host sheet is open. */
     val hostForm: HostFormUi? = null,
-    /** Non-null while the Host Draw & Guess game sheet or dialog is open. */
+    /** The Draw kind's fields; filled while the Host sheet is open. */
     val hostGameForm: HostGameFormUi? = null,
     val rename: RenameBoardUi? = null,
     val deleteConfirmation: DeleteBoardUi? = null,
@@ -150,12 +147,71 @@ data class HomeUiState(
     val importError: ImportError? = null,
     val joinLink: JoinLinkUi? = null,
     val pinPrompt: PinPromptUi? = null,
+    /** Which kind the Host sheet shows; the sheet is open while this is non-null (design D5). */
+    val hostKind: HostKind? = null,
+    /** Counts for the hub tiles' status lines; unknown values hide the line (design D2). */
+    val hubStats: HubStats = HubStats.Unknown,
+    val isOpeningSample: Boolean = false,
 ) {
     val networkName: String? get() = device.networkName
+
+    /** No boards and Nearby never turned on: Home shows the first launch layout (design D9). */
+    val isFirstLaunch: Boolean get() = boards.isEmpty() && !nearbyEnabled
+
+    /** What the hub's top card shows (design D1). */
+    val liveCard: LiveCardMood get() = liveCardOf(this)
+
+    /** Sessions this device can join right now: compatible and answering. */
+    val joinableSessions: List<NearbySessionUi>
+        get() = sessions.filter { it.reachable && it.compatibility == NearbySession.Compatibility.Compatible }
+}
+
+/** The four kinds of the single Host sheet (design D5). */
+enum class HostKind { New, Saved, Draw, Quiz }
+
+/** Status-line data for the hub tiles. Null means unknown, which hides the line rather than showing 0. */
+data class HubStats(val decks: Int? = null, val banks: Int? = null, val aiOn: Boolean? = null) {
+    companion object {
+        val Unknown = HubStats()
+    }
+}
+
+/** The moods of the hub's live card, in the order [liveCardOf] checks them (design D1). */
+sealed interface LiveCardMood {
+    data class Blocked(val block: DiscoveryBlock) : LiveCardMood
+
+    data object FindClass : LiveCardMood
+
+    /** [more] counts the other joinable sessions ("+2 more"). */
+    data class Live(val session: NearbySessionUi, val more: Int) : LiveCardMood
+
+    data object Looking : LiveCardMood
+
+    data object Quiet : LiveCardMood
+}
+
+/**
+ * Picks the live card mood: Blocked, then Find my class, then the busiest joinable session (ties by
+ * name), then Looking while the scan is young, else Quiet. Pure, so the order is unit tested.
+ */
+fun liveCardOf(state: HomeUiState): LiveCardMood {
+    state.discoveryBlocked?.let { return LiveCardMood.Blocked(it) }
+    if (!state.nearbyEnabled) return LiveCardMood.FindClass
+    val joinable = state.joinableSessions
+    if (joinable.isNotEmpty()) {
+        val best = joinable.sortedWith(
+            compareByDescending<NearbySessionUi> { it.session.participantCount }.thenBy { it.session.name.value },
+        ).first()
+        return LiveCardMood.Live(best, more = joinable.size - 1)
+    }
+    return if (state.scanFoundNothing) LiveCardMood.Quiet else LiveCardMood.Looking
 }
 
 sealed interface HomeAction {
-    data class SelectTab(val tab: HomeTab) : HomeAction
+    /** Opens My boards (`Route.Boards`). */
+    data object OpenBoards : HomeAction
+    /** Opens Join (`Route.Join`). */
+    data object OpenJoin : HomeAction
     /** "Find sessions on this Wi-Fi"; the UI asks for the platform permission first. */
     data object EnableNearby : HomeAction
     data object ConfirmJoinLink : HomeAction
@@ -165,21 +221,34 @@ sealed interface HomeAction {
     data object CloseManualJoin : HomeAction
     data class ManualAddressChanged(val input: String) : HomeAction
     data object SubmitManualAddress : HomeAction
+    /** Opens the Host sheet on the New kind. */
     data object OpenHostForm : HomeAction
+    /** Closes the Host sheet, whatever kind is shown. */
     data object DismissHostForm : HomeAction
     data class HostNameChanged(val name: String) : HomeAction
     data class StudentsCanDrawChanged(val enabled: Boolean) : HomeAction
     data class HostPinEnabledChanged(val enabled: Boolean) : HomeAction
     data class HostPinChanged(val pin: String) : HomeAction
     // Host Draw & Guess game
+    /** Opens the Host sheet on the Draw kind. */
     data object OpenHostGameForm : HomeAction
+    /** Same as [DismissHostForm]; kept for existing callers. */
     data object DismissHostGameForm : HomeAction
     data class HostGameNameChanged(val name: String) : HomeAction
     data class HostGamePinEnabledChanged(val enabled: Boolean) : HomeAction
     data class HostGamePinChanged(val pin: String) : HomeAction
     data object SubmitHostGame : HomeAction
     // Host Quiz game
+    /** "Set up quiz": closes the Host sheet and opens Quiz setup. */
     data object OpenQuizSetup : HomeAction
+    // The single Host sheet (design D5)
+    data class SelectHostKind(val kind: HostKind) : HomeAction
+    /** Saved kind: host this board; the session name becomes its title. */
+    data class PickHostBoard(val boardId: BoardId) : HomeAction
+    /** The dice: a new random 4-digit PIN for the kind on screen (design D6). */
+    data object RollHostPin : HomeAction
+    /** First launch: import the bundled sample board and open it (design D8). */
+    data object OpenSample : HomeAction
     data class PromptPinChanged(val pin: String) : HomeAction
     data object SubmitPin : HomeAction
     data object CancelPin : HomeAction

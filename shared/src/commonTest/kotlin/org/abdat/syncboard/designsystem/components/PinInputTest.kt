@@ -6,36 +6,24 @@ import kotlin.test.assertNull
 
 class PinInputTest {
 
-    private fun type(vararg inputs: PinInput): Pair<String, Int> {
-        var value = ""
-        var completions = 0
-        inputs.forEach {
-            val step = pinStep(value, it)
-            value = step.value
-            if (step.complete) completions++
-        }
-        return value to completions
-    }
+    private fun type(vararg inputs: PinInput): String = inputs.fold("") { value, input -> pinStep(value, input) }
 
     private fun digits(text: String) = text.map { PinInput.Digit(it) }.toTypedArray()
 
-    @Test
-    fun `four digits complete exactly once`() = assertEquals("1234" to 1, type(*digits("1234")))
+    private fun states(value: String) = pinSlotsOf(value).map { it.state }
 
     @Test
-    fun `digits past the fourth are ignored and do not complete again`() =
-        assertEquals("1234" to 1, type(*digits("123456")))
+    fun `digits are appended up to six`() = assertEquals("482137", type(*digits("482137")))
+
+    @Test
+    fun `digits past the sixth are ignored`() = assertEquals("482137", type(*digits("4821379")))
 
     @Test
     fun `backspace removes the last digit`() =
-        assertEquals("12" to 0, type(*digits("123"), PinInput.Backspace))
+        assertEquals("12", type(*digits("123"), PinInput.Backspace))
 
     @Test
-    fun `backspace on an empty value stays empty`() = assertEquals("" to 0, type(PinInput.Backspace))
-
-    @Test
-    fun `refilling after backspace completes again`() =
-        assertEquals("1239" to 2, type(*digits("1234"), PinInput.Backspace, PinInput.Digit('9')))
+    fun `backspace on an empty value stays empty`() = assertEquals("", type(PinInput.Backspace))
 
     @Test
     fun `non digits never become input`() {
@@ -44,4 +32,34 @@ class PinInputTest {
         assertNull(pinDigitOf('٣'.code)) // Arabic-indic three is not an ASCII digit
         assertEquals(PinInput.Digit('7'), pinDigitOf('7'.code))
     }
+
+    @Test
+    fun `an empty pin shows four slots with the first active`() = assertEquals(
+        listOf(PinSlotState.Active, PinSlotState.Empty, PinSlotState.Empty, PinSlotState.Empty),
+        states(""),
+    )
+
+    @Test
+    fun `two digits fill two slots and activate the third`() = assertEquals(
+        listOf(PinSlotState.Filled, PinSlotState.Filled, PinSlotState.Active, PinSlotState.Empty),
+        states("48"),
+    )
+
+    @Test
+    fun `four digits add one optional slot`() = assertEquals(
+        listOf(PinSlotState.Filled, PinSlotState.Filled, PinSlotState.Filled, PinSlotState.Filled, PinSlotState.Optional),
+        states("4821"),
+    )
+
+    @Test
+    fun `five digits add the sixth optional slot`() = assertEquals(
+        List(5) { PinSlotState.Filled } + PinSlotState.Optional,
+        states("48213"),
+    )
+
+    @Test
+    fun `six digits fill six slots and show no more`() = assertEquals(List(6) { PinSlotState.Filled }, states("482137"))
+
+    @Test
+    fun `filled slots carry their digit`() = assertEquals(listOf('4', '8', null, null), pinSlotsOf("48").map { it.digit })
 }

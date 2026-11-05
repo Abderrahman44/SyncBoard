@@ -438,7 +438,6 @@ private fun handleBoardKey(
         command && (event.key == Key.Minus || event.key == Key.NumPadSubtract) -> zoom(0.8f)
         command && (event.key == Key.Zero || event.key == Key.NumPad0) -> fit()
         event.key == Key.Delete || event.key == Key.Backspace -> if (state.selection != null) onAction(BoardAction.DeleteSelection) else return false
-        event.key == Key.Escape -> onAction(BoardAction.Back)
         event.key == Key.Enter || event.key == Key.NumPadEnter ->
             if (state.selection is TextItem) onAction(BoardAction.EditSelectedText) else return false
         !command -> {

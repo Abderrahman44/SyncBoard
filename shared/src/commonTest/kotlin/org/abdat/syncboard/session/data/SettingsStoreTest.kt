@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.test.runTest
+import org.abdat.syncboard.kernel.ThemeMode
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.storage.createDatabase
 import org.abdat.syncboard.storage.inMemoryDriver
@@ -52,6 +53,29 @@ class SettingsStoreTest {
         db.settingQueries.put("session.displayName", "line\nbreak")
         val store = SqlDelightSettingsStore(db, backgroundScope)
         assertNull(store.displayName.first())
+    }
+
+    @Test
+    fun `the theme mode is system until a mode is saved and survives a new store`() = runTest {
+        val first = SqlDelightSettingsStore(db, backgroundScope)
+        assertEquals(ThemeMode.System, first.themeMode.value)
+        first.setThemeMode(ThemeMode.Dark)
+        assertEquals(ThemeMode.Dark, SqlDelightSettingsStore(db, backgroundScope).themeMode.first { it == ThemeMode.Dark })
+    }
+
+    @Test
+    fun `an unknown stored theme mode reads as system`() = runTest {
+        db.settingQueries.put("app.themeMode", "Sepia")
+        assertEquals(ThemeMode.System, ThemeMode.parse("Sepia"))
+        assertEquals(ThemeMode.System, ThemeMode.parse(null))
+        assertEquals(ThemeMode.System, SqlDelightSettingsStore(db, backgroundScope).themeMode.first())
+    }
+
+    @Test
+    fun `the theme block cycles system light dark`() {
+        assertEquals(ThemeMode.Light, ThemeMode.System.next())
+        assertEquals(ThemeMode.Dark, ThemeMode.Light.next())
+        assertEquals(ThemeMode.System, ThemeMode.Dark.next())
     }
 
     @Test

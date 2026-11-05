@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -16,12 +17,15 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import org.abdat.syncboard.app.navigation.Navigator
 import org.abdat.syncboard.app.navigation.Route
 import org.abdat.syncboard.board.application.CreateBoardUseCase
 import org.abdat.syncboard.board.application.DeleteBoardUseCase
 import org.abdat.syncboard.board.application.DuplicateBoardUseCase
 import org.abdat.syncboard.board.application.ExportBoardUseCase
+import org.abdat.syncboard.board.application.BoardFileSource
 import org.abdat.syncboard.board.application.ExportedBoard
 import org.abdat.syncboard.board.application.ImportBoardUseCase
 import org.abdat.syncboard.board.application.RenameBoardUseCase
@@ -78,11 +82,16 @@ class HomeViewModel(
     deepLinks: StateFlow<String?> = MutableStateFlow(null),
     private val onDeepLinkHandled: (String) -> Unit = {},
     private val hostGame: HostGameUseCase? = null,
+    /** Deck, bank and assistant counts for the hub tiles (design D2). */
+    hubStats: Flow<HubStats> = flowOf(HubStats.Unknown),
+    /** Reads the bundled sample `.syncboard` file; null where there is none (design D8). */
+    private val sampleBoard: (suspend () -> ByteArray)? = null,
+    /** Any int; the PIN dice keeps 4 digits of it. Secure by default, fixed in tests (design D6). */
+    private val pinRandom: () -> Int = ::securePinRandom,
 ) : ViewModel() {
 
     /** State owned by this screen; everything else is derived from the domain flows. */
     private data class LocalState(
-        val tab: HomeTab = HomeTab.Nearby,
         val joinStatus: Map<SessionId, JoinStatus> = emptyMap(),
         val joinFailure: Map<SessionId, ManualJoinError> = emptyMap(),
         val isManualJoinOpen: Boolean = false,
@@ -98,6 +107,8 @@ class HomeViewModel(
         /** The session board a join link took the user away from; Cancel goes back to it. */
         val returnTo: Route.Board? = null,
         val pinPrompt: PinPromptUi? = null,
+        val hostKind: HostKind? = null,
+        val isOpeningSample: Boolean = false,
     )
 
     private val local = MutableStateFlow(LocalState())
@@ -123,12 +134,13 @@ class HomeViewModel(
         }
     }
 
+    private val localWithStats = combine(local, hubStats) { local, stats -> local to stats }
+
     val state: StateFlow<HomeUiState> = combine(
-        nearbySessions, observeBoards(), scanTimedOut, local, nearby.enabled,
-    ) { nearby, boards, timedOut, local, nearbyEnabled ->
+        nearbySessions, observeBoards(), scanTimedOut, localWithStats, nearby.enabled,
+    ) { nearby, boards, timedOut, (local, stats), nearbyEnabled ->
         HomeUiState(
             device = device,
-            tab = local.tab,
             nearbyEnabled = nearbyEnabled,
             discoveryBlocked = nearby.blocked,
             isScanning = nearby.isScanning,
@@ -157,6 +169,9 @@ class HomeViewModel(
             importError = local.importError,
             joinLink = local.joinLink,
             pinPrompt = local.pinPrompt,
+            hostKind = local.hostKind,
+            hubStats = stats,
+            isOpeningSample = local.isOpeningSample,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(device = device))
 
@@ -171,7 +186,6 @@ class HomeViewModel(
 
     fun onAction(action: HomeAction) {
         when (action) {
-            is HomeAction.SelectTab -> local.update { it.copy(tab = action.tab) }
             HomeAction.EnableNearby -> viewModelScope.launch { nearby.enable() }
             HomeAction.ConfirmJoinLink -> confirmJoinLink()
             HomeAction.CancelJoinLink -> cancelJoinLink()
@@ -180,25 +194,31 @@ class HomeViewModel(
             HomeAction.CloseManualJoin -> local.update { it.copy(isManualJoinOpen = false, manualJoin = ManualJoinUi()) }
             is HomeAction.ManualAddressChanged -> local.update { it.copy(manualJoin = ManualJoinUi(input = action.input)) }
             HomeAction.SubmitManualAddress -> submitManualAddress()
-            HomeAction.OpenHostForm -> local.update { it.copy(hostForm = HostFormUi(name = defaultSessionName())) }
-            HomeAction.DismissHostForm -> local.update { it.copy(hostForm = null) }
+            HomeAction.OpenHostForm -> openHostSheet(HostKind.New)
+            HomeAction.DismissHostForm, HomeAction.DismissHostGameForm -> closeHostSheet()
             is HomeAction.HostNameChanged -> updateHostForm { it.copy(name = action.name, nameError = null) }
             is HomeAction.StudentsCanDrawChanged -> updateHostForm { it.copy(studentsCanDraw = action.enabled) }
-            is HomeAction.HostPinEnabledChanged -> updateHostForm { it.copy(pinEnabled = action.enabled, pin = "", pinError = null) }
+            is HomeAction.HostPinEnabledChanged -> updateHostForm {
+                it.copy(pinEnabled = action.enabled, pin = if (action.enabled) it.pin.ifEmpty { rollPin() } else "", pinError = null)
+            }
             is HomeAction.HostPinChanged -> updateHostForm { it.copy(pin = digits(action.pin), pinError = null) }
-            HomeAction.OpenHostGameForm -> local.update { it.copy(hostGameForm = HostGameFormUi()) }
-            HomeAction.DismissHostGameForm -> local.update { it.copy(hostGameForm = null) }
-            is HomeAction.HostGameNameChanged -> local.update { state ->
-                state.copy(hostGameForm = state.hostGameForm?.copy(name = action.name, nameError = null))
+            HomeAction.OpenHostGameForm -> openHostSheet(HostKind.Draw)
+            is HomeAction.HostGameNameChanged -> updateHostGameForm { it.copy(name = action.name, nameError = null) }
+            is HomeAction.HostGamePinEnabledChanged -> updateHostGameForm {
+                it.copy(pinEnabled = action.enabled, pin = if (action.enabled) it.pin.ifEmpty { rollPin() } else "", pinError = null)
             }
-            is HomeAction.HostGamePinEnabledChanged -> local.update { state ->
-                state.copy(hostGameForm = state.hostGameForm?.copy(pinEnabled = action.enabled, pin = if (action.enabled) state.hostGameForm.pin else "", pinError = null))
-            }
-            is HomeAction.HostGamePinChanged -> local.update { state ->
-                state.copy(hostGameForm = state.hostGameForm?.copy(pin = digits(action.pin), pinError = null))
-            }
+            is HomeAction.HostGamePinChanged -> updateHostGameForm { it.copy(pin = digits(action.pin), pinError = null) }
             HomeAction.SubmitHostGame -> submitHostGame()
-            HomeAction.OpenQuizSetup -> navigator.navigate(Route.QuizSetup)
+            HomeAction.OpenQuizSetup -> {
+                closeHostSheet()
+                navigator.navigate(Route.QuizSetup)
+            }
+            is HomeAction.SelectHostKind -> selectHostKind(action.kind)
+            is HomeAction.PickHostBoard -> board(action.boardId)?.let(::pickHostBoard)
+            HomeAction.RollHostPin -> rollHostPin()
+            HomeAction.OpenSample -> openSample()
+            HomeAction.OpenBoards -> navigator.navigate(Route.Boards)
+            HomeAction.OpenJoin -> navigator.navigate(Route.Join)
             is HomeAction.PromptPinChanged -> local.update { state ->
                 state.copy(pinPrompt = state.pinPrompt?.copy(pin = digits(action.pin)))
             }
@@ -224,8 +244,8 @@ class HomeViewModel(
             HomeAction.ConfirmDeleteBoard -> confirmDelete()
             HomeAction.DismissDeleteBoard -> local.update { it.copy(deleteConfirmation = null) }
             is HomeAction.HostFromBoard -> board(action.boardId)?.let { board ->
-                val name = board.title.value.take(TextLimits().sessionName).trim()
-                local.update { it.copy(hostForm = HostFormUi(name = name, boardId = board.id)) }
+                openHostSheet(HostKind.Saved)
+                pickHostBoard(board)
             }
             is HomeAction.ExportBoard -> viewModelScope.launch {
                 library.export(action.boardId)?.let { file -> local.update { it.copy(pendingExport = file) } }
@@ -266,7 +286,7 @@ class HomeViewModel(
         local.update { it.copy(isImporting = true, importError = null) }
         viewModelScope.launch {
             library.import(action.source)
-                .onSuccess { local.update { it.copy(isImporting = false, tab = HomeTab.MyBoards) } }
+                .onSuccess { local.update { it.copy(isImporting = false) } }
                 .onFailure { error ->
                     val reason = when (error) {
                         is BoardFileError.TooLarge -> ImportError.TooLarge
@@ -288,7 +308,7 @@ class HomeViewModel(
             joinSession(sessionId)
                 .onSuccess { session ->
                     setJoinStatus(sessionId, JoinStatus.Idle)
-                    navigator.navigate(routeFor(session))
+                    openSession(session)
                 }
                 .onFailure { error ->
                     if (needsPin(error, pinSent = false)) {
@@ -333,7 +353,7 @@ class HomeViewModel(
                     local.update {
                         it.copy(pinPrompt = null, joinLink = null, returnTo = null, isManualJoinOpen = false, manualJoin = ManualJoinUi())
                     }
-                    navigator.navigate(routeFor(session))
+                    openSession(session)
                 }
                 .onFailure { error ->
                     if (error is SessionError.PinRequired || (error as? SessionError.Rejected)?.reason == RejectReason.BAD_PIN) {
@@ -379,7 +399,7 @@ class HomeViewModel(
             joinByAddress(input)
                 .onSuccess { session ->
                     local.update { it.copy(isManualJoinOpen = false, manualJoin = ManualJoinUi()) }
-                    navigator.navigate(routeFor(session))
+                    openSession(session)
                 }
                 .onFailure { error ->
                     if (needsPin(error, pinSent = false)) {
@@ -418,8 +438,8 @@ class HomeViewModel(
         viewModelScope.launch {
             hostSession(form.name, form.studentsCanDraw, form.boardId, pin = form.pin.takeIf { form.pinEnabled })
                 .onSuccess { session ->
-                    local.update { it.copy(hostForm = null) }
-                    navigator.navigate(routeFor(session))
+                    closeHostSheet()
+                    openSession(session)
                 }
                 .onFailure { error ->
                     updateHostForm {
@@ -445,8 +465,8 @@ class HomeViewModel(
         viewModelScope.launch {
             hostGameUseCase(form.name, form.pin.takeIf { form.pinEnabled })
                 .onSuccess { session ->
-                    local.update { it.copy(hostGameForm = null) }
-                    navigator.navigate(routeFor(session))
+                    closeHostSheet()
+                    openSession(session)
                 }
                 .onFailure { error ->
                     local.update { state ->
@@ -461,6 +481,15 @@ class HomeViewModel(
                     }
                 }
         }
+    }
+
+    /**
+     * Opens a session that was just hosted or joined. From the Join screen it replaces Join, so
+     * Back from the session returns to Home and not to a stale list (design D2).
+     */
+    private fun openSession(session: Session) {
+        val route = routeFor(session)
+        if (navigator.current == Route.Join) navigator.replaceTop(route) else navigator.navigate(route)
     }
 
     private fun routeFor(session: Session): Route =
@@ -504,7 +533,7 @@ class HomeViewModel(
             joinByAddress(link.address.toString())
                 .onSuccess { session ->
                     local.update { it.copy(joinLink = null, returnTo = null) }
-                    navigator.navigate(routeFor(session))
+                    openSession(session)
                 }
                 .onFailure { error ->
                     if (needsPin(error, pinSent = false)) {
@@ -525,6 +554,81 @@ class HomeViewModel(
 
     private fun defaultSessionName() = "My class"
 
+    // ---- The single Host sheet (design D5, D6) ----
+
+    /** Opens the sheet on [kind]. Both forms are filled so switching kind keeps what was typed. */
+    private fun openHostSheet(kind: HostKind) {
+        local.update {
+            it.copy(
+                hostKind = kind,
+                hostForm = it.hostForm ?: HostFormUi(name = defaultSessionName()),
+                hostGameForm = it.hostGameForm ?: HostGameFormUi(),
+            )
+        }
+        if (kind == HostKind.Saved && local.value.hostForm?.boardId == null) newestBoard()?.let(::pickHostBoard)
+    }
+
+    private fun closeHostSheet() = local.update { it.copy(hostKind = null, hostForm = null, hostGameForm = null) }
+
+    private fun selectHostKind(kind: HostKind) {
+        if (local.value.hostKind == null) return
+        val leavingSaved = local.value.hostKind == HostKind.Saved && kind == HostKind.New
+        local.update { it.copy(hostKind = kind) }
+        when {
+            kind == HostKind.Saved && local.value.hostForm?.boardId == null -> newestBoard()?.let(::pickHostBoard)
+            // New hosts a new board: drop the picked one, and its title if the user kept it.
+            leavingSaved -> updateHostForm { form ->
+                val pickedTitle = form.boardId?.let(::board)?.let(::sessionNameFor)
+                form.copy(boardId = null, name = if (form.name == pickedTitle) defaultSessionName() else form.name)
+            }
+        }
+    }
+
+    private fun pickHostBoard(board: BoardSummary) =
+        updateHostForm { it.copy(boardId = board.id, name = sessionNameFor(board), nameError = null) }
+
+    private fun sessionNameFor(board: BoardSummary) = board.title.value.take(TextLimits().sessionName).trim()
+
+    private fun newestBoard(): BoardSummary? = state.value.boards.maxByOrNull { it.editedAtEpochMillis }
+
+    private fun rollHostPin() {
+        val pin = rollPin()
+        if (local.value.hostKind == HostKind.Draw) {
+            updateHostGameForm { it.copy(pinEnabled = true, pin = pin, pinError = null) }
+        } else {
+            updateHostForm { it.copy(pinEnabled = true, pin = pin, pinError = null) }
+        }
+    }
+
+    /** 4 random digits, leading zeros kept. */
+    private fun rollPin(): String = pinRandom().mod(10_000).toString().padStart(SessionPin.MIN_LENGTH, '0')
+
+    private fun updateHostGameForm(transform: (HostGameFormUi) -> HostGameFormUi) =
+        local.update { state -> state.copy(hostGameForm = state.hostGameForm?.let(transform)) }
+
+    // ---- Sample board (design D8) ----
+
+    private fun openSample() {
+        val read = sampleBoard ?: return
+        if (local.value.isOpeningSample) return
+        local.update { it.copy(isOpeningSample = true, importError = null) }
+        viewModelScope.launch {
+            val bytes = runCatching { read() }.getOrNull()
+            val result = if (bytes == null) Result.failure(IllegalStateException("sample missing")) else library.import(BytesSource(bytes))
+            result
+                .onSuccess { id ->
+                    local.update { it.copy(isOpeningSample = false) }
+                    navigator.navigate(Route.Board(id, sessionId = null))
+                }
+                .onFailure { local.update { it.copy(isOpeningSample = false, importError = ImportError.Unreadable) } }
+        }
+    }
+
+    private class BytesSource(private val bytes: ByteArray) : BoardFileSource {
+        override val sizeBytes: Long get() = bytes.size.toLong()
+        override suspend fun readBytes(): ByteArray = bytes
+    }
+
     private fun setJoinStatus(id: SessionId, status: JoinStatus) =
         local.update { it.copy(joinStatus = it.joinStatus + (id to status), joinFailure = it.joinFailure - id) }
 
@@ -534,3 +638,7 @@ class HomeViewModel(
     private fun updateHostForm(transform: (HostFormUi) -> HostFormUi) =
         local.update { state -> state.copy(hostForm = state.hostForm?.let(transform)) }
 }
+
+/** A secure random int for the PIN dice: [Uuid.random] uses the platform's secure generator. */
+@OptIn(ExperimentalUuidApi::class)
+private fun securePinRandom(): Int = Uuid.random().toLongs { high, _ -> high }.toInt()

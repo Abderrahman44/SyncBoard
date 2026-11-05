@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,10 +66,12 @@ internal fun BoardCardMenu(board: BoardSummary, onAction: (HomeAction) -> Unit) 
         SbIconButton(SbIcons.More, "More actions for ${board.title.value}", { open = true }, size = size)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = SyncBoardTheme.colors.surface) {
             fun pick(action: HomeAction): () -> Unit = { open = false; onAction(action) }
+            // Host first, as in screen 03; Delete sits apart under a divider.
+            LibraryMenuItem("Host from this board", SbIcons.Broadcast, pick(HomeAction.HostFromBoard(board.id)))
             LibraryMenuItem("Rename", SbIcons.Text, pick(HomeAction.RenameBoard(board.id)))
             LibraryMenuItem("Duplicate", SbIcons.Copy, pick(HomeAction.DuplicateBoard(board.id)))
             LibraryMenuItem("Export", SbIcons.Share, pick(HomeAction.ExportBoard(board.id)))
-            LibraryMenuItem("Host from this board", SbIcons.Broadcast, pick(HomeAction.HostFromBoard(board.id)))
+            HorizontalDivider(Modifier.padding(horizontal = SyncBoardTheme.spacing.sm), color = SyncBoardTheme.colors.outlineVariant)
             LibraryMenuItem("Delete", SbIcons.Delete, pick(HomeAction.RequestDeleteBoard(board.id)), destructive = true)
         }
     }

@@ -1,5 +1,8 @@
 package org.abdat.syncboard.quiz.ui
 
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +66,8 @@ fun QuizLobbyScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val spacing = SyncBoardTheme.spacing
+    // System back, the iOS edge swipe and Esc do what the Back button does (app-screens spec).
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), onBackCompleted = onBack)
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),

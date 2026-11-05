@@ -158,29 +158,35 @@ val LightColors = SyncBoardColors(
     isDark = false,
 )
 
+/**
+ * Dark Blocks palette (redesign-home-blocks D3): a near-black page, light outlines and a solid warm grey
+ * offset shadow, so blocks keep their depth on a dark page. Accent and primary fills are bright with ink text.
+ * Canvas, grid, ink and presence keep their earlier dark values (the board look is unchanged).
+ * Mirrored in the spec HTML's `SyncBoardColors dark mirror` block.
+ */
 val DarkColors = SyncBoardColors(
-    primary = Color(0xFF7FC8A0),
-    onPrimary = Color(0xFF0D2A1C),
-    primaryContainer = Color(0xFF1F3D2E),
-    onPrimaryContainer = Color(0xFFCDEBD9),
-    chrome = Color(0xFF111418),
-    surface = Color(0xFF1B1F24),
-    surfaceVariant = Color(0xFF232830),
-    onSurface = Color(0xFFE6E9ED),
-    onSurfaceMuted = Color(0xFF9AA4B2),
-    // Placeholder dark values for the Blocks slots until the dark Blocks palette (redesign R9).
-    outline = Color(0xFFE6E9ED),
-    outlineVariant = Color(0xFF343B45),
-    shadow = Color(0xFF000000),
+    // A lighter violet with ink text: it must work as a fill (ink 6.4:1) and as an icon color on dark (5.8:1).
+    primary = Color(0xFF9D87FF),
+    onPrimary = Color(0xFF141414),
+    primaryContainer = Color(0xFF2B2260),
+    onPrimaryContainer = Color(0xFFD6CCFF),
+    chrome = Color(0xFF121212),
+    surface = Color(0xFF1E1E1E),
+    surfaceVariant = Color(0xFF2A2A2A),
+    onSurface = Color(0xFFF4F1EA),
+    onSurfaceMuted = Color(0xFFB5B0A6),
+    outline = Color(0xFFF4F1EA),
+    outlineVariant = Color(0xFF3A3A3A),
+    shadow = Color(0xFF57534B),
     accentLive = BlocksCoral,
     accentGame = BlocksSun,
     accentQuiz = BlocksTeal,
     accentAi = BlocksSky,
     onAccent = BlocksInk,
-    inverseSurface = BlocksInk,
+    inverseSurface = Color(0xFF0B0B0B),
     onInverseSurface = Color(0xFFFFFFFF),
     onInverseMuted = Color(0xFFB9B9B9),
-    disabledOutline = Color(0xFFB8B2A4),
+    disabledOutline = Color(0xFF5E5A52),
     onDisabled = Color(0xFF8A8579),
     quizAnswers = QuizAnswerFills,
     podium = persistentListOf(BlocksSun, Color(0xFFF4F1EA), BlocksCoral),
@@ -198,7 +204,7 @@ val DarkColors = SyncBoardColors(
     onErrorContainer = Color(0xFFF97066),
     infoContainer = Color(0xFF15294A),
     onInfoContainer = Color(0xFF6AA8F7),
-    scrim = Color(0x8F000000),
+    scrim = Color(0x99000000),
     ink = InkPalette(
         // "Black" ink stays readable on a dark board; the stored value is still InkColor.Black.
         black = Color(0xFFF3F4F6),

@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.kernel.ThemeMode
 import org.abdat.syncboard.session.application.SettingsStore
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.storage.SyncBoardDatabase
@@ -57,9 +58,19 @@ class SqlDelightSettingsStore(
         withContext(io) { db.settingQueries.put(NEARBY_ENABLED, if (enabled) "1" else "0") }
     }
 
+    override val themeMode: StateFlow<ThemeMode> = db.settingQueries.get(THEME_MODE).asFlow()
+        .mapToOneOrNull(io)
+        .map(ThemeMode::parse)
+        .stateIn(scope, SharingStarted.Eagerly, ThemeMode.System)
+
+    override suspend fun setThemeMode(mode: ThemeMode) {
+        withContext(io) { db.settingQueries.put(THEME_MODE, mode.name) }
+    }
+
     private companion object {
         const val PEER_ID = "session.peerId"
         const val DISPLAY_NAME = "session.displayName"
         const val NEARBY_ENABLED = "discovery.nearbyEnabled"
+        const val THEME_MODE = "app.themeMode"
     }
 }

@@ -12,6 +12,12 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.vectorResource
 import syncboard.shared.generated.resources.Res
 import syncboard.shared.generated.resources.ic_add
+import syncboard.shared.generated.resources.ic_backspace
+import syncboard.shared.generated.resources.ic_theme_auto
+import syncboard.shared.generated.resources.ic_sun
+import syncboard.shared.generated.resources.ic_sparkle
+import syncboard.shared.generated.resources.ic_moon
+import syncboard.shared.generated.resources.ic_bolt
 import syncboard.shared.generated.resources.ic_arrow
 import syncboard.shared.generated.resources.ic_back
 import syncboard.shared.generated.resources.ic_broadcast
@@ -126,6 +132,16 @@ object SbIcons {
     val Warning: DrawableResource get() = Res.drawable.ic_warning
     val Wifi: DrawableResource get() = Res.drawable.ic_wifi
     val WifiOff: DrawableResource get() = Res.drawable.ic_wifi_off
+    /** The PIN keypad's delete-last-digit key. */
+    val Backspace: DrawableResource get() = Res.drawable.ic_backspace
+    /** Quiz tile. */
+    val Bolt: DrawableResource get() = Res.drawable.ic_bolt
+    /** Connect AI tile. */
+    val Sparkle: DrawableResource get() = Res.drawable.ic_sparkle
+    /** Theme block: Light, Dark and System (half-filled circle). */
+    val Sun: DrawableResource get() = Res.drawable.ic_sun
+    val Moon: DrawableResource get() = Res.drawable.ic_moon
+    val ThemeAuto: DrawableResource get() = Res.drawable.ic_theme_auto
 }
 
 @Composable

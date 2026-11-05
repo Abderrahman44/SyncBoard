@@ -68,10 +68,27 @@ import org.abdat.syncboard.grapher.application.ParseExpressionUseCase
 import org.abdat.syncboard.grapher.presentation.GrapherAction
 import org.abdat.syncboard.grapher.presentation.GrapherViewModel
 import org.abdat.syncboard.home.presentation.HomeAction
-import org.abdat.syncboard.home.presentation.HomeTab
 import org.abdat.syncboard.home.presentation.HomeViewModel
 import org.abdat.syncboard.home.presentation.LibraryUseCases
+import org.abdat.syncboard.assistant.presentation.AssistantUiState
+import org.abdat.syncboard.assistant.ui.ConnectAiScreenContent
+import org.abdat.syncboard.home.ui.BoardsScreen
 import org.abdat.syncboard.home.ui.HomeScreen
+import org.abdat.syncboard.home.presentation.HostKind
+import org.abdat.syncboard.home.presentation.JoinLinkPhase
+import org.abdat.syncboard.home.presentation.JoinLinkUi
+import org.abdat.syncboard.home.presentation.JoinTarget
+import org.abdat.syncboard.home.presentation.PinPromptUi
+import org.abdat.syncboard.home.ui.HomeScreenContent
+import org.abdat.syncboard.home.ui.JoinLinkDialogContent
+import org.abdat.syncboard.home.ui.PinPromptFullScreen
+import org.abdat.syncboard.home.ui.QuickFind
+import org.abdat.syncboard.home.ui.sampleFirstLaunchState
+import org.abdat.syncboard.home.ui.sampleHomeStatePopulated
+import org.abdat.syncboard.home.ui.sampleHostSheetState
+import org.abdat.syncboard.kernel.HostAddress
+import org.abdat.syncboard.kernel.ThemeMode
+import org.abdat.syncboard.home.ui.JoinScreen
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.Point
 import org.abdat.syncboard.kernel.SessionId
@@ -133,16 +150,61 @@ class ScreenshotTest {
         for (dark in listOf(false, true)) {
             val theme = if (dark) "dark" else "light"
             val phone = Graph().homeViewModel()
-            snapshot("home-compact-nearby-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreen(phone) } }
-            phone.onAction(HomeAction.SelectTab(HomeTab.MyBoards))
-            snapshot("home-compact-boards-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreen(phone) } }
+            snapshot("home-compact-hub-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreen(phone) } }
+            snapshot("home-compact-boards-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { BoardsScreen(phone, onBack = {}) } }
+            snapshot("home-compact-join-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { JoinScreen(phone, onBack = {}) } }
+            snapshot("home-compact-connect-ai-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { ConnectAiScreenContent(AssistantUiState()) } }
             phone.onAction(HomeAction.OpenHostForm)
             snapshot("home-compact-host-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreen(phone) } }
 
-            val desktop = Graph().homeViewModel().apply { onAction(HomeAction.SelectTab(HomeTab.MyBoards)) }
-            snapshot("home-expanded-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreen(desktop) } }
+            val desktop = Graph().homeViewModel()
+            snapshot("home-expanded-hub-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreen(desktop, onConnectAi = {}) } }
+            snapshot("home-expanded-boards-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { BoardsScreen(desktop, onBack = {}) } }
+            snapshot("home-expanded-join-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { JoinScreen(desktop, onBack = {}) } }
+            // Connect AI is an overlay route: Home stays drawn behind the side panel.
+            snapshot("home-expanded-connect-ai-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) {
+                    HomeScreen(desktop, onConnectAi = {})
+                    ConnectAiScreenContent(AssistantUiState())
+                }
+            }
             desktop.onAction(HomeAction.OpenHostForm)
             snapshot("home-expanded-host-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreen(desktop) } }
+        }
+    }
+
+    /** The redesign-home-blocks states that need fixed sample data rather than a live view model. */
+    @Test
+    fun `home redesign states`() {
+        for (dark in listOf(false, true)) {
+            val theme = if (dark) "dark" else "light"
+            val first = sampleFirstLaunchState()
+            snapshot("home-compact-first-launch-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreenContent(first) } }
+            snapshot("home-expanded-first-launch-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreenContent(first) } }
+            val hub = sampleHomeStatePopulated()
+            val mode = if (dark) ThemeMode.Dark else ThemeMode.Light
+            snapshot("home-compact-hub-sample-$theme", 390, 844, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreenContent(hub, themeMode = mode, onThemeModeChange = {}) }
+            }
+            snapshot("home-expanded-hub-sample-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreenContent(hub, onConnectAi = {}, themeMode = mode, onThemeModeChange = {}) }
+            }
+            for (kind in HostKind.entries) {
+                val name = kind.name.lowercase()
+                snapshot("home-compact-host-$name-$theme", 390, 844, 2f) {
+                    SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreenContent(sampleHostSheetState(kind, pinEnabled = true)) }
+                }
+            }
+            snapshot("home-compact-quick-find-$theme", 390, 844, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { QuickFind(hub, "o", {}, {}, {}, LayoutMode.Compact) }
+            }
+            val prompt = PinPromptUi(JoinTarget.Nearby(SessionId("sess-1")), "Physics 2B", pin = "4821")
+            snapshot("home-compact-pin-four-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { PinPromptFullScreen(prompt) } }
+            snapshot("home-compact-pin-wrong-$theme", 390, 844, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { PinPromptFullScreen(prompt.copy(pin = "", wrongPin = true)) }
+            }
+            val link = JoinLinkUi(HostAddress("192.168.1.24", 8080), JoinLinkPhase.Ready("Physics 2B", 23))
+            snapshot("home-compact-join-link-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { JoinLinkDialogContent(link) } }
         }
     }
 

@@ -2,6 +2,7 @@ package org.abdat.syncboard.session.application
 
 import kotlinx.coroutines.flow.StateFlow
 import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.kernel.ThemeMode
 import org.abdat.syncboard.session.domain.DisplayName
 
 /** Small per-install settings kept on the device. */
@@ -21,4 +22,9 @@ interface SettingsStore {
     val nearbyEnabled: StateFlow<Boolean>
 
     suspend fun setNearbyEnabled(enabled: Boolean)
+
+    /** System, Light or Dark (theme-mode spec); System until the user picks another. */
+    val themeMode: StateFlow<ThemeMode>
+
+    suspend fun setThemeMode(mode: ThemeMode)
 }

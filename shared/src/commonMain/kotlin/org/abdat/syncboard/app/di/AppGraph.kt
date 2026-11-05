@@ -8,7 +8,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import org.abdat.syncboard.kernel.ThemeMode
+import org.abdat.syncboard.home.presentation.HubStats
+import syncboard.shared.generated.resources.Res
 import org.abdat.syncboard.assistant.application.ActiveBoard
 import org.abdat.syncboard.assistant.application.AiEditJournal
 import org.abdat.syncboard.assistant.application.AiGuard
@@ -69,7 +74,6 @@ import org.abdat.syncboard.board.application.ObserveBoardsUseCase
 import org.abdat.syncboard.board.application.RenameBoardUseCase
 import org.abdat.syncboard.board.application.ReorderItemUseCase
 import org.abdat.syncboard.board.application.UpdateItemUseCase
-import org.abdat.syncboard.board.data.DemoSeeder
 import org.abdat.syncboard.board.data.JsonBoardFileCodec
 import org.abdat.syncboard.board.data.PlatformImageProcessor
 import org.abdat.syncboard.board.data.PlatformSoundPlayer
@@ -171,6 +175,13 @@ class AppGraph(
     private val discovery: DiscoveryRepository = if (useFakeLan) FakeDiscoveryRepository() else mdnsDiscovery
     private val nearbyPreference = if (useFakeLan) NearbyPreferenceUseCases.AlwaysOn else NearbyPreferenceUseCases(settings)
 
+    /** The saved System / Light / Dark choice (theme-mode spec); App.kt resolves it to a palette. */
+    val themeMode: StateFlow<ThemeMode> get() = settings.themeMode
+
+    fun setThemeMode(mode: ThemeMode) {
+        appScope.launch { settings.setThemeMode(mode) }
+    }
+
     private fun lanSessions(platform: PlatformServices): LanSessionRepository {
         return LanSessionRepository(
             devices = devices,
@@ -223,11 +234,10 @@ class AppGraph(
     /** Unused images and sounds go at start and after a board is deleted, never while one is open. */
     private val collectAssets = CollectUnusedAssetsUseCase(boards, library, assets, decks = gameDecks)
 
+    // No demo boards are seeded: a fresh install starts on the first launch screen, which offers the
+    // bundled sample board instead (redesign-home-blocks D9).
     init {
-        appScope.launch {
-            DemoSeeder(database, now).seedOnce()
-            collectAssets()
-        }
+        appScope.launch { collectAssets() }
     }
 
     // Domain layer
@@ -320,7 +330,14 @@ class AppGraph(
         deepLinks = DeepLinkInbox.links,
         onDeepLinkHandled = DeepLinkInbox::consume,
         hostGame = hostGameUseCase,
+        hubStats = hubStats(),
+        sampleBoard = { Res.readBytes(SAMPLE_BOARD) },
     )
+
+    /** Status lines of the hub tiles (redesign-home-blocks D2); AI state only where the assistant exists. */
+    private fun hubStats() = combine(gameDecks.observeDecks(), quizBanks.observeBanks(), assistantSettings.mcp) { decks, banks, mcp ->
+        HubStats(decks = decks.size, banks = banks.size, aiOn = if (hasAssistant) mcp.enabled else null)
+    }
 
     fun boardViewModel(route: Route.Board) = BoardViewModel(route, boardUseCases, navigator)
 
@@ -396,3 +413,7 @@ class AppGraph(
         }
     }
 }
+
+/** The bundled first-launch sample (redesign-home-blocks D8), opened through the normal import. */
+internal const val SAMPLE_BOARD = "files/samples/kinematics.syncboard"
+

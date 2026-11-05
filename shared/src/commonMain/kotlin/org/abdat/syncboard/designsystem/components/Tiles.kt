@@ -66,7 +66,8 @@ fun tileLabelSize(
  * An accent block with a white icon block in the corner, a label at the bottom and an optional
  * [status] line. The grid that holds it gives it 1–3 columns ([span]); a wider tile has room for a
  * larger label. The label steps down from 12 to 10sp until every word fits (see [tileLabelSize]).
- * Text is [SyncBoardColors.onAccent] on accent fills and `onPrimary` on [SyncBoardColors.primary].
+ * Text is [SyncBoardColors.onAccent] on accent fills, `onPrimary` on [SyncBoardColors.primary] and
+ * `onSurface` on surface fills, so a white tile stays readable in the dark theme.
  */
 @Composable
 fun SbTile(
@@ -81,7 +82,11 @@ fun SbTile(
     val colors = SyncBoardTheme.colors
     val type = SyncBoardTheme.typography
     val interaction = remember { MutableInteractionSource() }
-    val content = if (fill == colors.primary) colors.onPrimary else colors.onAccent
+    val content = when (fill) {
+        colors.primary -> colors.onPrimary
+        colors.surface, colors.surfaceVariant, colors.chrome -> colors.onSurface
+        else -> colors.onAccent
+    }
     val measurer = rememberTextMeasurer()
     val sizes = if (span >= 2) listOf(14.sp) + TileLabelSizes else TileLabelSizes
     Box(

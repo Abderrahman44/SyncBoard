@@ -1,6 +1,20 @@
 package org.abdat.syncboard.assistant.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import org.abdat.syncboard.designsystem.adaptive.LocalLayoutMode
+import org.abdat.syncboard.designsystem.components.SbTopBar
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +41,6 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
@@ -63,15 +76,18 @@ import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
 import org.abdat.syncboard.designsystem.theme.Elevation
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 
-/** The Connect AI panel over Home (app-screens spec "Connect AI panel"); desktop only. */
+/**
+ * The Connect AI destination (app-screens spec "Connect AI panel"); desktop only. On Expanded it
+ * is a 420dp side panel over the route below it, which stays visible behind a scrim; on Compact
+ * it is a full screen with a Back block. Back, Esc, the scrim and the close button all call [onClose].
+ */
 @Composable
-fun ConnectAiPanel(viewModel: AssistantSettingsViewModel, onClose: () -> Unit) {
+fun ConnectAiScreen(viewModel: AssistantSettingsViewModel, onClose: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // The token is shown once: closing the panel forgets it.
     DisposableEffect(viewModel) { onDispose { viewModel.onAction(AssistantAction.Closed) } }
-    Dialog(onDismissRequest = onClose) {
-        ConnectAiPanelContent(state, viewModel::onAction, onClose)
-    }
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), onBackCompleted = onClose)
+    ConnectAiScreenContent(state, viewModel::onAction, onClose)
     state.confirmRegenerate?.let { inUse ->
         AlertDialog(
             onDismissRequest = { viewModel.onAction(AssistantAction.CancelRegenerate) },
@@ -85,71 +101,128 @@ fun ConnectAiPanel(viewModel: AssistantSettingsViewModel, onClose: () -> Unit) {
     }
 }
 
+/** Stateless layout of [ConnectAiScreen], for previews and screenshots. */
 @Composable
-fun ConnectAiPanelContent(state: AssistantUiState, onAction: (AssistantAction) -> Unit = {}, onClose: () -> Unit = {}) {
+fun ConnectAiScreenContent(state: AssistantUiState, onAction: (AssistantAction) -> Unit = {}, onClose: () -> Unit = {}) {
+    val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    when (LocalLayoutMode.current) {
+        LayoutMode.Expanded -> Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(colors.scrim)
+                    .clickable(interactionSource = null, indication = null, onClickLabel = "Close Connect AI", onClick = onClose),
+            )
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(ConnectAiPanelWidth)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
+                    .padding(spacing.lg),
+            ) {
+                ConnectAiPanelContent(state, onAction, onClose, Modifier.fillMaxSize())
+            }
+        }
+        LayoutMode.Compact -> Column(
+            Modifier
+                .fillMaxSize()
+                .background(colors.chrome)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .imePadding(),
+        ) {
+            SbTopBar(
+                "Connect AI",
+                Modifier.padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                onBack = onClose,
+            )
+            ConnectAiBody(state, onAction, Modifier.weight(1f).padding(horizontal = spacing.screenHorizontal))
+        }
+    }
+}
+
+private val ConnectAiPanelWidth = 420.dp
+
+@Composable
+fun ConnectAiPanelContent(
+    state: AssistantUiState,
+    onAction: (AssistantAction) -> Unit = {},
+    onClose: () -> Unit = {},
+    modifier: Modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+) {
+    val spacing = SyncBoardTheme.spacing
+    FloatingSurface(modifier, shape = SyncBoardTheme.shapes.xl, level = Elevation.Modal) {
+        Column(Modifier.padding(top = spacing.dialogPadding, start = spacing.dialogPadding, end = spacing.dialogPadding)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Connect AI", style = SyncBoardTheme.typography.title, modifier = Modifier.weight(1f))
+                SbIconButton(SbIcons.Close, "Close", onClose, size = 36.dp)
+            }
+            ConnectAiBody(state, onAction, Modifier.weight(1f, fill = false))
+        }
+    }
+}
+
+/** Everything below the title: the same on the side panel and the Compact screen. */
+@Composable
+private fun ConnectAiBody(state: AssistantUiState, onAction: (AssistantAction) -> Unit, modifier: Modifier = Modifier) {
     val colors = SyncBoardTheme.colors
     val spacing = SyncBoardTheme.spacing
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     val copy = { text: String -> scope.launch { clipboard.setClipEntry(plainTextClipEntry(text)) }; Unit }
-    FloatingSurface(Modifier.widthIn(max = 560.dp).fillMaxWidth(), shape = SyncBoardTheme.shapes.xl, level = Elevation.Modal) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(spacing.dialogPadding), verticalArrangement = Arrangement.spacedBy(spacing.lg)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Connect AI", style = SyncBoardTheme.typography.title, modifier = Modifier.weight(1f))
-                SbIconButton(SbIcons.Close, "Close", onClose, size = 36.dp)
-            }
-            Text(
-                "Let an AI agent on this computer read and add to the open board. The agent's own app provides the AI; " +
-                    "SyncBoard sends nothing to the internet.",
-                style = SyncBoardTheme.typography.bodySmall,
-                color = colors.onSurfaceMuted,
-            )
-            SwitchRow(
-                "Let AI agents on this computer edit boards",
-                "Only programs on this computer that have the token can connect.",
-                state.enabled,
-                { onAction(AssistantAction.SetEnabled(it)) },
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(spacing.itemGap), verticalAlignment = Alignment.Top) {
-                Column(Modifier.width(120.dp), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                    Text("Port", style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted)
-                    SbTextField(
-                        value = state.portText,
-                        onValueChange = { if (state.canEditPort) onAction(AssistantAction.ChangePort(it)) },
-                        isError = state.portError != null,
-                        mono = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
-                }
-                Column(Modifier.weight(1f).padding(top = spacing.xl), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                    ServerStatus(state.server)
-                    if (state.server is McpServerState.Running) Activity(state.lastClient, state.lastCall, state.rejections)
-                }
-            }
-            state.portError?.let { FieldError(it) }
-            if (!state.canEditPort) {
-                Text("Turn the switch off to change the port.", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
-            }
-            TokenArea(state, onAction, copy)
-            if (state.canManageClients) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
-                    Text("Clients", style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted, modifier = Modifier.weight(1f))
-                    SbButton("Check clients", { onAction(AssistantAction.CheckClients) }, style = ButtonStyle.Secondary, icon = SbIcons.Search, loading = state.checking)
-                }
-            }
-            if (state.bridgeAvailable) {
-                SwitchRow(
-                    "Start with the agent (bridge)",
-                    "The agent starts SyncBoard's bridge itself, so it connects even if SyncBoard opens later.",
-                    state.useBridge,
-                    { onAction(AssistantAction.SetBridge(it)) },
+    Column(modifier.verticalScroll(rememberScrollState()).padding(vertical = spacing.lg), verticalArrangement = Arrangement.spacedBy(spacing.lg)) {
+        Text(
+            "Let an AI agent on this computer read and add to the open board. The agent's own app provides the AI; " +
+                "SyncBoard sends nothing to the internet.",
+            style = SyncBoardTheme.typography.bodySmall,
+            color = colors.onSurfaceMuted,
+        )
+        SwitchRow(
+            "Let AI agents on this computer edit boards",
+            "Only programs on this computer that have the token can connect.",
+            state.enabled,
+            { onAction(AssistantAction.SetEnabled(it)) },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing.itemGap), verticalAlignment = Alignment.Top) {
+            Column(Modifier.width(120.dp), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                Text("Port", style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted)
+                SbTextField(
+                    value = state.portText,
+                    onValueChange = { if (state.canEditPort) onAction(AssistantAction.ChangePort(it)) },
+                    isError = state.portError != null,
+                    mono = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
             }
-            SegmentedTabs(AiClient.entries.toImmutableList(), state.client, { onAction(AssistantAction.SelectClient(it)) }, { it.label }, Modifier.fillMaxWidth(), fill = true)
-            if (state.canManageClients) ClientArea(state, onAction)
-            Text(state.client.where, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted)
-            Snippet(state.snippet, copy)
+            Column(Modifier.weight(1f).padding(top = spacing.xl), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                ServerStatus(state.server)
+                if (state.server is McpServerState.Running) Activity(state.lastClient, state.lastCall, state.rejections)
+            }
         }
+        state.portError?.let { FieldError(it) }
+        if (!state.canEditPort) {
+            Text("Turn the switch off to change the port.", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
+        }
+        TokenArea(state, onAction, copy)
+        if (state.canManageClients) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
+                Text("Clients", style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted, modifier = Modifier.weight(1f))
+                SbButton("Check clients", { onAction(AssistantAction.CheckClients) }, style = ButtonStyle.Secondary, icon = SbIcons.Search, loading = state.checking)
+            }
+        }
+        if (state.bridgeAvailable) {
+            SwitchRow(
+                "Start with the agent (bridge)",
+                "The agent starts SyncBoard's bridge itself, so it connects even if SyncBoard opens later.",
+                state.useBridge,
+                { onAction(AssistantAction.SetBridge(it)) },
+            )
+        }
+        SegmentedTabs(AiClient.entries.toImmutableList(), state.client, { onAction(AssistantAction.SelectClient(it)) }, { it.label }, Modifier.fillMaxWidth(), fill = true)
+        if (state.canManageClients) ClientArea(state, onAction)
+        Text(state.client.where, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted)
+        Snippet(state.snippet, copy)
     }
 }
 

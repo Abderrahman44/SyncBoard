@@ -1,6 +1,17 @@
 package org.abdat.syncboard.designsystem.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -63,87 +74,191 @@ internal sealed interface PinInput {
     data object Backspace : PinInput
 }
 
-/** The value after an input, and whether that input just filled the last slot. */
-internal data class PinStep(val value: String, val complete: Boolean)
-
 /** [PinInput.Digit] for an ASCII digit code point, or null for any other character. */
 internal fun pinDigitOf(codePoint: Int): PinInput.Digit? =
     if (codePoint in '0'.code..'9'.code) PinInput.Digit(codePoint.toChar()) else null
 
+/** PINs are 4 to 6 digits (session-pin spec). */
+const val PinMinLength = 4
+const val PinMaxLength = 6
+
 /**
- * The pure input logic of [PinKeypad]. A digit is appended until [length] digits are entered
- * (further digits are ignored), Backspace removes the last digit, and [PinStep.complete] is true
- * only for the input that reaches [length], so `onComplete` fires once per fill.
+ * The pure input logic of [PinKeypad]: a digit is appended until [max] digits are entered (further
+ * digits are ignored) and Backspace removes the last digit. Nothing submits by itself, because the
+ * student cannot know whether the PIN has 4, 5 or 6 digits (redesign-home-blocks D7).
  */
-internal fun pinStep(value: String, input: PinInput, length: Int = PinLength): PinStep = when (input) {
-    is PinInput.Digit ->
-        if (value.length >= length) PinStep(value, complete = false)
-        else (value + input.char).let { PinStep(it, complete = it.length == length) }
-    PinInput.Backspace -> PinStep(value.dropLast(1), complete = false)
+internal fun pinStep(value: String, input: PinInput, max: Int = PinMaxLength): String = when (input) {
+    is PinInput.Digit -> if (value.length >= max) value else value + input.char
+    PinInput.Backspace -> value.dropLast(1)
 }
 
-private const val PinLength = 4
+/** How one PIN slot is drawn. */
+enum class PinSlotState {
+    /** Holds a typed digit: a sun block. */
+    Filled,
+    /** The next digit goes here: violet outline. */
+    Active,
+    /** Required but not reached yet. */
+    Empty,
+    /** A 5th or 6th digit the student may type: dashed, no shadow. */
+    Optional,
+}
+
+data class PinSlot(val digit: Char?, val state: PinSlotState)
 
 /**
- * Four sun slots over a 3×4 keypad. Hardware digits and Backspace work too: the keypad takes
- * focus when it first appears on pointer devices. [error], when set, turns the slots red.
+ * The slots for [value]: always [min] of them, plus one dashed optional slot after the last digit
+ * once [min] digits are typed, up to [max]. `""` → 4 slots; `"4821"` → 4 filled + 1 optional;
+ * six digits → 6 filled.
+ */
+fun pinSlotsOf(value: String, min: Int = PinMinLength, max: Int = PinMaxLength): List<PinSlot> {
+    val count = if (value.length < min) min else minOf(value.length + 1, max)
+    return List(count) { i ->
+        when {
+            i < value.length -> PinSlot(value[i], PinSlotState.Filled)
+            i == value.length -> PinSlot(null, if (i < min) PinSlotState.Active else PinSlotState.Optional)
+            else -> PinSlot(null, PinSlotState.Empty)
+        }
+    }
+}
+
+/**
+ * The row of PIN slots for [value] (see [pinSlotsOf]). A newly typed digit pops; a new [error]
+ * shakes the row and turns the filled slots' outline red. Both are skipped with reduced motion.
+ * [masked] shows dots instead of digits.
+ */
+@Composable
+fun PinSlots(value: String, modifier: Modifier = Modifier, error: Boolean = false, masked: Boolean = false) {
+    val colors = SyncBoardTheme.colors
+    val motion = SyncBoardTheme.motion
+    val slots = pinSlotsOf(value)
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(error) {
+        if (error && !motion.reduceMotion) {
+            for (x in listOf(-10f, 10f, -6f, 6f, 0f)) shake.animateTo(x, tween(40))
+        }
+    }
+    // Slots shrink a little when the 5th and 6th appear, so six still fit a 360dp phone.
+    val width = if (slots.size > PinMinLength) 44.dp else 52.dp
+    Row(
+        modifier
+            .graphicsLayer { translationX = shake.value * density }
+            .semantics { contentDescription = "PIN, ${value.length} of $PinMinLength to $PinMaxLength digits entered" },
+        horizontalArrangement = Arrangement.spacedBy(SyncBoardTheme.spacing.blockGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        slots.forEach { slot ->
+            val pop = remember { Animatable(1f) }
+            LaunchedEffect(slot.digit) {
+                if (slot.digit != null && !motion.reduceMotion) {
+                    pop.snapTo(1.12f)
+                    pop.animateTo(1f, tween(motion.pressMillis))
+                }
+            }
+            val shape = SyncBoardTheme.shapes.md
+            val look = when (slot.state) {
+                PinSlotState.Filled -> Modifier.block(
+                    shape,
+                    fill = colors.accentGame,
+                    shadowColor = if (error) colors.error else Color.Unspecified,
+                    outlineColor = if (error) colors.error else Color.Unspecified,
+                )
+                PinSlotState.Active -> Modifier
+                    .padding(end = BlockShadow, bottom = BlockShadow)
+                    .border(3.dp, colors.primary, shape)
+                    .background(colors.surface, shape)
+                PinSlotState.Empty -> Modifier
+                    .padding(end = BlockShadow, bottom = BlockShadow)
+                    .border(2.dp, if (error) colors.error else colors.outline, shape)
+                    .background(colors.surface, shape)
+                PinSlotState.Optional -> Modifier
+                    .padding(end = BlockShadow, bottom = BlockShadow)
+                    .dashedOutline(colors.onSurfaceMuted, shape)
+            }
+            Box(
+                Modifier
+                    .size(width + BlockShadow, 60.dp + BlockShadow)
+                    .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                    .then(look),
+                contentAlignment = Alignment.Center,
+            ) {
+                val text = when {
+                    slot.digit == null -> ""
+                    masked -> "•"
+                    else -> slot.digit.toString()
+                }
+                Text(text, style = SyncBoardTheme.typography.title, color = colors.onAccent)
+            }
+        }
+    }
+}
+
+/** A 2dp dashed outline for the optional PIN slots. */
+private fun Modifier.dashedOutline(color: Color, shape: Shape): Modifier = drawBehind {
+    val stroke = 2.dp.toPx()
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val path = Path().apply { addOutline(outline) }
+    drawPath(
+        path,
+        color,
+        style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))),
+    )
+}
+
+/**
+ * The student's PIN entry (screen 06): [PinSlots] over a 3×4 keypad whose bottom row is
+ * Backspace, 0 and **Join**. Join is enabled from 4 digits and calls [onSubmit]; nothing submits by
+ * itself. Hardware digits, Backspace and Enter work too: the keypad takes focus when it first
+ * appears on pointer devices. [error], when set, is shown under the slots.
  */
 @Composable
 fun PinKeypad(
     value: String,
     onValueChange: (String) -> Unit,
-    onComplete: (String) -> Unit,
+    onSubmit: (String) -> Unit,
     modifier: Modifier = Modifier,
     error: String? = null,
+    submitting: Boolean = false,
 ) {
-    val colors = SyncBoardTheme.colors
     val spacing = SyncBoardTheme.spacing
     val focus = remember { FocusRequester() }
     val pointer = LocalPointerKind.current.current == PointerKind.Mouse
     LaunchedEffect(Unit) { if (pointer) runCatching { focus.requestFocus() } }
+    val canSubmit = value.length >= PinMinLength && !submitting
     fun send(input: PinInput) {
-        val step = pinStep(value, input)
-        if (step.value != value) onValueChange(step.value)
-        if (step.complete) onComplete(step.value)
+        val next = pinStep(value, input)
+        if (next != value) onValueChange(next)
     }
     Column(
         modifier
             .focusRequester(focus)
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                val input = if (event.key == Key.Backspace) PinInput.Backspace else pinDigitOf(event.utf16CodePoint)
-                input?.let { send(it); true } ?: false
+                when {
+                    event.key == Key.Enter || event.key == Key.NumPadEnter -> { if (canSubmit) onSubmit(value); true }
+                    event.key == Key.Backspace -> { send(PinInput.Backspace); true }
+                    else -> pinDigitOf(event.utf16CodePoint)?.let { send(it); true } ?: false
+                }
             }
             .focusable(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(spacing.blockGap)) {
-            repeat(PinLength) { i ->
-                val digit = value.getOrNull(i)
-                Box(
-                    Modifier
-                        .size(52.dp + BlockShadow, 60.dp + BlockShadow)
-                        .block(
-                            SyncBoardTheme.shapes.md,
-                            fill = colors.accentGame,
-                            shadowColor = if (error != null) colors.error else Color.Unspecified,
-                            outlineColor = if (error != null) colors.error else Color.Unspecified,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(digit?.toString() ?: "·", style = SyncBoardTheme.typography.title, color = colors.onAccent)
-                }
-            }
-        }
+        PinSlots(value, error = error != null)
         if (error != null) FieldError(error)
-        listOf("123", "456", "789", " 0<").forEach { row ->
+        listOf("123", "456", "789", "<0>").forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.blockGap)) {
                 row.forEach { key ->
                     when (key) {
-                        ' ' -> Spacer(Modifier.size(64.dp + BlockShadow, 48.dp + BlockShadow))
-                        '<' -> KeypadKey("⌫", "Delete") { send(PinInput.Backspace) }
-                        else -> KeypadKey(key.toString(), key.toString()) { send(PinInput.Digit(key)) }
+                        '<' -> KeypadKey("Delete", onClick = { send(PinInput.Backspace) }, ghost = true) {
+                            SbIcon(SbIcons.Backspace, null, tint = SyncBoardTheme.colors.onSurface)
+                        }
+                        '>' -> KeypadKey("Join", onClick = { onSubmit(value) }, enabled = canSubmit, primary = true) {
+                            SbIcon(SbIcons.Check, null, tint = if (canSubmit) SyncBoardTheme.colors.onPrimary else SyncBoardTheme.colors.onDisabled)
+                        }
+                        else -> KeypadKey(key.toString(), onClick = { send(PinInput.Digit(key)) }) {
+                            Text(key.toString(), style = SyncBoardTheme.typography.titleSmall, color = SyncBoardTheme.colors.onSurface)
+                        }
                     }
                 }
             }
@@ -152,19 +267,39 @@ fun PinKeypad(
 }
 
 @Composable
-private fun KeypadKey(text: String, description: String, onClick: () -> Unit) {
+private fun KeypadKey(
+    description: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    primary: Boolean = false,
+    ghost: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val colors = SyncBoardTheme.colors
     val interaction = remember { MutableInteractionSource() }
-    Box(
-        Modifier
-            .size(64.dp + BlockShadow, 48.dp + BlockShadow)
-            .pressableBlock(interaction, SyncBoardTheme.shapes.md, fill = colors.surface, pressedFill = colors.primaryContainer)
-            .semantics { contentDescription = description }
-            .clickable(interaction, indication = null, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, style = SyncBoardTheme.typography.titleSmall, color = colors.onSurface)
+    val size = Modifier.size(64.dp + BlockShadow, 48.dp + BlockShadow)
+    val look = when {
+        ghost -> Modifier.padding(end = BlockShadow, bottom = BlockShadow)
+        !enabled -> Modifier.block(
+            SyncBoardTheme.shapes.md,
+            fill = colors.surfaceVariant,
+            shadowColor = colors.disabledOutline,
+            outlineColor = colors.disabledOutline,
+        )
+        else -> Modifier.pressableBlock(
+            interaction,
+            SyncBoardTheme.shapes.md,
+            fill = if (primary) colors.primary else colors.surface,
+            pressedFill = if (primary) colors.primary else colors.primaryContainer,
+        )
     }
+    Box(
+        size
+            .then(look)
+            .semantics { contentDescription = description }
+            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 // ── Podium ──────────────────────────────────────────────────────────────────
@@ -272,7 +407,8 @@ internal fun GamePreviewContent() {
     val colors = SyncBoardTheme.colors
     var pin by remember { mutableStateOf("48") }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(SyncBoardTheme.spacing.sectionGap)) {
-        PinKeypad(pin, { pin = it }, onComplete = {}, Modifier.fillMaxWidth())
+        PinKeypad(pin, { pin = it }, onSubmit = {}, Modifier.fillMaxWidth())
+        PinSlots("48213")
         Podium(
             persistentListOf(
                 PodiumEntry("Lina", 1850, AvatarData("1", "LI", colors.presence(3))),

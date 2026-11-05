@@ -5,11 +5,16 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.kernel.ThemeMode
 import org.abdat.syncboard.session.application.SettingsStore
 import org.abdat.syncboard.session.domain.DisplayName
 
 /** Settings for tests and previews; forgotten when the process ends. */
-class InMemorySettingsStore(initialName: DisplayName? = null, nearbyEnabled: Boolean = false) : SettingsStore {
+class InMemorySettingsStore(
+    initialName: DisplayName? = null,
+    nearbyEnabled: Boolean = false,
+    themeMode: ThemeMode = ThemeMode.System,
+) : SettingsStore {
 
     @OptIn(ExperimentalUuidApi::class)
     private val peerId = PeerId(Uuid.random().toString())
@@ -30,5 +35,13 @@ class InMemorySettingsStore(initialName: DisplayName? = null, nearbyEnabled: Boo
 
     override suspend fun setNearbyEnabled(enabled: Boolean) {
         nearby.value = enabled
+    }
+
+    private val theme = MutableStateFlow(themeMode)
+
+    override val themeMode: StateFlow<ThemeMode> = theme
+
+    override suspend fun setThemeMode(mode: ThemeMode) {
+        theme.value = mode
     }
 }

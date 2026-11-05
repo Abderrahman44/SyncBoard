@@ -1,5 +1,8 @@
 package org.abdat.syncboard.quiz.ui
 
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -97,21 +100,21 @@ fun QuizGameScreen(
     }
 
     val spacing = SyncBoardTheme.spacing
+    // A running match asks first; the podium leaves at once.
+    val requestLeave = {
+        if (state.view.phase == QuizPhase.Podium || state.view.isCompleted) {
+            viewModel.leave()
+        } else {
+            showLeaveConfirm = true
+        }
+    }
+    NavigationBackHandler(rememberNavigationEventState(NavigationEventInfo.None), onBackCompleted = requestLeave)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            QuizTopBar(
-                state = state,
-                onBack = {
-                    if (state.view.phase == QuizPhase.Podium || state.view.isCompleted) {
-                        viewModel.leave()
-                    } else {
-                        showLeaveConfirm = true
-                    }
-                },
-            )
+            QuizTopBar(state = state, onBack = requestLeave)
         },
     ) { paddingValues ->
         Column(

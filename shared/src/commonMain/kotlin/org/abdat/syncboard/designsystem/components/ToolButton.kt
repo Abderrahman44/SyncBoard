@@ -38,7 +38,7 @@ import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 import org.jetbrains.compose.resources.DrawableResource
 
 /**
- * One tool in the ToolPill or ToolRail. Active = primaryContainer background with a primary
+ * A standalone tool button (selection samples, dense bars); the board itself uses [DockButton]. Active = primaryContainer background with a primary
  * icon, identical in both layouts (design-system spec). A corner notch marks tools with options.
  *
  * @param shortcutHint shows the shortcut letter in the corner and in the tooltip (Expanded).

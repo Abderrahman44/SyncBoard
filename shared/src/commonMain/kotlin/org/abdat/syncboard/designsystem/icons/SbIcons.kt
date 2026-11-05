@@ -15,6 +15,10 @@ import syncboard.shared.generated.resources.ic_add
 import syncboard.shared.generated.resources.ic_backspace
 import syncboard.shared.generated.resources.ic_theme_auto
 import syncboard.shared.generated.resources.ic_sun
+import syncboard.shared.generated.resources.ic_camera
+import syncboard.shared.generated.resources.ic_frame
+import syncboard.shared.generated.resources.ic_laser
+import syncboard.shared.generated.resources.ic_front
 import syncboard.shared.generated.resources.ic_sparkle
 import syncboard.shared.generated.resources.ic_moon
 import syncboard.shared.generated.resources.ic_bolt
@@ -80,6 +84,10 @@ object SbIcons {
     val Arrow: DrawableResource get() = Res.drawable.ic_arrow
     val Back: DrawableResource get() = Res.drawable.ic_back
     val Broadcast: DrawableResource get() = Res.drawable.ic_broadcast
+    val Camera: DrawableResource get() = Res.drawable.ic_camera
+    val Frame: DrawableResource get() = Res.drawable.ic_frame
+    val Laser: DrawableResource get() = Res.drawable.ic_laser
+    val Front: DrawableResource get() = Res.drawable.ic_front
     val Check: DrawableResource get() = Res.drawable.ic_check
     val Circle: DrawableResource get() = Res.drawable.ic_circle
     val Close: DrawableResource get() = Res.drawable.ic_close

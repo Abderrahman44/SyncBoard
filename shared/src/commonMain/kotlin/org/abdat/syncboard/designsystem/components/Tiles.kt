@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -78,6 +79,7 @@ fun SbTile(
     modifier: Modifier = Modifier,
     status: String? = null,
     span: Int = 1,
+    enabled: Boolean = true,
 ) {
     val colors = SyncBoardTheme.colors
     val type = SyncBoardTheme.typography
@@ -92,8 +94,9 @@ fun SbTile(
     Box(
         modifier
             .height(104.dp + BlockShadow)
-            .pressableBlock(interaction, SyncBoardTheme.shapes.lg, fill = fill, pressedFill = colors.primaryContainer)
-            .clickable(interaction, indication = null, role = Role.Button, onClickLabel = label, onClick = onClick),
+            .alpha(if (enabled) 1f else DisabledTileAlpha)
+            .pressableBlock(interaction, SyncBoardTheme.shapes.lg, enabled = enabled, fill = fill, pressedFill = colors.primaryContainer)
+            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
             val maxWidthPx = constraints.maxWidth
@@ -124,6 +127,9 @@ fun SbTile(
         }
     }
 }
+
+/** A disabled tile (Insert → Photo on desktop) stays readable: its status line says why. */
+private const val DisabledTileAlpha = 0.55f
 
 @Composable
 internal fun TilesPreviewContent() {

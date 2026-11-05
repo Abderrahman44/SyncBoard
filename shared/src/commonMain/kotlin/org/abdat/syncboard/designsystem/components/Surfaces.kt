@@ -2,23 +2,16 @@ package org.abdat.syncboard.designsystem.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -90,56 +83,6 @@ fun FloatingCluster(
             content = content,
         )
     }
-}
-
-/** Compact tool container: floats bottom-center and scrolls sideways when it overflows. */
-@Composable
-fun ToolPill(
-    modifier: Modifier = Modifier,
-    content: @Composable RowScope.() -> Unit,
-) {
-    val spacing = SyncBoardTheme.spacing
-    FloatingSurface(modifier, shape = RoundedCornerShape(22.dp)) {
-        Row(
-            Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(spacing.xs),
-            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
-    }
-}
-
-/** Expanded tool container: docked on the left edge, vertically centred. */
-@Composable
-fun ToolRail(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val spacing = SyncBoardTheme.spacing
-    FloatingSurface(modifier) {
-        Column(
-            Modifier.padding(spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(spacing.xxs),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            content = content,
-        )
-    }
-}
-
-@Composable
-fun ToolDivider(vertical: Boolean, modifier: Modifier = Modifier) {
-    val color = SyncBoardTheme.colors.outlineVariant
-    val spacing = SyncBoardTheme.spacing
-    Box(
-        modifier
-            .then(
-                if (vertical) Modifier.padding(vertical = spacing.sm, horizontal = spacing.xs).width(1.dp).height(28.dp)
-                else Modifier.padding(spacing.xs).height(1.dp).width(32.dp),
-            )
-            .background(color),
-    )
 }
 
 /**

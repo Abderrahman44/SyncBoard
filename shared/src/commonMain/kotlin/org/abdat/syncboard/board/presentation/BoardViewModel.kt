@@ -51,6 +51,8 @@ import org.abdat.syncboard.board.domain.EditHistory
 import org.abdat.syncboard.board.domain.FreehandStroke
 import org.abdat.syncboard.board.domain.MediaError
 import org.abdat.syncboard.board.domain.ShapeItem
+import org.abdat.syncboard.board.domain.ShapeKind
+import org.abdat.syncboard.board.domain.StrokeWidth
 import org.abdat.syncboard.board.domain.SoundItem
 import org.abdat.syncboard.board.domain.TextItem
 import org.abdat.syncboard.board.domain.hitTest
@@ -139,7 +141,7 @@ class BoardViewModel(
         val toolBeforeStem: Tool = Tool.Pen,
         val options: ToolOptions = ToolOptions(),
         val isToolOptionsOpen: Boolean = false,
-        val isMediaMenuOpen: Boolean = false,
+        val isInsertOpen: Boolean = false,
         val selectedId: ItemId? = null,
         val panel: BoardPanel? = null,
         val stemTool: StemTool? = null,
@@ -303,7 +305,9 @@ class BoardViewModel(
         }
         when (action) {
             is BoardAction.SelectTool -> selectTool(action.tool)
-            BoardAction.DismissToolOptions -> local.update { it.copy(isToolOptionsOpen = false, isMediaMenuOpen = false) }
+            BoardAction.DismissToolOptions -> local.update { it.copy(isToolOptionsOpen = false, isInsertOpen = false) }
+            is BoardAction.InsertChosen -> insertChosen(action.kind)
+            is BoardAction.InsertFrame -> addFrame(action.visible)
             is BoardAction.SetPenKind -> updateOptions { it.copy(penKind = action.kind) }
             is BoardAction.SetInk -> updateOptions { it.copy(ink = action.ink) }
             is BoardAction.SetStrokeWidth -> updateOptions {
@@ -346,6 +350,9 @@ class BoardViewModel(
             BoardAction.RejoinSpotlight -> rejoinSpotlight()
             is BoardAction.SetSpotlight -> setSpotlight(action.on)
             is BoardAction.SetPeerCanPoint -> setPeerCanPoint(action.peerId, action.canPoint)
+            is BoardAction.SetEveryoneCanPoint -> session.value?.peers.orEmpty()
+                .filter { it.role == SessionRole.Student && !it.isLocal }
+                .forEach { setPeerCanPoint(it.id, action.canPoint) }
             is BoardAction.LaserMoved -> shareLaser(action)
 
             BoardAction.OpenParticipants -> local.update { it.copy(panel = BoardPanel.Participants, isToolOptionsOpen = false) }
@@ -416,7 +423,7 @@ class BoardViewModel(
             toolbar = ToolbarState(tool, local.canUndo && canEdit, local.canRedo && canEdit, canEdit, canPoint),
             options = local.options,
             isToolOptionsOpen = local.isToolOptionsOpen && canEdit,
-            isMediaMenuOpen = local.isMediaMenuOpen && canEdit,
+            isInsertOpen = local.isInsertOpen && canEdit,
             selection = items.find(local.selectedId),
             panel = local.panel,
             stemTool = local.stemTool,
@@ -693,10 +700,10 @@ class BoardViewModel(
         if (tool == Tool.Laser && !canPoint()) return
         if (tool.editsBoard && !canEdit()) return
         if (tool.opensMenu) {
-            local.update { it.copy(isMediaMenuOpen = !it.isMediaMenuOpen, isToolOptionsOpen = false) }
+            local.update { it.copy(isInsertOpen = !it.isInsertOpen, isToolOptionsOpen = false) }
             return
         }
-        local.update { it.copy(isMediaMenuOpen = false) }
+        local.update { it.copy(isInsertOpen = false) }
         when (tool) {
             Tool.Formula, Tool.Graph -> local.update {
                 it.copy(
@@ -735,6 +742,32 @@ class BoardViewModel(
         val options = local.value.options
         edit { context ->
             useCases.addItem(context) { id -> FreehandStroke(id, points, options.ink, options.width, options.penKind) }
+        }
+    }
+
+    /** Closes Insert; Formula and Graph open their editors. Media tiles launch their picker in the UI. */
+    private fun insertChosen(kind: InsertKind) {
+        local.update { it.copy(isInsertOpen = false) }
+        when (kind) {
+            InsertKind.Formula -> selectTool(Tool.Formula)
+            InsertKind.Graph -> selectTool(Tool.Graph)
+            InsertKind.Photo, InsertKind.Image, InsertKind.Sound, InsertKind.Frame -> Unit
+        }
+    }
+
+    /** Insert → Frame: a thin rectangle in the current ink around the middle of the view, then selected. */
+    private fun addFrame(visible: Bounds) {
+        if (!canEdit()) return
+        local.update { it.copy(isInsertOpen = false) }
+        val ink = local.value.options.ink
+        val frame = frameBoundsOf(visible)
+        viewModelScope.launch {
+            useCases.addItem(context()) { id ->
+                ShapeItem(id, ShapeKind.Rectangle, Point(frame.left, frame.top), Point(frame.right, frame.bottom), ink, StrokeWidth.Thin)
+            }.onSuccess { added ->
+                record(added)
+                local.update { it.copy(tool = Tool.Select, selectedId = added.item.id, isToolOptionsOpen = false, stemTool = null) }
+            }
         }
     }
 
@@ -1087,7 +1120,7 @@ class BoardViewModel(
             state.removeConfirmation != null -> local.update { it.copy(removeConfirmation = null) }
             state.isClearConfirmationOpen -> local.update { it.copy(isClearConfirmationOpen = false) }
             state.isToolOptionsOpen -> local.update { it.copy(isToolOptionsOpen = false) }
-            state.isMediaMenuOpen -> local.update { it.copy(isMediaMenuOpen = false) }
+            state.isInsertOpen -> local.update { it.copy(isInsertOpen = false) }
             state.stemTool != null -> closeStemTool()
             state.panel != null -> local.update { it.copy(panel = null) }
             state.selectedId != null -> local.update { it.copy(selectedId = null) }

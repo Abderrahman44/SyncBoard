@@ -16,8 +16,9 @@ import org.abdat.syncboard.board.application.MediaSource
 import org.abdat.syncboard.board.presentation.MediaKind
 
 /**
- * The platform's own pickers for the Media menu (media-items spec): the photo picker or photo
- * library for images, the file picker filtered to MP3 and WAV for sounds. Returns the launcher.
+ * The platform's own pickers for Insert (media-items spec): the photo picker or photo library for
+ * images, the file picker filtered to MP3 and WAV for sounds, and the camera for photos where
+ * [cameraAvailable]. Returns the launcher.
  */
 @Composable
 internal fun rememberMediaPickers(onPicked: (MediaSource) -> Unit): (MediaKind) -> Unit {
@@ -28,15 +29,24 @@ internal fun rememberMediaPickers(onPicked: (MediaSource) -> Unit): (MediaKind) 
     val sound = rememberFilePickerLauncher(type = FileKitType.File(SOUND_EXTENSIONS)) { file: PlatformFile? ->
         file?.let { current(PickedMedia(it)) }
     }
-    return remember(image, sound) {
+    val camera = rememberCameraLauncher { file -> current(PickedMedia(file)) }
+    return remember(image, sound, camera) {
         { kind ->
             when (kind) {
                 MediaKind.Image -> image.launch()
                 MediaKind.Sound -> sound.launch()
+                MediaKind.Photo -> camera()
             }
         }
     }
 }
+
+/** True where Insert → Photo can open a camera (Android and iOS); false on desktop. */
+internal expect val cameraAvailable: Boolean
+
+/** The system camera through FileKit; [onPicked] gets the saved photo. A no-op where there is no camera. */
+@Composable
+internal expect fun rememberCameraLauncher(onPicked: (PlatformFile) -> Unit): () -> Unit
 
 /** A picked file; its size comes from file metadata, so it is checked before reading. */
 private class PickedMedia(private val file: PlatformFile) : MediaSource {

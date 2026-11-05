@@ -215,8 +215,15 @@ class ScreenshotTest {
             val graph = Graph()
             val local = graph.boardViewModel(Route.Board(BoardId("kinematics"), sessionId = null))
             snapshot("board-compact-idle-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(local) } }
+            snapshot("board-expanded-idle-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(local) } }
             local.onAction(BoardAction.SelectTool(Tool.Pen))
             snapshot("board-compact-pen-options-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(local) } }
+            snapshot("board-expanded-pen-options-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(local) } }
+            local.onAction(BoardAction.DismissToolOptions)
+            local.onAction(BoardAction.SelectTool(Tool.Insert))
+            snapshot("board-compact-insert-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(local) } }
+            snapshot("board-expanded-insert-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(local) } }
+            local.onAction(BoardAction.DismissToolOptions)
             // The demo's "max height?" label, reopened in the text editor.
             local.onAction(BoardAction.SelectTool(Tool.Select))
             local.onAction(BoardAction.DoubleTapCanvas(Point(350f, 84f), 8f))
@@ -234,9 +241,14 @@ class ScreenshotTest {
             hosted.onAction(BoardAction.OpenParticipants)
             snapshot("board-expanded-participants-$theme", 1280, 800, 1f, settleMillis = 3_000) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(hosted) } }
             snapshot("board-compact-participants-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(hosted) } }
+            hosted.onAction(BoardAction.ClosePanel)
+            hosted.onAction(BoardAction.RequestLeave)
+            snapshot("board-compact-end-session-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(hosted) } }
+            hosted.onAction(BoardAction.CancelLeave)
 
             val viewOnly = graph.joinedBoard("linear-algebra")
             snapshot("board-compact-view-only-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(viewOnly) } }
+            snapshot("board-expanded-view-only-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(viewOnly) } }
         }
     }
 
@@ -282,9 +294,9 @@ class ScreenshotTest {
             board.onAction(BoardAction.TapCanvas(Point(72f, 332f), 4f))
             snapshot("board-expanded-sound-playing-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(board) } }
             snapshot("board-compact-sound-playing-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(board) } }
-            board.onAction(BoardAction.SelectTool(Tool.Media))
-            snapshot("board-expanded-media-menu-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(board) } }
-            snapshot("board-compact-media-menu-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(board) } }
+            board.onAction(BoardAction.SelectTool(Tool.Insert))
+            snapshot("board-expanded-media-insert-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(board) } }
+            snapshot("board-compact-media-insert-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(board) } }
         }
     }
 

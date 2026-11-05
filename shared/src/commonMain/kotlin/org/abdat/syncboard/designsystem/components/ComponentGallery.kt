@@ -49,22 +49,11 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
         Section("Block · rest, raised, pressed, dialog") {
             BlockSamples()
         }
-        Section("ToolButton · ToolPill · ToolRail") {
-            ToolPill {
-                ToolButton(SbIcons.Select, "Select", false, {})
-                ToolButton(SbIcons.Pen, "Pen", true, {}, hasOptions = true)
-                ToolButton(SbIcons.Shapes, "Shapes", false, {}, hasOptions = true)
-                ToolButton(SbIcons.Formula, "Formula", false, {})
-                ToolButton(SbIcons.Eraser, "Eraser", false, {}, enabled = false)
-                ToolDivider(vertical = true)
-                ToolButton(SbIcons.Undo, "Undo", false, {})
-            }
-            ToolRail {
+        Section("ToolButton") {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
                 ToolButton(SbIcons.Select, "Select", false, {}, shortcut = 'V', shortcutHint = expanded)
-                ToolButton(SbIcons.Hand, "Pan", false, {}, shortcut = 'H', shortcutHint = expanded)
                 ToolButton(SbIcons.Pen, "Pen", true, {}, hasOptions = true, shortcut = 'P', shortcutHint = expanded)
-                ToolDivider(vertical = false)
-                ToolButton(SbIcons.Redo, "Redo", false, {})
+                ToolButton(SbIcons.Eraser, "Eraser", false, {}, enabled = false)
             }
         }
         Section("ConnectionChip · StatusChip") {

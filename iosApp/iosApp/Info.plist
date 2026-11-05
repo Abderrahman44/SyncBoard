@@ -4,6 +4,8 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>SyncBoard uses the camera to put a photo, such as a worksheet, on your board.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>SyncBoard connects to classmates' devices on this Wi-Fi network to share a board.</string>
 	<key>NSBonjourServices</key>

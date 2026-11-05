@@ -1,6 +1,8 @@
 package org.abdat.syncboard.designsystem.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
@@ -158,13 +160,22 @@ private fun ConfirmCard(
             .padding(spacing.dialogPadding),
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap), verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) SbIcon(icon, null, tint = if (danger) colors.error else colors.primary, size = 22.dp)
-            Text(title, style = SyncBoardTheme.typography.title)
+        // Screen 16: an icon block (coral for danger), the title, the body, then the two buttons,
+        // which wrap to two rows rather than clip on a narrow phone.
+        if (icon != null) {
+            Box(
+                Modifier.size(48.dp).block(SyncBoardTheme.shapes.md, fill = if (danger) colors.accentLive else colors.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) { SbIcon(icon, null, tint = if (danger) colors.onAccent else colors.onPrimaryContainer, size = 26.dp) }
         }
-        Text(body, style = SyncBoardTheme.typography.body, color = colors.onSurface)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing.blockGap, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            SbButton(cancelLabel, onDismiss, style = ButtonStyle.Ghost)
+        Text(title, style = SyncBoardTheme.typography.title)
+        Text(body, style = SyncBoardTheme.typography.body, color = colors.onSurfaceMuted)
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.blockGap, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(spacing.blockGap),
+        ) {
+            SbButton(cancelLabel, onDismiss, style = ButtonStyle.Secondary)
             SbButton(confirmLabel, onConfirm, style = if (danger) ButtonStyle.Danger else ButtonStyle.Primary)
         }
     }

@@ -48,6 +48,8 @@ import org.abdat.syncboard.board.application.ReorderItemUseCase
 import org.abdat.syncboard.board.application.UpdateItemUseCase
 import org.abdat.syncboard.board.data.InMemoryBoardRepository
 import org.abdat.syncboard.board.domain.FreehandStroke
+import org.abdat.syncboard.board.domain.ShapeItem
+import org.abdat.syncboard.board.domain.ShapeKind
 import org.abdat.syncboard.board.domain.StrokeWidth
 import org.abdat.syncboard.board.domain.TextItem
 import org.abdat.syncboard.kernel.BoardId
@@ -594,6 +596,64 @@ class BoardViewModelTest {
 
     // endregion
 
+    // region Insert (board-chrome spec)
+
+    @Test
+    fun `plus toggles insert and closing it keeps the active tool`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(BoardAction.SelectTool(Tool.Insert))
+        runCurrent()
+        assertTrue(viewModel.state.value.isInsertOpen)
+        assertEquals(Tool.Pen, viewModel.state.value.toolbar.active)
+        viewModel.onAction(BoardAction.Back)
+        runCurrent()
+        assertFalse(viewModel.state.value.isInsertOpen)
+        assertEquals(Tool.Pen, viewModel.state.value.toolbar.active)
+        viewModel.act(BoardAction.SelectTool(Tool.Insert), BoardAction.SelectTool(Tool.Insert))
+        runCurrent()
+        assertFalse(viewModel.state.value.isInsertOpen)
+    }
+
+    @Test
+    fun `choosing a tile closes insert and formula opens its editor`() = runTest {
+        val viewModel = viewModel()
+        viewModel.act(BoardAction.SelectTool(Tool.Insert), BoardAction.InsertChosen(InsertKind.Image))
+        runCurrent()
+        assertFalse(viewModel.state.value.isInsertOpen)
+        assertNull(viewModel.state.value.stemTool)
+        viewModel.act(BoardAction.SelectTool(Tool.Insert), BoardAction.InsertChosen(InsertKind.Formula))
+        runCurrent()
+        assertFalse(viewModel.state.value.isInsertOpen)
+        assertEquals(StemTool.Formula, viewModel.state.value.stemTool)
+    }
+
+    @Test
+    fun `frame adds a selected rectangle that undo removes`() = runTest {
+        val viewModel = viewModel()
+        viewModel.act(BoardAction.SetInk(InkColor.Blue), BoardAction.InsertFrame(Bounds(0f, 0f, 1000f, 1000f)))
+        runCurrent()
+        val frame = assertIs<ShapeItem>(viewModel.state.value.items.single())
+        assertEquals(ShapeKind.Rectangle, frame.kind)
+        assertEquals(InkColor.Blue, frame.ink)
+        assertEquals(StrokeWidth.Thin, frame.width)
+        assertEquals(frame, viewModel.state.value.selection)
+        assertEquals(Tool.Select, viewModel.state.value.toolbar.active)
+        viewModel.onAction(BoardAction.Undo)
+        runCurrent()
+        assertTrue(viewModel.state.value.items.isEmpty())
+    }
+
+    @Test
+    fun `frame is refused on a view-only board`() = liveTest {
+        val (viewModel, _) = joinedViewModel("linear-algebra")
+        val before = viewModel.state.value.items.size
+        viewModel.onAction(BoardAction.InsertFrame(Bounds(0f, 0f, 100f, 100f)))
+        runCurrent()
+        assertEquals(before, viewModel.state.value.items.size)
+    }
+
+    // endregion
+
     // region Media (media-items spec)
 
     private val pngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1)
@@ -839,6 +899,34 @@ class BoardViewModelTest {
     }
 
     @Test
+    fun `the class laser switch allows every connected student but not later joiners`() = liveTest {
+        val (viewModel, _) = hostedViewModel()
+        advanceTimeBy(2_600)
+        runCurrent()
+        val students = viewModel.state.value.peers.filter { it.role == SessionRole.Student }
+        assertTrue(students.isNotEmpty())
+        assertFalse(viewModel.state.value.allStudentsCanPoint)
+
+        viewModel.onAction(BoardAction.SetEveryoneCanPoint(true))
+        runCurrent()
+        assertTrue(viewModel.state.value.allStudentsCanPoint)
+        assertEquals(students.map { it.id }.toSet(), viewModel.state.value.pointerPeers)
+
+        viewModel.onAction(BoardAction.SetEveryoneCanPoint(false))
+        runCurrent()
+        assertFalse(viewModel.state.value.allStudentsCanPoint)
+        assertTrue(viewModel.state.value.pointerPeers.isEmpty())
+    }
+
+    @Test
+    fun `a student cannot use the class laser switch`() = liveTest {
+        val (viewModel, _) = joinedViewModel("physics-2b")
+        viewModel.onAction(BoardAction.SetEveryoneCanPoint(true))
+        runCurrent()
+        assertTrue(viewModel.state.value.pointerPeers.isEmpty())
+    }
+
+    @Test
     fun `drawing off for everyone turns the switch off`() = liveTest {
         val (viewModel, _) = hostedViewModel()
         assertTrue(viewModel.state.value.studentsCanDraw)
@@ -1032,7 +1120,7 @@ class BoardViewModelTest {
         // Default student cannot use the laser pointer
         assertFalse(viewModel.state.value.toolbar.canPoint)
         assertFalse(viewModel.state.value.toolbar.isEnabled(Tool.Laser))
-        assertFalse(viewModel.state.value.toolbar.isVisible(Tool.Laser, expanded = true))
+        assertFalse(DockSlot.ToolSlot(Tool.Laser) in dockSlotsOf(expanded = true, viewModel.state.value.toolbar))
         viewModel.onAction(BoardAction.SelectTool(Tool.Laser))
         viewModel.onAction(BoardAction.LaserMoved(Point(1f, 2f), down = true))
         runCurrent()
@@ -1044,7 +1132,7 @@ class BoardViewModelTest {
         runCurrent()
         assertTrue(viewModel.state.value.toolbar.canPoint)
         assertTrue(viewModel.state.value.toolbar.isEnabled(Tool.Laser))
-        assertTrue(viewModel.state.value.toolbar.isVisible(Tool.Laser, expanded = false))
+        assertTrue(DockSlot.ToolSlot(Tool.Laser) in dockSlotsOf(expanded = true, viewModel.state.value.toolbar))
 
         viewModel.onAction(BoardAction.SelectTool(Tool.Laser))
         runCurrent()

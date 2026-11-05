@@ -72,6 +72,7 @@ import org.abdat.syncboard.board.presentation.BoardViewModel
 import org.abdat.syncboard.board.presentation.ChromeVisibilityController
 import org.abdat.syncboard.board.presentation.LaserUi
 import org.abdat.syncboard.board.presentation.LiveStrokeUi
+import org.abdat.syncboard.board.presentation.InsertKind
 import org.abdat.syncboard.board.presentation.MediaKind
 import org.abdat.syncboard.board.presentation.PlaybackState
 import org.abdat.syncboard.board.presentation.RemoteCursorUi
@@ -105,6 +106,7 @@ import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionRole
+import org.abdat.syncboard.board.presentation.ViewOnlyReason
 
 /**
  * The board, built as stacked layers over a canvas that always fills the window (design D4):
@@ -344,7 +346,12 @@ fun BoardScreenContent(
         LiveInkLayer(liveStrokes, viewport)
         LaserLayer(lasers, viewport)
         RemoteCursorLayer(cursors, viewport)
-        SelectionOverlay(state.selection, viewport, pointerKind, state.canEdit, safeTop = 72.dp.value * density, onAction = onAction)
+        SelectionOverlay(
+            state.selection, viewport, pointerKind, state.canEdit,
+            safeTop = BoardToastTop.value * density,
+            safeBottomInset = dockInset(expanded, density),
+            onAction = onAction,
+        )
         val loadedCard = playback?.let { p -> state.items.firstOrNull { it.id == p.itemId } as? SoundItem }
         if (loadedCard != null && state.textEdit == null) {
             SoundSeekOverlay(loadedCard, playback, viewport, seekDrag, onAction)
@@ -355,16 +362,32 @@ fun BoardScreenContent(
         }
 
         val spacing = SyncBoardTheme.spacing
+        // Insert (board-chrome spec): pickers and Frame need the screen, the rest is the view model's.
+        val insert: InsertHandler = { kind ->
+            onAction(BoardAction.InsertChosen(kind))
+            when (kind) {
+                InsertKind.Image -> onPickMedia(MediaKind.Image)
+                InsertKind.Sound -> onPickMedia(MediaKind.Sound)
+                InsertKind.Photo -> onPickMedia(MediaKind.Photo)
+                InsertKind.Frame -> {
+                    val topLeft = viewport.toWorld(Offset.Zero)
+                    val bottomRight = viewport.toWorld(Offset(boardSize.width, boardSize.height))
+                    onAction(BoardAction.InsertFrame(Bounds(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y)))
+                }
+                InsertKind.Formula, InsertKind.Graph -> Unit
+            }
+        }
         if (expanded) {
             ExpandedBoardChrome(
                 state, viewport, center, fit,
                 rightInset = if (state.panel != null) PANEL_WIDTH + spacing.chromeInset else 0.dp,
                 onAction = onAction,
-                onPickMedia = onPickMedia,
+                onInsert = insert,
             )
         } else {
             // The chrome stays out of the way while typing (text-editing spec).
-            CompactBoardChrome(state, chromeVisible && state.textEdit == null, onAction, onPickMedia)
+            CompactBoardChrome(state, chromeVisible && state.textEdit == null, onAction)
+            if (state.isInsertOpen) InsertSheet(onChoose = insert, onDismiss = { onAction(BoardAction.DismissToolOptions) })
         }
 
         val copy: (String) -> Unit = { text -> scope.launch { clipboard.setClipEntry(plainTextClipEntry(text)) } }
@@ -375,18 +398,18 @@ fun BoardScreenContent(
         stemTools()
 
         ItemContextMenu(contextMenuAt, state.selection != null, { contextMenuAt = null }, onAction)
-        if (state.isLeaveConfirmationOpen) LeaveSessionDialog(state.isHost, onAction)
+        if (state.isLeaveConfirmationOpen) LeaveSessionDialog(state.isHost, state.peers.size, onAction)
         state.removeConfirmation?.let { RemovePeerDialog(it, onAction) }
         if (state.isClearConfirmationOpen) ClearBoardDialog(onAction)
         PresenceToast(
             state.presenceNotice,
             Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = if (expanded) 76.dp else 72.dp, end = if (state.panel != null && expanded) PANEL_WIDTH + spacing.xxl else spacing.chromeInset),
+                .padding(top = BoardToastTop, end = if (state.panel != null && expanded) PANEL_WIDTH + spacing.xxl else spacing.chromeInset),
         )
         BoardNoticeToast(
             state.notice,
             { onAction(BoardAction.DismissNotice) },
-            Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = if (expanded) 76.dp else 72.dp),
+            Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = BoardToastTop, start = spacing.chromeInset, end = spacing.chromeInset),
         )
     }
 }
@@ -454,6 +477,8 @@ private fun sampleBoardState(
     isToolOptionsOpen: Boolean = false,
     canEdit: Boolean = true,
     showOffline: Boolean = false,
+    isInsertOpen: Boolean = false,
+    selectedIndex: Int? = null,
 ): BoardUiState {
     val items: ImmutableList<CanvasItem> = persistentListOf(
         ShapeItem(ItemId("item-1"), ShapeKind.Arrow, Point(60f, 420f), Point(560f, 420f), InkColor.Black, StrokeWidth.Thin),
@@ -486,7 +511,53 @@ private fun sampleBoardState(
             width = StrokeWidth.Medium,
         ),
         isToolOptionsOpen = isToolOptionsOpen,
+        isInsertOpen = isInsertOpen,
+        selection = selectedIndex?.let { items[it] },
     )
+}
+
+/** A student whose drawing the host turned off, with the laser allowed (screen 15). */
+private fun sampleViewOnlyState(): BoardUiState = sampleBoardState(tool = Tool.Select, canEdit = false).copy(
+    role = SessionRole.Student,
+    connection = ConnectionStatus.Live(2),
+    viewOnlyReason = ViewOnlyReason.DrawingOff,
+    toolbar = ToolbarState(active = Tool.Select, canEdit = false, canPoint = true),
+    isFollowingHost = true,
+    spotlightOn = true,
+    peers = persistentListOf(
+        Peer(PeerId("p1"), previewName("Ms. Haddad"), SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = false),
+        Peer(PeerId("p2"), previewName("Chen"), SessionRole.Student, canDraw = false, presenceSlot = 1, isLocal = true),
+    ),
+)
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun BoardScreenPreviewMobileInsertLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    BoardScreenContent(sampleBoardState(isInsertOpen = true))
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun BoardScreenPreviewDesktopInsertDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    BoardScreenContent(sampleBoardState(isInsertOpen = true))
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun BoardScreenPreviewMobileSelectionLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    BoardScreenContent(sampleBoardState(tool = Tool.Select, selectedIndex = 3))
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun BoardScreenPreviewMobileViewOnlyLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
+    BoardScreenContent(sampleViewOnlyState())
+}
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH, heightDp = PreviewDims.DESKTOP_HEIGHT)
+@Composable
+private fun BoardScreenPreviewDesktopViewOnlyDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
+    BoardScreenContent(sampleViewOnlyState())
 }
 
 @Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)

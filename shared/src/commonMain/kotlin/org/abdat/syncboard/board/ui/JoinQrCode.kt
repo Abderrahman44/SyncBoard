@@ -67,3 +67,23 @@ internal fun JoinQrCode(link: String, sessionTitle: String, showFirewallHint: Bo
         }
     }
 }
+
+/** The join QR alone, small, for the People panel's Invite block (screen 13). Same contrast rules. */
+@Composable
+internal fun JoinQrImage(link: String, sessionTitle: String, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 104.dp) {
+    val painter = rememberQrCodePainter(link) {
+        colors {
+            dark = QrBrush.solid(Color.Black)
+            light = QrBrush.solid(Color.White)
+        }
+    }
+    Image(
+        painter = painter,
+        contentDescription = stringResource(Res.string.join_info_qr_description, sessionTitle),
+        modifier = modifier
+            .size(size)
+            .clip(SyncBoardTheme.shapes.md)
+            .background(Color.White)
+            .padding(SyncBoardTheme.spacing.xs), // quiet zone
+    )
+}

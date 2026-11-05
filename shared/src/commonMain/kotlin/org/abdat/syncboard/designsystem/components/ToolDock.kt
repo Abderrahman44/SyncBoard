@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +27,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.material3.Text
 import androidx.compose.ui.unit.dp
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.adaptive.LocalPointerKind
@@ -146,6 +148,32 @@ fun DockButton(
     }
 }
 
+/**
+ * The one-line dock a view-only student sees instead of the tools (board-chrome spec): the same
+ * black block, a [message] that says why, and an optional [action] (the sun Laser button).
+ */
+@Composable
+fun ToolDockMessage(
+    message: String,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
+) {
+    val colors = SyncBoardTheme.colors
+    Row(
+        modifier
+            .fillMaxWidth()
+            .block(RoundedCornerShape(DockRadius), fill = colors.inverseSurface, shadowColor = colors.primary)
+            .heightIn(min = 62.dp)
+            .padding(start = 20.dp, end = 7.dp, top = 7.dp, bottom = 7.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SyncBoardTheme.spacing.inlineGap),
+    ) {
+        Text(message, style = SyncBoardTheme.typography.body, color = colors.onInverseSurface, modifier = Modifier.weight(1f), maxLines = 2)
+        action?.invoke()
+    }
+}
+
 @Composable
 internal fun ToolDockPreviewContent() {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(SyncBoardTheme.spacing.sectionGap)) {
@@ -163,6 +191,10 @@ internal fun ToolDockPreviewContent() {
             DockButton(SbIcons.Pen, "Pen", true, {}, shortcut = 'P', hasOptions = true)
             DockButton(SbIcons.Eraser, "Eraser", false, {}, shortcut = 'E')
         }
+        ToolDockMessage("Ms. Haddad turned drawing off") {
+            SbButton("Laser", {}, style = ButtonStyle.Game, icon = SbIcons.Laser)
+        }
+        ToolDockMessage("Session ended")
     }
 }
 

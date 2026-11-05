@@ -25,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.abdat.syncboard.board.application.InMemoryMediaSource
 import org.abdat.syncboard.board.application.MediaSource
+import androidx.compose.runtime.Composable
+import io.github.vinceglb.filekit.PlatformFile
 
 @OptIn(ExperimentalComposeUiApi::class)
 internal actual fun Modifier.mediaDropTarget(
@@ -104,3 +106,8 @@ private class DroppedFile(private val file: File) : MediaSource {
 }
 
 private const val PASTED_NAME = "Pasted image.png"
+
+internal actual val cameraAvailable: Boolean = false
+
+@Composable
+internal actual fun rememberCameraLauncher(onPicked: (PlatformFile) -> Unit): () -> Unit = remember { {} }

@@ -225,26 +225,29 @@ fun SbStepper(
     range: IntRange,
     modifier: Modifier = Modifier,
     label: String? = null,
+    step: Int = 1,
+    valueText: String = value.toString(),
 ) {
     val colors = SyncBoardTheme.colors
     val spacing = SyncBoardTheme.spacing
+    val stepsCount = ((range.last - range.first) / step.coerceAtLeast(1) - 1).coerceAtLeast(0)
     Row(
         modifier.semantics(mergeDescendants = true) {
-            progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), range.first.toFloat()..range.last.toFloat(), range.last - range.first - 1)
+            progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), range.first.toFloat()..range.last.toFloat(), stepsCount)
             if (label != null) contentDescription = label
             setProgress { target -> onValueChange(target.toInt().coerceIn(range)); true }
         },
         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SbIconButton(SbIcons.Remove, "Decrease", { onValueChange((value - 1).coerceAtLeast(range.first)) }, size = 36.dp, enabled = value > range.first, style = ButtonStyle.Secondary)
+        SbIconButton(SbIcons.Remove, "Decrease", { onValueChange((value - step).coerceAtLeast(range.first)) }, size = 36.dp, enabled = value > range.first, style = ButtonStyle.Secondary)
         Box(
             Modifier.widthIn(min = 48.dp).height(36.dp + BlockShadow).block(SyncBoardTheme.shapes.md, fill = colors.surface),
             contentAlignment = Alignment.Center,
         ) {
-            Text(value.toString(), style = SyncBoardTheme.typography.label, color = colors.onSurface)
+            Text(valueText, style = SyncBoardTheme.typography.label, color = colors.onSurface)
         }
-        SbIconButton(SbIcons.Add, "Increase", { onValueChange((value + 1).coerceAtMost(range.last)) }, size = 36.dp, enabled = value < range.last, style = ButtonStyle.Secondary)
+        SbIconButton(SbIcons.Add, "Increase", { onValueChange((value + step).coerceAtMost(range.last)) }, size = 36.dp, enabled = value < range.last, style = ButtonStyle.Secondary)
     }
 }
 

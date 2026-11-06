@@ -115,6 +115,15 @@ import org.abdat.syncboard.session.domain.ReadOnlyReason
 import org.abdat.syncboard.session.domain.SessionRole
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
+import org.abdat.syncboard.game.ui.GameScreenContent
+import org.abdat.syncboard.game.ui.sampleDrawerChoosingState
+import org.abdat.syncboard.game.ui.sampleDrawerRoundState
+import org.abdat.syncboard.game.ui.sampleGuesserRoundState
+import org.abdat.syncboard.game.ui.sampleGuesserWaitingState
+import org.abdat.syncboard.game.ui.sampleHostLobbyState
+import org.abdat.syncboard.game.ui.samplePodiumState
+import org.abdat.syncboard.game.ui.sampleRevealState
+import org.abdat.syncboard.game.ui.sampleStudentLobbyState
 import org.jetbrains.skia.EncodedImageFormat
 
 /**
@@ -142,6 +151,61 @@ class ScreenshotTest {
             val theme = if (dark) "dark" else "light"
             snapshot("blocks-tracer-en-$theme", 360, 780, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { BlocksTracer(TracerEnglish) } }
             snapshot("blocks-tracer-fr-$theme", 360, 780, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { BlocksTracer(TracerFrench) } }
+        }
+    }
+
+    @Test
+    fun `draw and guess`() {
+        for (dark in listOf(false, true)) {
+            val theme = if (dark) "dark" else "light"
+            snapshot("game-compact-host-lobby-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleHostLobbyState()) }
+            }
+            snapshot("game-expanded-host-lobby-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleHostLobbyState()) }
+            }
+            snapshot("game-compact-student-lobby-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleStudentLobbyState()) }
+            }
+            snapshot("game-expanded-student-lobby-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleStudentLobbyState()) }
+            }
+            snapshot("game-compact-drawer-choosing-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleDrawerChoosingState()) }
+            }
+            snapshot("game-expanded-drawer-choosing-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleDrawerChoosingState()) }
+            }
+            snapshot("game-compact-guesser-waiting-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleGuesserWaitingState()) }
+            }
+            snapshot("game-expanded-guesser-waiting-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleGuesserWaitingState()) }
+            }
+            snapshot("game-compact-drawer-round-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleDrawerRoundState()) }
+            }
+            snapshot("game-expanded-drawer-round-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleDrawerRoundState()) }
+            }
+            snapshot("game-compact-guesser-round-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleGuesserRoundState()) }
+            }
+            snapshot("game-expanded-guesser-round-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleGuesserRoundState()) }
+            }
+            snapshot("game-compact-reveal-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleRevealState()) }
+            }
+            snapshot("game-expanded-reveal-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleRevealState()) }
+            }
+            snapshot("game-compact-podium-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(samplePodiumState()) }
+            }
+            snapshot("game-expanded-podium-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(samplePodiumState()) }
+            }
         }
     }
 

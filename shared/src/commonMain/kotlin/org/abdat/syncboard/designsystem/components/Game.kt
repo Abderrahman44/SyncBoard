@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +26,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -402,11 +406,150 @@ fun AnswerBlock(
     }
 }
 
+// ── Countdown, PlayerRow & InkSwatch ────────────────────────────────────────
+
+/**
+ * The round countdown block (screens 22, 23, 24, 29): a sun block at rest and an error-filled
+ * block when [urgent] is true.
+ */
+@Composable
+fun CountdownBlock(
+    seconds: Int,
+    urgent: Boolean = seconds <= 10,
+    modifier: Modifier = Modifier,
+) {
+    val colors = SyncBoardTheme.colors
+    val fill = if (urgent) colors.errorContainer else colors.accentGame
+    val content = if (urgent) colors.onErrorContainer else colors.onAccent
+    val edge = if (urgent) colors.error else Color.Unspecified
+    Box(
+        modifier
+            .widthIn(min = 52.dp + BlockShadow)
+            .height(52.dp + BlockShadow)
+            .block(SyncBoardTheme.shapes.lg, fill = fill, shadowColor = edge, outlineColor = edge)
+            .semantics { contentDescription = "$seconds seconds left" }
+            .padding(horizontal = SyncBoardTheme.spacing.sm),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            seconds.toString(),
+            style = SyncBoardTheme.typography.title,
+            color = content,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * One player row in a lobby or waiting room (screens 21, 28): a white [Modifier.block] with an
+ * [Avatar], the player's [name] in bold, an optional [subtitle], and a trailing [chip] / action slot.
+ */
+@Composable
+fun PlayerRow(
+    avatar: AvatarData,
+    name: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    chip: @Composable RowScope.() -> Unit = {},
+) {
+    val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    val type = SyncBoardTheme.typography
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp + BlockShadow)
+            .block(SyncBoardTheme.shapes.lg, fill = colors.surface)
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(spacing.itemGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(avatar.label, avatar.color, size = 32.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+            Text(
+                name,
+                style = type.label.copy(fontSize = type.body.fontSize),
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = type.caption,
+                    color = colors.onSurfaceMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            content = chip,
+        )
+    }
+}
+
+/**
+ * A round ink swatch for the drawer's [ToolDock] (screen 23): draws the ink circle and, when
+ * [selected], a contrast ring on the dark dock surface.
+ */
+@Composable
+fun InkSwatch(
+    color: Color,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = SyncBoardTheme.colors
+    val ringColor = colors.onInverseSurface
+    val subtleRing = colors.onInverseMuted.copy(alpha = 0.45f)
+    Box(
+        modifier
+            .size(34.dp)
+            .semantics { contentDescription = label }
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .drawBehind {
+                val r = 12.dp.toPx()
+                drawCircle(color = color, radius = r)
+                if (selected) {
+                    drawCircle(color = ringColor, radius = r, style = Stroke(width = 2.5.dp.toPx()))
+                } else {
+                    drawCircle(color = subtleRing, radius = r, style = Stroke(width = 1.dp.toPx()))
+                }
+            },
+    )
+}
+
 @Composable
 internal fun GamePreviewContent() {
     val colors = SyncBoardTheme.colors
     var pin by remember { mutableStateOf("48") }
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(SyncBoardTheme.spacing.sectionGap)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(SyncBoardTheme.spacing.blockGap), verticalAlignment = Alignment.CenterVertically) {
+            CountdownBlock(54)
+            CountdownBlock(7, urgent = true)
+            Row(
+                Modifier
+                    .background(colors.inverseSurface, CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                InkSwatch(colors.ink.black, "Black", selected = true, onClick = {})
+                InkSwatch(colors.ink.red, "Red", selected = false, onClick = {})
+                InkSwatch(colors.ink.blue, "Blue", selected = false, onClick = {})
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(SyncBoardTheme.spacing.blockGap)) {
+            PlayerRow(AvatarData("1", "AB", colors.presence(0)), "You") {
+                StatusChip("Host", ChipTone.Pin)
+            }
+            PlayerRow(AvatarData("2", "SM", colors.presence(2)), "Sara") {
+                StatusChip("New", ChipTone.Success)
+            }
+        }
         PinKeypad(pin, { pin = it }, onSubmit = {}, Modifier.fillMaxWidth())
         PinSlots("48213")
         Podium(
@@ -425,6 +568,53 @@ internal fun GamePreviewContent() {
         }
     }
 }
+
+@Composable
+private fun CountdownAndPlayerPreviewContent() {
+    val colors = SyncBoardTheme.colors
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(SyncBoardTheme.spacing.blockGap)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(SyncBoardTheme.spacing.blockGap), verticalAlignment = Alignment.CenterVertically) {
+            CountdownBlock(54)
+            CountdownBlock(8, urgent = true)
+        }
+        PlayerRow(AvatarData("1", "AB", colors.presence(0)), "You") {
+            StatusChip("Host", ChipTone.Pin)
+        }
+        PlayerRow(AvatarData("2", "SM", colors.presence(2)), "Sara") {
+            StatusChip("New", ChipTone.Success)
+        }
+        Row(
+            Modifier
+                .block(SyncBoardTheme.shapes.lg, fill = colors.inverseSurface, shadowColor = colors.primary)
+                .padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InkSwatch(colors.ink.black, "Black", selected = true, onClick = {})
+            InkSwatch(colors.ink.red, "Red", selected = false, onClick = {})
+            InkSwatch(colors.ink.blue, "Blue", selected = false, onClick = {})
+            InkSwatch(colors.ink.green, "Green", selected = false, onClick = {})
+            InkSwatch(colors.ink.purple, "Purple", selected = false, onClick = {})
+            InkSwatch(colors.ink.amber, "Amber", selected = false, onClick = {})
+        }
+    }
+}
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun CountdownPlayerPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) { CountdownAndPlayerPreviewContent() }
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+@Composable
+private fun CountdownPlayerPreviewMobileDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) { CountdownAndPlayerPreviewContent() }
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun CountdownPlayerPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) { CountdownAndPlayerPreviewContent() }
+
+@Preview(widthDp = PreviewDims.DESKTOP_WIDTH)
+@Composable
+private fun CountdownPlayerPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) { CountdownAndPlayerPreviewContent() }
 
 @Preview(widthDp = PreviewDims.MOBILE_WIDTH)
 @Composable

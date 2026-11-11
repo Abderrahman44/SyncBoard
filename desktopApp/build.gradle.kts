@@ -20,9 +20,9 @@ compose.desktop {
         mainClass = "org.abdat.syncboard.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "org.abdat.syncboard"
-            packageVersion = "1.0.0"
+            packageVersion = providers.gradleProperty("syncboard.version").get()
         }
     }
 }

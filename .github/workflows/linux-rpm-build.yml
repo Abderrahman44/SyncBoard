@@ -1,0 +1,42 @@
+# Builds the Fedora .rpm installer inside a Fedora container. Manual or on a v* tag
+# (attached to the tag's GitHub Release).
+name: Linux RPM build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: linux-rpm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    timeout-minutes: 45
+    steps:
+      - name: Install build tools
+        run: dnf install -y rpm-build java-17-openjdk-devel git tar gzip which binutils fakeroot
+
+      - uses: actions/checkout@v7
+
+      - name: Package RPM
+        run: ./gradlew :desktopApp:packageRpm
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SyncBoard-fedora-rpm
+          path: desktopApp/build/compose/binaries/main/rpm/*.rpm
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: desktopApp/build/compose/binaries/main/rpm/*.rpm

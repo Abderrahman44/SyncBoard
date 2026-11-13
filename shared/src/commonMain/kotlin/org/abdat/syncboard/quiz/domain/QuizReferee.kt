@@ -30,8 +30,7 @@ class QuizReferee(
 
     data class PeerQuizProgress(
         val peerId: PeerId,
-        var currentQuestionIndex: Int = 0,
-        val selectedAnswers: MutableMap<Int, Int> = mutableMapOf(), // questionIndex -> optionIndex
+        val selectedAnswers: MutableMap<Int, Int> = mutableMapOf(), // questionIndex -> latest optionIndex
         var completed: Boolean = false,
         var completionTimestamp: Long = 0L,
         var score: Int = 0,
@@ -41,9 +40,6 @@ class QuizReferee(
         private set
 
     var settings: QuizSettings = QuizSettings()
-        private set
-
-    var currentQuestionIndex: Int = 0
         private set
 
     private val players = mutableMapOf<PeerId, PlayerInfo>()
@@ -102,7 +98,8 @@ class QuizReferee(
             }
         }
 
-        effects.add(QuizEffect.Broadcast(QuizMessage.State(publicState(now))))
+        // Players still answering are never interrupted during the match.
+        effects.addAll(if (phase == QuizPhase.Question) standingsUpdate(now) else listOf(broadcastState(now)))
         return effects
     }
 
@@ -122,7 +119,7 @@ class QuizReferee(
             }
         }
 
-        effects.add(QuizEffect.Broadcast(QuizMessage.State(publicState(now))))
+        effects.addAll(if (phase == QuizPhase.Question) standingsUpdate(now) else listOf(broadcastState(now)))
         return effects
     }
 
@@ -135,7 +132,6 @@ class QuizReferee(
         matchStartTime = now
         matchDeadline = now + settings.seconds * 1000L
         phase = QuizPhase.Question
-        currentQuestionIndex = 0
 
         // Reset scores and progress
         players.keys.forEach { pid ->
@@ -154,7 +150,10 @@ class QuizReferee(
         return effects
     }
 
-    /** Submits a player's answer for a specific question index. */
+    /**
+     * Records a player's latest answer for [questionIndex]. While the player has not finished,
+     * a new answer for the same question replaces the old one. Answering never finishes the quiz.
+     */
     fun submitAnswer(from: PeerId, questionIndex: Int, optionIndex: Int, now: Long): List<QuizEffect> {
         if (phase != QuizPhase.Question) return emptyList()
         if (questionIndex !in questions.indices) return emptyList()
@@ -163,45 +162,63 @@ class QuizReferee(
 
         val progress = playerProgress.getOrPut(from) { PeerQuizProgress(from) }
         if (progress.completed) return emptyList()
-        if (questionIndex in progress.selectedAnswers) return emptyList() // locked
 
+        val isNewQuestion = questionIndex !in progress.selectedAnswers
         progress.selectedAnswers[questionIndex] = optionIndex
-        progress.currentQuestionIndex = (questionIndex + 1).coerceAtMost(questions.size)
 
-        val effects = mutableListOf<QuizEffect>()
+        // A changed answer alters no public value (count and scores are unchanged until finish).
+        return if (isNewQuestion) standingsUpdate(now) else emptyList()
+    }
 
-        // Check if player completed all questions
-        if (progress.selectedAnswers.size >= questions.size) {
-            progress.completed = true
-            progress.completionTimestamp = now
+    /** A player asks to finish: score the latest answers (unanswered = wrong) and deliver the key. */
+    fun finish(from: PeerId, now: Long): List<QuizEffect> {
+        if (phase != QuizPhase.Question) return emptyList()
+        if (from !in activePlayerIds()) return emptyList()
 
-            val correctCount = progress.selectedAnswers.count { (qIdx, opt) ->
-                questions.getOrNull(qIdx)?.correctIndex == opt
-            }
-            val remainingMillis = (matchDeadline - now).coerceAtLeast(0L)
-            val score = QuizScoring.calculateTotalQuizPoints(
-                correctCount = correctCount,
-                totalQuestions = questions.size,
-                remainingMillis = remainingMillis,
-                totalDurationMillis = settings.seconds * 1000L,
-            )
-            progress.score = score
-            scores[from] = score
+        val progress = playerProgress.getOrPut(from) { PeerQuizProgress(from) }
+        if (progress.completed) return emptyList()
 
-            // Deliver answer key directly to completed player
-            effects.add(QuizEffect.SendTo(from, QuizMessage.Key(createKeyWire())))
+        complete(progress, now, remainingMillis = (matchDeadline - now).coerceAtLeast(0L))
 
-            // Check if ALL active eligible players have completed
-            val eligible = activePlayerIds()
-            if (eligible.isNotEmpty() && eligible.all { playerProgress[it]?.completed == true }) {
-                effects.addAll(transitionToPodium(now))
-                return effects
-            }
+        val effects = mutableListOf<QuizEffect>(QuizEffect.SendTo(from, QuizMessage.Key(createKeyWire())))
+        val eligible = activePlayerIds()
+        if (eligible.isNotEmpty() && eligible.all { playerProgress[it]?.completed == true }) {
+            effects.addAll(transitionToPodium(now))
+        } else {
+            effects.addAll(standingsUpdate(now))
         }
-
-        effects.add(QuizEffect.Broadcast(QuizMessage.State(publicState(now))))
         return effects
     }
+
+    private fun complete(progress: PeerQuizProgress, now: Long, remainingMillis: Long) {
+        progress.completed = true
+        progress.completionTimestamp = now
+        val correctCount = progress.selectedAnswers.count { (qIdx, opt) ->
+            questions.getOrNull(qIdx)?.correctIndex == opt
+        }
+        progress.score = QuizScoring.calculateTotalQuizPoints(
+            correctCount = correctCount,
+            totalQuestions = questions.size,
+            remainingMillis = remainingMillis,
+            totalDurationMillis = settings.seconds * 1000L,
+        )
+        scores[progress.peerId] = progress.score
+    }
+
+    /**
+     * Live standings during the match: the host's own view plus every online finished player.
+     * Players still answering receive nothing.
+     */
+    private fun standingsUpdate(now: Long): List<QuizEffect> {
+        val message = QuizMessage.State(publicState(now))
+        val effects = mutableListOf<QuizEffect>(QuizEffect.HostView(message))
+        players.values
+            .filter { it.online && !it.isHost && playerProgress[it.peerId]?.completed == true }
+            .forEach { effects.add(QuizEffect.SendTo(it.peerId, message)) }
+        return effects
+    }
+
+    private fun broadcastState(now: Long): QuizEffect = QuizEffect.Broadcast(QuizMessage.State(publicState(now)))
 
     /** Advances timers; called periodically by host actor. */
     fun tick(now: Long): List<QuizEffect> {
@@ -211,22 +228,11 @@ class QuizReferee(
             val effects = mutableListOf<QuizEffect>()
             val keyWire = createKeyWire()
 
-            // Complete anyone who hasn't completed yet
+            // Complete anyone who hasn't completed yet, using their latest answers
             activePlayerIds().forEach { pid ->
                 val prog = playerProgress.getOrPut(pid) { PeerQuizProgress(pid) }
                 if (!prog.completed) {
-                    prog.completed = true
-                    prog.completionTimestamp = now
-                    val correctCount = prog.selectedAnswers.count { (qIdx, opt) ->
-                        questions.getOrNull(qIdx)?.correctIndex == opt
-                    }
-                    prog.score = QuizScoring.calculateTotalQuizPoints(
-                        correctCount = correctCount,
-                        totalQuestions = questions.size,
-                        remainingMillis = 0L,
-                        totalDurationMillis = settings.seconds * 1000L,
-                    )
-                    scores[pid] = prog.score
+                    complete(prog, now, remainingMillis = 0L)
                     effects.add(QuizEffect.SendTo(pid, QuizMessage.Key(keyWire)))
                 }
             }
@@ -307,7 +313,8 @@ class QuizReferee(
                 bankId = settings.bankId,
                 hostPlays = settings.hostPlays,
             ),
-            questionIndex = if (phase == QuizPhase.Question) currentQuestionIndex else null,
+            // Self-paced: there is no shared current question.
+            questionIndex = null,
             remaining = remaining,
             deadlineEpochMillis = if (phase == QuizPhase.Question) matchDeadline else null,
             scores = scoreLines,

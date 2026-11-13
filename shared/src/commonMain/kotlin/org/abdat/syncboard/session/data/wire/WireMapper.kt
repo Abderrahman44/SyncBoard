@@ -120,6 +120,7 @@ class WireMapper(
                     if (qIdx < 0 || optIdx !in 0..3) invalid()
                     SyncMessage.Quiz(QuizMessage.Answer(qIdx, optIdx))
                 }
+                WireValues.QUIZ_FINISH -> SyncMessage.Quiz(QuizMessage.Finish)
                 WireValues.QUIZ_BANK, WireValues.QUIZ_STATE, WireValues.QUIZ_KEY -> invalid()
                 else -> null
             }
@@ -205,7 +206,7 @@ class WireMapper(
                 WireValues.QUIZ_BANK -> Inbound.Message(SyncMessage.Quiz(QuizMessage.Bank(quizBank(msg))))
                 WireValues.QUIZ_STATE -> Inbound.Message(SyncMessage.Quiz(QuizMessage.State(quizState(msg))))
                 WireValues.QUIZ_KEY -> Inbound.Message(SyncMessage.Quiz(QuizMessage.Key(quizKey(msg))))
-                WireValues.QUIZ_ANSWER -> invalid()
+                WireValues.QUIZ_ANSWER, WireValues.QUIZ_FINISH -> invalid()
                 else -> Inbound.Ignored
             }
             is HelloMsg -> invalid()
@@ -812,6 +813,7 @@ class WireMapper(
             questionIndex = message.questionIndex,
             optionIndex = message.optionIndex,
         )
+        QuizMessage.Finish -> QuizMsg(kind = WireValues.QUIZ_FINISH)
     }
 }
 

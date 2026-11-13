@@ -418,7 +418,7 @@ class StudentSession(
                 is QuizMessage.Bank -> _quizBank.value = qm.bank
                 is QuizMessage.State -> _quizState.value = qm
                 is QuizMessage.Key -> _quizKey.value = qm.key
-                is QuizMessage.Answer -> Unit
+                is QuizMessage.Answer, QuizMessage.Finish -> Unit
             }
             true
         }

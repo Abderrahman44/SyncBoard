@@ -16,9 +16,10 @@ import kotlinx.coroutines.launch
 import org.abdat.syncboard.app.navigation.Navigator
 import org.abdat.syncboard.discovery.domain.JoinLink
 import org.abdat.syncboard.kernel.SessionId
+import org.abdat.syncboard.quiz.application.FinishQuizUseCase
+import org.abdat.syncboard.quiz.application.NavigateQuizUseCase
 import org.abdat.syncboard.quiz.application.ObserveQuizUseCase
 import org.abdat.syncboard.quiz.application.QuizHostUseCases
-import org.abdat.syncboard.quiz.application.QuizViewReducer
 import org.abdat.syncboard.quiz.application.SubmitAnswerUseCase
 import org.abdat.syncboard.quiz.domain.QuizView
 import org.abdat.syncboard.session.application.LeaveSessionUseCase
@@ -32,13 +33,14 @@ class QuizGameViewModel(
     private val observeBoardSession: ObserveBoardSessionUseCase,
     private val observeQuiz: ObserveQuizUseCase,
     private val submitAnswerUseCase: SubmitAnswerUseCase,
+    private val navigateQuiz: NavigateQuizUseCase,
+    private val finishQuizUseCase: FinishQuizUseCase,
     private val quizHostUseCases: QuizHostUseCases,
     private val leaveSessionUseCase: LeaveSessionUseCase,
     private val navigator: Navigator,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ViewModel() {
 
-    private val reducer = QuizViewReducer()
     private val _state = MutableStateFlow(QuizGameState())
     val state: StateFlow<QuizGameState> = _state.asStateFlow()
 
@@ -50,10 +52,11 @@ class QuizGameViewModel(
             observeQuiz(sessionId),
         ) { boardSession, quizView ->
             val isHost = boardSession.role == SessionRole.Host
-            val canSubmit = quizView.phase == QuizPhase.Question &&
+            val isPlaying = quizView.phase == QuizPhase.Question &&
                 !quizView.isCompleted &&
-                quizView.currentQuestion != null &&
                 (!isHost || quizView.settings.hostPlays)
+            val canSubmit = isPlaying && quizView.currentQuestion != null
+            val canFinish = isPlaying && quizView.answeredIndices.size >= quizView.totalQuestions
 
             val link = boardSession.session.address.let { addr ->
                 JoinLink(addr, boardSession.session.name).toUri()
@@ -68,6 +71,8 @@ class QuizGameViewModel(
                 session = boardSession,
                 isHost = isHost,
                 canSubmitAnswer = canSubmit,
+                canNavigate = isPlaying,
+                canFinish = canFinish,
                 selectedOption = quizView.selectedOption,
                 remainingSeconds = remainingSec,
                 joinLink = link,
@@ -100,30 +105,42 @@ class QuizGameViewModel(
         }
     }
 
-    fun submitAnswer(optionIndex: Int) {
+    /** Saves [optionIndex] for the shown question (replacing an earlier answer) and moves forward. */
+    fun selectOption(optionIndex: Int) {
         val current = _state.value
-        val qIdx = current.view.questionIndex ?: 0
         if (!current.canSubmitAnswer) return
-
-        // 1. Immediately advance local student UI for instant feedback
-        if (!current.isHost) {
-            _state.update { s ->
-                val updatedView = reducer.reduceLocalAnswer(s.view, qIdx, optionIndex)
-                val canNext = updatedView.phase == QuizPhase.Question &&
-                    !updatedView.isCompleted &&
-                    updatedView.currentQuestion != null
-                s.copy(
-                    view = updatedView,
-                    canSubmitAnswer = canNext,
-                    selectedOption = updatedView.selectedOption,
-                )
-            }
-        }
-
-        // 2. Submit over wire / host actor
+        val session = current.session ?: return
+        val qIdx = current.view.questionIndex ?: return
         viewModelScope.launch {
-            val session = current.session ?: return@launch
-            submitAnswerUseCase(session, qIdx, optionIndex)
+            submitAnswerUseCase(session, current.view, qIdx, optionIndex)
+        }
+    }
+
+    fun previous() {
+        val idx = _state.value.view.questionIndex ?: return
+        if (idx > 0) goTo(idx - 1)
+    }
+
+    /** Next question; on the last question this opens the review step. */
+    fun next() {
+        val idx = _state.value.view.questionIndex ?: return
+        goTo(idx + 1)
+    }
+
+    fun openReview() = goTo(_state.value.view.totalQuestions)
+
+    fun goTo(index: Int) {
+        if (!_state.value.canNavigate) return
+        navigateQuiz(_state.value.view, index)
+    }
+
+    /** Freezes the answers and asks the host for results; enabled only once all are answered. */
+    fun finish() {
+        val current = _state.value
+        if (!current.canFinish) return
+        val session = current.session ?: return
+        viewModelScope.launch {
+            finishQuizUseCase(session, current.view)
         }
     }
 

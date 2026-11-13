@@ -98,11 +98,13 @@ class QuizSessionIntegrationTest {
         assertEquals(QuizPhase.Question, referee.phase)
         val studentProg1 = referee.getProgress(studentPeer.id)
         assertNotNull(studentProg1)
-        assertEquals(1, studentProg1.currentQuestionIndex)
+        assertEquals(1, studentProg1.selectedAnswers.size)
         assertEquals(false, studentProg1.completed)
 
-        // Student answers Q1 correctly (Option 0 = A) -> finishes the quiz!
-        val s1Effects = referee.submitAnswer(studentPeer.id, questionIndex = 1, optionIndex = 0, now = 4000L)
+        // Student answers Q1 correctly (Option 0 = A), then taps Finish
+        referee.submitAnswer(studentPeer.id, questionIndex = 1, optionIndex = 0, now = 4000L)
+        assertEquals(false, studentProg1.completed, "answering the last question must not finish")
+        val s1Effects = referee.finish(studentPeer.id, now = 4000L)
         val studentKeyEffect = s1Effects.filterIsInstance<org.abdat.syncboard.quiz.domain.QuizEffect.SendTo>()
             .firstOrNull { it.message is QuizMessage.Key }
         assertNotNull(studentKeyEffect, "Finished student must receive individual QuizMessage.Key")
@@ -120,8 +122,9 @@ class QuizSessionIntegrationTest {
         // Host has not finished yet, match is still Question phase
         assertEquals(QuizPhase.Question, referee.phase)
 
-        // Host finishes Q1 (Option 1 = B, incorrect)
-        val h1Effects = referee.submitAnswer(hostPeer.id, questionIndex = 1, optionIndex = 1, now = 5000L)
+        // Host answers Q1 (Option 1 = B, incorrect) and finishes
+        referee.submitAnswer(hostPeer.id, questionIndex = 1, optionIndex = 1, now = 5000L)
+        val h1Effects = referee.finish(hostPeer.id, now = 5000L)
 
         // All active players have completed -> transitions to Podium!
         assertEquals(QuizPhase.Podium, referee.phase)
@@ -207,6 +210,11 @@ class QuizSessionIntegrationTest {
         studentSession.sendQuiz(QuizMessage.Answer(questionIndex = 2, optionIndex = 1))
         h.advance(500)
 
+        // Answering everything does not finish: no key yet
+        assertEquals(null, studentSession.quizKey.value)
+        studentSession.sendQuiz(QuizMessage.Finish)
+        h.advance(500)
+
         // Student receives individual answer key upon completion
         val key = studentSession.quizKey.value
         assertNotNull(key, "Completed student must receive answer key")
@@ -215,5 +223,59 @@ class QuizSessionIntegrationTest {
         // Since host does not play (hostPlays = false) and all student players completed, match moves to Podium
         val finalState = studentSession.quizState.value?.state
         assertEquals(QuizPhase.Podium, finalState?.phase)
+    }
+
+    @Test
+    fun `another player answering sends no frame to a student still answering`() = runTest {
+        val questions = CsvQuizParser.parse(mlQuizCsv).questions.take(3)
+        val db = createDatabase(inMemoryDriver())
+        val repo = SqlDelightQuizBanks(db = db, io = Dispatchers.Unconfined)
+        val bank = repo.create("ML Quiz", "ML", questions).getOrThrow()
+
+        lateinit var hostActor: QuizHost
+        val quizHooks = object : HostQuizHooks {
+            override fun admitted(peer: Peer) { hostActor.admitted(peer) }
+            override fun left(peerId: PeerId) { hostActor.left(peerId) }
+            override fun removed(peerId: PeerId) { hostActor.removed(peerId) }
+            override fun received(from: Peer, message: QuizMessage) { hostActor.received(from, message) }
+        }
+        val h = SyncHarness(this, seed = 7, kind = SessionKind.Quiz, quizHooks = quizHooks)
+        h.startHost()
+        hostActor = QuizHost(
+            hostedQuiz = h.host.asHostedQuiz(),
+            quizBanks = repo,
+            initialSettings = QuizSettings(rounds = 3, seconds = 60, bankId = bank.id, hostPlays = true),
+            now = h.now,
+        )
+        val a = checkNotNull(h.addStudent("a").session)
+        val b = checkNotNull(h.addStudent("b").session)
+        h.advance(200)
+        hostActor.start()
+        h.advance(300)
+
+        val bStateBefore = b.quizState.value
+        assertNotNull(bStateBefore)
+
+        // Student A and the host answer; student B (still answering) must receive nothing new.
+        a.sendQuiz(QuizMessage.Answer(questionIndex = 0, optionIndex = 1))
+        hostActor.submitAnswer(questionIndex = 0, optionIndex = 1)
+        h.advance(500)
+        assertTrue(b.quizState.value === bStateBefore, "B must not receive a state frame")
+
+        // A finishes and starts receiving live standings; B still receives nothing.
+        a.sendQuiz(QuizMessage.Answer(questionIndex = 1, optionIndex = 0))
+        a.sendQuiz(QuizMessage.Answer(questionIndex = 2, optionIndex = 1))
+        a.sendQuiz(QuizMessage.Finish)
+        h.advance(500)
+        assertNotNull(a.quizKey.value)
+        val aStanding = a.quizState.value?.state
+        assertEquals(QuizPhase.Question, aStanding?.phase)
+        assertTrue(aStanding?.progress?.first { it.peerId == PeerId("a") }?.completed == true)
+        assertTrue(b.quizState.value === bStateBefore, "B must not receive a state frame")
+
+        // B answering is reflected live on A's results screen.
+        b.sendQuiz(QuizMessage.Answer(questionIndex = 0, optionIndex = 1))
+        h.advance(500)
+        assertEquals(1, a.quizState.value?.state?.progress?.first { it.peerId == PeerId("b") }?.questionsAnswered)
     }
 }

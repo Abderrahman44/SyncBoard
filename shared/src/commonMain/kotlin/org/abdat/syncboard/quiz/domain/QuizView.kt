@@ -27,4 +27,10 @@ data class QuizView(
     val progress: List<PeerProgressWire> = emptyList(),
     val reveal: QuizRevealInfo? = null,
     val bank: QuizBankWire? = null,
-)
+    /** Questions this player has answered (local answers, or the host's count after a reconnect). */
+    val answeredIndices: Set<Int> = emptySet(),
+    /** The player is on the review step after the last question, before finishing. */
+    val isReviewing: Boolean = false,
+) {
+    val totalQuestions: Int get() = bank?.questions?.size ?: settings.rounds
+}

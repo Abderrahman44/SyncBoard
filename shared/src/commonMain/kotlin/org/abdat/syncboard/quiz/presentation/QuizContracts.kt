@@ -43,6 +43,10 @@ data class QuizGameState(
     val session: BoardSession? = null,
     val isHost: Boolean = false,
     val canSubmitAnswer: Boolean = false,
+    /** The player may move between questions and the review step. */
+    val canNavigate: Boolean = false,
+    /** Every question is answered and the player has not finished yet. */
+    val canFinish: Boolean = false,
     val selectedOption: Int? = null,
     val remainingSeconds: Long = 0L,
     val joinLink: String? = null,

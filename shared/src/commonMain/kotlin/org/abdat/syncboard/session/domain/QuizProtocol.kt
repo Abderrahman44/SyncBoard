@@ -77,6 +77,9 @@ sealed interface QuizMessage {
 
     // ── Student → host ──────────────────────────────────────────────────
 
-    /** A player's multiple-choice answer submission. */
+    /** A player's multiple-choice answer; re-sending the same index before finishing replaces it. */
     data class Answer(val questionIndex: Int, val optionIndex: Int) : QuizMessage
+
+    /** A player's request to finish the quiz; answers can no longer change afterwards. */
+    data object Finish : QuizMessage
 }

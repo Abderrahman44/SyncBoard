@@ -39,6 +39,7 @@ class QuizHost(
         data class Configure(val settings: QuizSettings) : QuizInput
         data object Start : QuizInput
         data class SubmitAnswer(val peerId: PeerId, val questionIndex: Int, val optionIndex: Int) : QuizInput
+        data class Finish(val peerId: PeerId) : QuizInput
         data object Tick : QuizInput
     }
 
@@ -104,6 +105,11 @@ class QuizHost(
         channel.trySend(QuizInput.SubmitAnswer(hostedQuiz.hostPeer.id, questionIndex, optionIndex))
     }
 
+    /** The host player finishes their own quiz. */
+    fun finish() {
+        channel.trySend(QuizInput.Finish(hostedQuiz.hostPeer.id))
+    }
+
     private suspend fun processInput(input: QuizInput) {
         val currentTime = now()
         val effects = when (input) {
@@ -113,6 +119,7 @@ class QuizHost(
             is QuizInput.MessageReceived -> {
                 when (val msg = input.message) {
                     is QuizMessage.Answer -> referee.submitAnswer(input.from.id, msg.questionIndex, msg.optionIndex, currentTime)
+                    QuizMessage.Finish -> referee.finish(input.from.id, currentTime)
                     else -> emptyList()
                 }
             }
@@ -121,11 +128,9 @@ class QuizHost(
                 val questions = loadQuestions(referee.settings)
                 referee.start(questions, currentTime)
             }
-            is QuizInput.SubmitAnswer -> {
-                val effs = referee.submitAnswer(input.peerId, input.questionIndex, input.optionIndex, currentTime)
-                _view.update { reducer.reduceLocalAnswer(it, input.questionIndex, input.optionIndex) }
-                effs
-            }
+            // The host player's position and answers live in QuizAnswerSheet, like a student's.
+            is QuizInput.SubmitAnswer -> referee.submitAnswer(input.peerId, input.questionIndex, input.optionIndex, currentTime)
+            is QuizInput.Finish -> referee.finish(input.peerId, currentTime)
             is QuizInput.Tick -> referee.tick(currentTime)
         }
 
@@ -142,26 +147,26 @@ class QuizHost(
             when (effect) {
                 is QuizEffect.SendTo -> {
                     if (effect.peer == hostedQuiz.hostPeer.id) {
-                        when (val msg = effect.message) {
-                            is QuizMessage.Bank -> _view.update { reducer.reduceBank(it, msg.bank) }
-                            is QuizMessage.State -> _view.update { reducer.reduceState(it, msg.state) }
-                            is QuizMessage.Key -> _view.update { reducer.reduceKey(it, msg.key) }
-                            is QuizMessage.Answer -> Unit
-                        }
+                        applyToHostView(effect.message)
                     } else {
                         hostedQuiz.send(effect.peer, effect.message)
                     }
                 }
                 is QuizEffect.Broadcast -> {
-                    when (val msg = effect.message) {
-                        is QuizMessage.Bank -> _view.update { reducer.reduceBank(it, msg.bank) }
-                        is QuizMessage.State -> _view.update { reducer.reduceState(it, msg.state) }
-                        is QuizMessage.Key -> _view.update { reducer.reduceKey(it, msg.key) }
-                        is QuizMessage.Answer -> Unit
-                    }
+                    applyToHostView(effect.message)
                     hostedQuiz.broadcast(effect.message)
                 }
+                is QuizEffect.HostView -> applyToHostView(effect.message)
             }
+        }
+    }
+
+    private fun applyToHostView(message: QuizMessage) {
+        when (message) {
+            is QuizMessage.Bank -> _view.update { reducer.reduceBank(it, message.bank) }
+            is QuizMessage.State -> _view.update { reducer.reduceState(it, message.state) }
+            is QuizMessage.Key -> _view.update { reducer.reduceKey(it, message.key) }
+            is QuizMessage.Answer, QuizMessage.Finish -> Unit
         }
     }
 }

@@ -85,6 +85,23 @@ class QuizWireProtocolTest {
     }
 
     @Test
+    fun `encodes finish request and host decodes it`() {
+        val json = encode(SyncMessage.Quiz(QuizMessage.Finish))
+
+        assertTrue(json.contains(""""type":"quiz""""))
+        assertTrue(json.contains(""""kind":"finish""""))
+        assertFalse(json.contains("questionIndex"))
+        assertEquals(SyncMessage.Quiz(QuizMessage.Finish), hostReads(json).message())
+    }
+
+    @Test
+    fun `student refuses a finish frame`() {
+        val res = studentReads(encode(SyncMessage.Quiz(QuizMessage.Finish)))
+        assertIs<GateResult.Reply>(res)
+        assertEquals(ErrorCode.INVALID, res.code)
+    }
+
+    @Test
     fun `student cannot send bank or state frames`() {
         val bankJson = encode(SyncMessage.Quiz(QuizMessage.Bank(sampleBank())))
         val res = hostReads(bankJson)

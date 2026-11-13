@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -157,15 +158,22 @@ fun QuizGameScreen(
                 }
 
                 QuizPhase.Question -> {
-                    if (state.view.isCompleted) {
-                        QuizCompletionView(
+                    when {
+                        state.view.isCompleted -> QuizCompletionView(
                             state = state,
                             onLeave = { viewModel.leave() },
                         )
-                    } else {
-                        QuizQuestionView(
+                        state.view.isReviewing -> QuizReviewStepView(
                             state = state,
-                            onOptionSelected = { index -> viewModel.submitAnswer(index) },
+                            onGoTo = viewModel::goTo,
+                            onFinish = viewModel::finish,
+                        )
+                        else -> QuizQuestionView(
+                            state = state,
+                            onOptionSelected = viewModel::selectOption,
+                            onPrevious = viewModel::previous,
+                            onNext = viewModel::next,
+                            onGoTo = viewModel::goTo,
                         )
                     }
                 }
@@ -222,6 +230,8 @@ private fun QuizTopBar(
                 QuizPhase.Question -> {
                     if (state.view.isCompleted) {
                         "Quiz Results"
+                    } else if (state.view.isReviewing) {
+                        "Review answers"
                     } else {
                         val qNum = (state.view.questionIndex ?: 0) + 1
                         val total = state.view.bank?.questions?.size ?: state.view.settings.rounds
@@ -425,6 +435,9 @@ private fun QuizLobbyWaitingView(
 private fun QuizQuestionView(
     state: QuizGameState,
     onOptionSelected: (Int) -> Unit,
+    onPrevious: () -> Unit = {},
+    onNext: () -> Unit = {},
+    onGoTo: (Int) -> Unit = {},
 ) {
     val q = state.view.currentQuestion ?: return
     val spacing = SyncBoardTheme.spacing
@@ -481,6 +494,16 @@ private fun QuizQuestionView(
             color = if (isUrgent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             trackColor = MaterialTheme.colorScheme.surfaceVariant,
         )
+
+        if (state.canNavigate) {
+            Spacer(modifier = Modifier.height(spacing.md))
+            QuestionDots(
+                total = state.view.totalQuestions,
+                current = state.view.questionIndex,
+                answered = state.view.answeredIndices,
+                onGoTo = onGoTo,
+            )
+        }
 
         Spacer(modifier = Modifier.height(spacing.lg))
 
@@ -600,7 +623,7 @@ private fun QuizQuestionView(
                     // Selected Checkmark
                     if (isSelected) {
                         Text(
-                            text = "✓ Submitted",
+                            text = "✓ Selected",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -611,6 +634,172 @@ private fun QuizQuestionView(
             }
         }
 
+        if (state.canNavigate) {
+            val idx = state.view.questionIndex ?: 0
+            val isLast = idx >= state.view.totalQuestions - 1
+            Spacer(modifier = Modifier.height(spacing.lg))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.itemGap),
+            ) {
+                SbButton(
+                    text = "Previous",
+                    onClick = onPrevious,
+                    style = ButtonStyle.Secondary,
+                    enabled = idx > 0,
+                    modifier = Modifier.weight(1f),
+                )
+                SbButton(
+                    text = if (isLast) "Review" else "Next",
+                    onClick = onNext,
+                    style = if (isLast) ButtonStyle.Primary else ButtonStyle.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(spacing.xl))
+    }
+}
+
+/** Numbered dots: filled = answered, ringed = shown; tap to jump to that question. */
+@Composable
+private fun QuestionDots(
+    total: Int,
+    current: Int?,
+    answered: Set<Int>,
+    onGoTo: (Int) -> Unit,
+) {
+    val spacing = SyncBoardTheme.spacing
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+    ) {
+        for (i in 0 until total) {
+            val isAnswered = i in answered
+            val isCurrent = i == current
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isAnswered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                    )
+                    .border(
+                        width = if (isCurrent) 2.dp else 0.dp,
+                        color = if (isCurrent) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                        shape = CircleShape,
+                    )
+                    .clickable { onGoTo(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "${i + 1}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isAnswered) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** The step after the last question: every answer at a glance, jump back to change, then finish. */
+@Composable
+private fun QuizReviewStepView(
+    state: QuizGameState,
+    onGoTo: (Int) -> Unit,
+    onFinish: () -> Unit,
+) {
+    val spacing = SyncBoardTheme.spacing
+    val questions = state.view.bank?.questions.orEmpty()
+    val missing = state.view.totalQuestions - state.view.answeredIndices.size
+    var confirmFinish by remember { mutableStateOf(false) }
+
+    if (confirmFinish) {
+        AlertDialog(
+            onDismissRequest = { confirmFinish = false },
+            title = { Text("Finish quiz?") },
+            text = { Text("You won't be able to change your answers after finishing.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmFinish = false
+                    onFinish()
+                }) { Text("Finish") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmFinish = false }) { Text("Keep reviewing") }
+            },
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.screenVertical),
+    ) {
+        Text(
+            text = if (missing > 0) "$missing question(s) not answered yet" else "All questions answered",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (missing > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = "Tap a question to change its answer.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(spacing.md))
+
+        questions.forEachIndexed { qIdx, question ->
+            val chosen = state.view.localAnswers[qIdx]
+            val isAnswered = qIdx in state.view.answeredIndices
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = spacing.xs)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    .clickable { onGoTo(qIdx) }
+                    .padding(horizontal = spacing.cardPadding, vertical = spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.itemGap),
+            ) {
+                Text(
+                    text = "${qIdx + 1}.",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = question.prompt,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = when {
+                        chosen != null -> ('A' + chosen).toString()
+                        isAnswered -> "✓"
+                        else -> "Not answered"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isAnswered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(spacing.lg))
+        SbButton(
+            text = "Finish quiz",
+            onClick = { confirmFinish = true },
+            style = ButtonStyle.Primary,
+            enabled = state.canFinish,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(modifier = Modifier.height(spacing.xl))
     }
 }
@@ -702,10 +891,12 @@ private fun QuizCompletionView(
 
         Spacer(modifier = Modifier.height(spacing.sectionGap))
 
-        // Peer Progress Section
-        if (state.view.progress.isNotEmpty()) {
+        // Live standings: finished players keep receiving updates until the podium.
+        if (state.view.rankedScores.isNotEmpty()) {
+            val me = state.session?.localPeerId
+            val myRank = state.view.rankedScores.firstOrNull { it.peer == me }?.rank
             Text(
-                text = "Class Progress",
+                text = myRank?.let { "You're #$it so far" } ?: "Standings",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth(),
@@ -719,17 +910,28 @@ private fun QuizCompletionView(
                 shape = RoundedCornerShape(12.dp),
             ) {
                 Column(modifier = Modifier.padding(spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                    state.view.progress.forEach { p ->
+                    state.view.rankedScores.forEach { line ->
+                        val peerProgress = state.view.progress.firstOrNull { it.peerId == line.peer }
+                        val stillPlaying = peerProgress != null && !peerProgress.completed
+                        val isMe = line.peer == me
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(text = p.name.value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Text(
-                                text = if (p.completed) "✓ Finished" else "Q ${p.questionsAnswered}/$totalQuestions",
+                                text = "#${line.rank}  ${line.name.value}" + if (isMe) " (You)" else "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isMe) FontWeight.Bold else FontWeight.Medium,
+                            )
+                            Text(
+                                text = if (stillPlaying) {
+                                    "Q ${peerProgress?.questionsAnswered ?: 0}/$totalQuestions · playing"
+                                } else {
+                                    "${line.points} pts"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (p.completed) SyncBoardTheme.colors.success else MaterialTheme.colorScheme.primary,
+                                color = if (stillPlaying) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
@@ -838,7 +1040,7 @@ private fun QuizCompletionView(
         } else {
             // Awaiting key
             Text(
-                text = "Waiting for other players to finish before class review…",
+                text = "Submitting your answers…",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

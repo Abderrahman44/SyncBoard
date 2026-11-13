@@ -12,4 +12,7 @@ sealed interface QuizEffect {
 
     /** Sends [message] to one player on its reliable lane. */
     data class SendTo(val peer: PeerId, val message: QuizMessage) : QuizEffect
+
+    /** Applies [message] to the host's own quiz view only; nothing goes on the wire. */
+    data class HostView(val message: QuizMessage) : QuizEffect
 }

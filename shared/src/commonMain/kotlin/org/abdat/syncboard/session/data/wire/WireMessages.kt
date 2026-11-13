@@ -333,6 +333,7 @@ object WireValues {
     const val QUIZ_STATE = "state"
     const val QUIZ_ANSWER = "answer"
     const val QUIZ_KEY = "key"
+    const val QUIZ_FINISH = "finish"
 
     // Game phases
     const val PHASE_LOBBY = "lobby"

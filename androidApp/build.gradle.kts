@@ -17,6 +17,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     // The hosting foreground service (hosting-keep-alive spec).
     implementation(libs.androidx.core.ktx)
+    // Branded splash on every supported version (app-branding spec).
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.kotlinx.coroutinesCore)
 
     implementation(libs.compose.uiToolingPreview)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Splash (app-branding spec): cream page, violet icon circle. Dark values in values-night. -->
+    <color name="splash_background">#FFFDF8</color>
+    <color name="splash_icon_background">#6C4CF5</color>
+</resources>

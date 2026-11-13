@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import org.abdat.syncboard.app.DeepLinkInbox
 import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.discovery.data.NsdMdnsPlatform
@@ -16,6 +17,8 @@ import org.abdat.syncboard.storage.DatabaseDriverFactory
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // First: shows the branded splash, then switches to Theme.SyncBoard (app-branding spec).
+        installSplashScreen()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),

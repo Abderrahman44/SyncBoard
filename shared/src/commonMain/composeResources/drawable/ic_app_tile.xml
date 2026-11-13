@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SyncBoard C2 full Blocks tile (multicolour), copied from branding/tile.svg (120 viewport).
+     The Home header mark and the desktop window icon (app-branding spec). Never tint it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="40dp"
+        android:height="40dp"
+        android:viewportWidth="120"
+        android:viewportHeight="120">
+    <path
+            android:pathData="M37,11 H89 A26,26 0 0 1 115,37 V89 A26,26 0 0 1 89,115 H37 A26,26 0 0 1 11,89 V37 A26,26 0 0 1 37,11 Z"
+            android:fillColor="#141414"/>
+    <path
+            android:pathData="M31,5 H83 A26,26 0 0 1 109,31 V83 A26,26 0 0 1 83,109 H31 A26,26 0 0 1 5,83 V31 A26,26 0 0 1 31,5 Z"
+            android:fillColor="#6C4CF5"
+            android:strokeColor="#141414"
+            android:strokeWidth="4"/>
+    <group
+            android:pivotX="56.05"
+            android:pivotY="55.75"
+            android:scaleX="1.04"
+            android:scaleY="1.04"
+            android:translateX="0.95"
+            android:translateY="1.25">
+        <path
+                android:pathData="M28,56 C32,34 46,28 51,41 S60,57 68,31"
+                android:strokeColor="#141414"
+                android:strokeWidth="13"
+                android:strokeLineCap="round"/>
+        <path
+                android:pathData="M28,56 C32,34 46,28 51,41 S60,57 68,31"
+                android:strokeColor="#FFFDF8"
+                android:strokeWidth="6.5"
+                android:strokeLineCap="round"/>
+        <group
+                android:scaleX="1.05"
+                android:scaleY="1.05"
+                android:translateX="28"
+                android:translateY="56">
+            <path
+                    android:pathData="M0,0 L0,24 L6.5,18 L11,28 L16,26 L11.5,16 L20,16 Z"
+                    android:fillColor="#FF6B4A"
+                    android:strokeColor="#141414"
+                    android:strokeWidth="3"
+                    android:strokeLineJoin="round"/>
+        </group>
+        <group
+                android:scaleX="1.05"
+                android:scaleY="1.05"
+                android:translateX="68"
+                android:translateY="31">
+            <path
+                    android:pathData="M0,0 L0,24 L6.5,18 L11,28 L16,26 L11.5,16 L20,16 Z"
+                    android:fillColor="#14B8A6"
+                    android:strokeColor="#141414"
+                    android:strokeWidth="3"
+                    android:strokeLineJoin="round"/>
+        </group>
+    </group>
+</vector>

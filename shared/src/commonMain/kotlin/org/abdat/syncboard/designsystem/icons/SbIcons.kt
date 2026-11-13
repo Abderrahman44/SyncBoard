@@ -12,6 +12,7 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.vectorResource
 import syncboard.shared.generated.resources.Res
 import syncboard.shared.generated.resources.ic_add
+import syncboard.shared.generated.resources.ic_app_tile
 import syncboard.shared.generated.resources.ic_backspace
 import syncboard.shared.generated.resources.ic_theme_auto
 import syncboard.shared.generated.resources.ic_sun
@@ -81,6 +82,10 @@ import syncboard.shared.generated.resources.ic_wifi_off
 /** Material Symbols Rounded (weight 400), bundled as vector XML. Names match `design/screens/icons.js`. */
 object SbIcons {
     val Add: DrawableResource get() = Res.drawable.ic_add
+
+    /** The C2 app tile (multicolour, never tinted): Home header mark and desktop window icon (app-branding spec). */
+    val AppTile: DrawableResource get() = Res.drawable.ic_app_tile
+
     val Arrow: DrawableResource get() = Res.drawable.ic_arrow
     val Back: DrawableResource get() = Res.drawable.ic_back
     val Broadcast: DrawableResource get() = Res.drawable.ic_broadcast

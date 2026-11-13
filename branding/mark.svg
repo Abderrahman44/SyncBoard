@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <!-- SyncBoard C2 "Shared stroke": mark only, transparent, Android adaptive grid.
+       The mark is drawn in a 100-unit design box (bbox centre 56.05,55.75) and placed in the
+       centred 66x66 safe zone. export.py reuses the <g id="mark"> content for every platform. -->
+  <g transform="translate(54 54) scale(0.82) translate(-56.05 -55.75)">
+    <g id="mark">
+      <path d="M28 56 C32 34 46 28 51 41 S60 57 68 31" fill="none" stroke="#141414" stroke-width="13" stroke-linecap="round"/>
+      <path d="M28 56 C32 34 46 28 51 41 S60 57 68 31" fill="none" stroke="#FFFDF8" stroke-width="6.5" stroke-linecap="round"/>
+      <path d="M0 0 L0 24 L6.5 18 L11 28 L16 26 L11.5 16 L20 16 Z" transform="translate(28 56) scale(1.05)" fill="#FF6B4A" stroke="#141414" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M0 0 L0 24 L6.5 18 L11 28 L16 26 L11.5 16 L20 16 Z" transform="translate(68 31) scale(1.05)" fill="#14B8A6" stroke="#141414" stroke-width="3" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

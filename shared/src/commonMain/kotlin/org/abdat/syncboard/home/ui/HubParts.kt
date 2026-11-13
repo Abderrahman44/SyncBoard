@@ -3,6 +3,7 @@ package org.abdat.syncboard.home.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import org.abdat.syncboard.designsystem.theme.pressableBlock
 import org.abdat.syncboard.home.presentation.HomeAction
 import org.abdat.syncboard.home.presentation.HomeUiState
 import org.abdat.syncboard.home.presentation.relativeTime
+import org.abdat.syncboard.kernel.ThemeChoice
 import org.abdat.syncboard.kernel.ThemeMode
 import org.jetbrains.compose.resources.DrawableResource
 import kotlin.time.Clock
@@ -48,60 +50,41 @@ import kotlin.time.ExperimentalTime
 
 // ── Header ──────────────────────────────────────────────────────────────────
 
-/** The violet app mark and name (screen 01). */
+/** The app name (screen 01). No logo tile beside it. */
 @Composable
 internal fun AppMark(modifier: Modifier = Modifier) {
-    val colors = SyncBoardTheme.colors
-    val spacing = SyncBoardTheme.spacing
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
-        Box(
-            Modifier.size(40.dp).block(SyncBoardTheme.shapes.md, shadow = 0.dp, fill = colors.primary),
-            contentAlignment = Alignment.Center,
-        ) { SbIcon(SbIcons.Broadcast, null, tint = colors.onPrimary, size = 22.dp) }
-        Text("SyncBoard", style = SyncBoardTheme.typography.title)
-    }
+    Text("SyncBoard", modifier, style = SyncBoardTheme.typography.title)
 }
 
 /**
- * App mark on the start side; the theme block (when [onThemeModeChange] is set) and the Quick find
+ * App mark on the start side; the theme block (when [onOpenTheme] is set) and the Quick find
  * block on the end side. No destination controls (app-screens spec).
  */
 @Composable
 internal fun HomeHeader(
-    themeMode: ThemeMode,
-    onThemeModeChange: ((ThemeMode) -> Unit)?,
+    themeChoice: ThemeChoice,
+    onOpenTheme: (() -> Unit)?,
     onQuickFind: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = SyncBoardTheme.spacing
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.blockGap)) {
         AppMark(Modifier.weight(1f))
-        if (onThemeModeChange != null) ThemeBlock(themeMode, onThemeModeChange)
+        if (onOpenTheme != null) ThemeBlock(themeChoice, onOpenTheme)
         SbIconButton(SbIcons.Search, "Quick find", onQuickFind, style = ButtonStyle.Secondary)
     }
 }
 
-/** Cycles System → Light → Dark (theme-mode spec); the icon shows the current mode. */
+/** Opens the theme picker (theme-mode spec); the icon shows the current mode. */
 @Composable
-internal fun ThemeBlock(mode: ThemeMode, onChange: (ThemeMode) -> Unit) {
-    val icon = when (mode) {
+internal fun ThemeBlock(choice: ThemeChoice, onClick: () -> Unit) {
+    val icon = when (choice.mode) {
         ThemeMode.System -> SbIcons.ThemeAuto
         ThemeMode.Light -> SbIcons.Sun
         ThemeMode.Dark -> SbIcons.Moon
     }
-    SbIconButton(icon, "Theme: ${themeName(mode)}. Change", { onChange(mode.next()) }, style = ButtonStyle.Secondary)
-}
-
-internal fun themeName(mode: ThemeMode) = when (mode) {
-    ThemeMode.System -> "system"
-    ThemeMode.Light -> "light"
-    ThemeMode.Dark -> "dark"
-}
-
-internal fun themeToast(mode: ThemeMode) = when (mode) {
-    ThemeMode.System -> "Theme follows the system"
-    ThemeMode.Light -> "Light theme"
-    ThemeMode.Dark -> "Dark theme"
+    val label = activeThemeLabel(choice, isSystemInDarkTheme())
+    SbIconButton(icon, "Theme: $label. Change", onClick, style = ButtonStyle.Secondary)
 }
 
 // ── Network chip ────────────────────────────────────────────────────────────

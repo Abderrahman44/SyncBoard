@@ -14,7 +14,7 @@ import org.abdat.syncboard.app.di.AppGraph
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.adaptive.ProvideAdaptive
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
-import org.abdat.syncboard.kernel.ThemeMode
+import org.abdat.syncboard.designsystem.theme.resolveColors
 import org.abdat.syncboard.storage.DatabaseDriverFactory
 
 /** App entry for Android and iOS: the graph is built once and survives configuration changes. */
@@ -32,13 +32,11 @@ fun App(createGraph: () -> AppGraph) {
     // Background, or a minimized window: save now (REQ-3.9.1).
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shell.graph.flushInBackground() }
     val themeMode by shell.graph.themeMode.collectAsStateWithLifecycle()
-    val darkTheme = when (themeMode) {
-        ThemeMode.System -> isSystemInDarkTheme()
-        ThemeMode.Light -> false
-        ThemeMode.Dark -> true
-    }
+    val lightPalette by shell.graph.lightPalette.collectAsStateWithLifecycle()
+    val darkPalette by shell.graph.darkPalette.collectAsStateWithLifecycle()
+    val colors = resolveColors(themeMode, isSystemInDarkTheme(), lightPalette, darkPalette)
     ProvideAdaptive { layoutMode ->
-        SyncBoardTheme(darkTheme = darkTheme, dense = layoutMode == LayoutMode.Expanded) {
+        SyncBoardTheme(colors = colors, dense = layoutMode == LayoutMode.Expanded) {
             AppRoot(shell)
         }
     }

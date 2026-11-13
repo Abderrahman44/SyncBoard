@@ -20,6 +20,7 @@ import org.abdat.syncboard.designsystem.adaptive.LocalLayoutMode
 import org.abdat.syncboard.home.ui.BoardsScreen
 import org.abdat.syncboard.home.ui.HomeScreen
 import org.abdat.syncboard.home.ui.JoinScreen
+import org.abdat.syncboard.kernel.ThemeChoice
 
 /**
  * Holds the composition root and one ViewModelStore per route. Being a ViewModel itself, it
@@ -83,11 +84,13 @@ private fun RouteContent(shell: AppShellViewModel, route: Route) {
             when (route) {
                 Route.Home -> {
                     val themeMode by graph.themeMode.collectAsStateWithLifecycle()
+                    val lightPalette by graph.lightPalette.collectAsStateWithLifecycle()
+                    val darkPalette by graph.darkPalette.collectAsStateWithLifecycle()
                     HomeScreen(
                         viewModel { graph.homeViewModel() },
                         onConnectAi = if (graph.hasAssistant) { { navigator.navigate(Route.ConnectAi) } } else null,
-                        themeMode = themeMode,
-                        onThemeModeChange = graph::setThemeMode,
+                        themeChoice = ThemeChoice(themeMode, lightPalette, darkPalette),
+                        onThemeChange = graph::setThemeChoice,
                     )
                 }
                 Route.Boards -> BoardsScreen(viewModel { graph.homeViewModel() }, onBack = { navigator.back() })

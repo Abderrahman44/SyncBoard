@@ -11,6 +11,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import org.abdat.syncboard.kernel.DarkPalette
+import org.abdat.syncboard.kernel.LightPalette
+import org.abdat.syncboard.kernel.ThemeChoice
 import org.abdat.syncboard.kernel.ThemeMode
 import org.abdat.syncboard.home.presentation.HubStats
 import syncboard.shared.generated.resources.Res
@@ -45,6 +48,9 @@ import org.abdat.syncboard.quiz.application.HostQuizUseCase
 import org.abdat.syncboard.quiz.application.ObserveQuizUseCase
 import org.abdat.syncboard.quiz.application.QuizHostUseCases
 import org.abdat.syncboard.quiz.application.SubmitAnswerUseCase
+import org.abdat.syncboard.quiz.application.NavigateQuizUseCase
+import org.abdat.syncboard.quiz.application.FinishQuizUseCase
+import org.abdat.syncboard.quiz.application.QuizAnswerSheet
 import org.abdat.syncboard.quiz.data.SqlDelightQuizBanks
 import org.abdat.syncboard.quiz.presentation.QuizGameViewModel
 import org.abdat.syncboard.quiz.presentation.QuizLobbyViewModel
@@ -182,6 +188,27 @@ class AppGraph(
         appScope.launch { settings.setThemeMode(mode) }
     }
 
+    /** The saved light and dark palette choices (theme-palettes spec); App.kt picks one by the mode. */
+    val lightPalette: StateFlow<LightPalette> get() = settings.lightPalette
+    val darkPalette: StateFlow<DarkPalette> get() = settings.darkPalette
+
+    fun setLightPalette(palette: LightPalette) {
+        appScope.launch { settings.setLightPalette(palette) }
+    }
+
+    fun setDarkPalette(palette: DarkPalette) {
+        appScope.launch { settings.setDarkPalette(palette) }
+    }
+
+    /** Saves only what changed in the theme picker. */
+    fun setThemeChoice(choice: ThemeChoice) {
+        appScope.launch {
+            if (choice.mode != settings.themeMode.value) settings.setThemeMode(choice.mode)
+            if (choice.light != settings.lightPalette.value) settings.setLightPalette(choice.light)
+            if (choice.dark != settings.darkPalette.value) settings.setDarkPalette(choice.dark)
+        }
+    }
+
     private fun lanSessions(platform: PlatformServices): LanSessionRepository {
         return LanSessionRepository(
             devices = devices,
@@ -227,8 +254,11 @@ class AppGraph(
     val quizBanks = SqlDelightQuizBanks(database, now = now)
     val activeQuiz = ActiveQuiz()
     val hostQuizUseCase = HostQuizUseCase(sessions, quizBanks, activeQuiz, now = now)
-    val observeQuizUseCase = ObserveQuizUseCase(sessions, activeQuiz)
-    val submitAnswerUseCase = SubmitAnswerUseCase(sessions, activeQuiz)
+    val quizAnswerSheet = QuizAnswerSheet()
+    val observeQuizUseCase = ObserveQuizUseCase(sessions, activeQuiz, quizAnswerSheet)
+    val submitAnswerUseCase = SubmitAnswerUseCase(sessions, activeQuiz, quizAnswerSheet)
+    val navigateQuizUseCase = NavigateQuizUseCase(quizAnswerSheet)
+    val finishQuizUseCase = FinishQuizUseCase(sessions, activeQuiz, quizAnswerSheet)
     val quizHostUseCases = QuizHostUseCases(activeQuiz, RemovePeerUseCase(sessions))
 
     /** Unused images and sounds go at start and after a board is deleted, never while one is open. */
@@ -372,6 +402,8 @@ class AppGraph(
         observeBoardSession = ObserveBoardSessionUseCase(sessions),
         observeQuiz = observeQuizUseCase,
         submitAnswerUseCase = submitAnswerUseCase,
+        navigateQuiz = navigateQuizUseCase,
+        finishQuizUseCase = finishQuizUseCase,
         quizHostUseCases = quizHostUseCases,
         leaveSessionUseCase = LeaveSessionUseCase(sessions),
         navigator = navigator,

@@ -8,6 +8,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.test.runTest
+import org.abdat.syncboard.kernel.DarkPalette
+import org.abdat.syncboard.kernel.LightPalette
 import org.abdat.syncboard.kernel.ThemeMode
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.storage.createDatabase
@@ -72,10 +74,24 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun `the theme block cycles system light dark`() {
-        assertEquals(ThemeMode.Light, ThemeMode.System.next())
-        assertEquals(ThemeMode.Dark, ThemeMode.Light.next())
-        assertEquals(ThemeMode.System, ThemeMode.Dark.next())
+    fun `the palettes are paper and midnight until saved and survive a new store`() = runTest {
+        val first = SqlDelightSettingsStore(db, backgroundScope)
+        assertEquals(LightPalette.Paper, first.lightPalette.value)
+        assertEquals(DarkPalette.Midnight, first.darkPalette.value)
+        first.setLightPalette(LightPalette.Ocean)
+        first.setDarkPalette(DarkPalette.Chalkboard)
+        val second = SqlDelightSettingsStore(db, backgroundScope)
+        assertEquals(LightPalette.Ocean, second.lightPalette.first { it == LightPalette.Ocean })
+        assertEquals(DarkPalette.Chalkboard, second.darkPalette.first { it == DarkPalette.Chalkboard })
+    }
+
+    @Test
+    fun `unknown stored palettes read as the defaults`() = runTest {
+        db.settingQueries.put("app.lightPalette", "Graphite")
+        db.settingQueries.put("app.darkPalette", "Graphite")
+        val store = SqlDelightSettingsStore(db, backgroundScope)
+        assertEquals(LightPalette.Paper, store.lightPalette.first())
+        assertEquals(DarkPalette.Midnight, store.darkPalette.first())
     }
 
     @Test

@@ -7,7 +7,7 @@ import kotlin.math.min
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
-/** WCAG minimums from the design-system spec: 4.5:1 for text, 3:1 for icons. */
+/** WCAG minimums from the design-system spec: 4.5:1 for text, 3:1 for icons, checked in every palette. */
 class ContrastTest {
 
     private fun contrast(a: Color, b: Color): Double {
@@ -57,21 +57,40 @@ class ContrastTest {
         "outline/chrome" to (c.outline to c.chrome),
     )
 
-    private fun failures(theme: String, pairs: List<Pair<String, Pair<Color, Color>>>, minimum: Double) =
+    private fun failures(palette: String, pairs: List<Pair<String, Pair<Color, Color>>>, minimum: Double) =
         pairs.mapNotNull { (name, colors) ->
             val ratio = contrast(colors.first, colors.second)
-            if (ratio < minimum) "$theme $name = ${(ratio * 100).toInt() / 100.0}:1 (< $minimum)" else null
+            if (ratio < minimum) "$palette $name = ${(ratio * 100).toInt() / 100.0}:1 (< $minimum)" else null
         }
 
     @Test
-    fun `text meets 4_5 to 1 in both themes`() {
-        val failed = failures("light", textPairs(LightColors), 4.5) + failures("dark", textPairs(DarkColors), 4.5)
+    fun `text meets 4_5 to 1 in every palette`() {
+        val failed = AllPalettes.flatMap { (name, colors) -> failures(name, textPairs(colors), 4.5) }
         assertTrue(failed.isEmpty(), failed.joinToString("\n"))
     }
 
     @Test
-    fun `icons meet 3 to 1 in both themes`() {
-        val failed = failures("light", iconPairs(LightColors), 3.0) + failures("dark", iconPairs(DarkColors), 3.0)
+    fun `icons meet 3 to 1 in every palette`() {
+        val failed = AllPalettes.flatMap { (name, colors) -> failures(name, iconPairs(colors), 3.0) }
+        assertTrue(failed.isEmpty(), failed.joinToString("\n"))
+    }
+
+    /** Dark palette design rules (theme-palettes spec, add-theme-palettes D4). */
+    @Test
+    fun `dark palettes follow the dark rules`() {
+        val failed = AllPalettes.filter { it.second.isDark }.flatMap { (name, c) ->
+            buildList {
+                if (c.shadow.luminance() >= c.chrome.luminance()) add("$name shadow is not darker than chrome")
+                if (c.outline == c.onSurface) add("$name outline equals onSurface")
+                (c.quizAnswers + c.podium).forEachIndexed { i, fill ->
+                    if (fill == Color.White) add("$name quizAnswers/podium fill $i is pure white")
+                }
+                val inks = with(c.ink) {
+                    listOf("black" to black, "red" to red, "blue" to blue, "green" to green, "purple" to purple, "amber" to amber)
+                }
+                addAll(failures(name, inks.map { (ink, color) -> "ink.$ink/canvas" to (color to c.canvas) }, 3.0))
+            }
+        }
         assertTrue(failed.isEmpty(), failed.joinToString("\n"))
     }
 }

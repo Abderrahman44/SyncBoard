@@ -37,11 +37,13 @@ class NavigationChromeTest {
 
     @Test
     fun `segmented tabs are only in-screen filters`() {
-        // The component itself, its gallery sample, LaTeX symbol categories and the AI client tabs.
+        // The component itself, its gallery sample, LaTeX symbol categories, the AI client tabs and the
+        // theme picker's Mode setting (add-theme-palettes D7), none of which move between screens.
         val allowed = listOf(
             "assistant/ui/ConnectAiPanel.kt",
             "designsystem/components/ComponentGallery.kt",
             "designsystem/components/Inputs.kt",
+            "home/ui/ThemePicker.kt",
             "latex/ui/LatexEditor.kt",
         )
         val users = filesUsing(Regex("""\bSegmentedTabs\("""))

@@ -70,7 +70,7 @@ import org.abdat.syncboard.home.presentation.NearbySessionUi
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.SessionId
-import org.abdat.syncboard.kernel.ThemeMode
+import org.abdat.syncboard.kernel.ThemeChoice
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.LocalDevice
 import org.abdat.syncboard.session.domain.Session
@@ -87,35 +87,36 @@ import kotlin.time.ExperimentalTime
 fun HomeScreen(
     viewModel: HomeViewModel,
     onConnectAi: (() -> Unit)? = null,
-    themeMode: ThemeMode = ThemeMode.System,
-    onThemeModeChange: ((ThemeMode) -> Unit)? = null,
+    themeChoice: ThemeChoice = ThemeChoice(),
+    onThemeChange: ((ThemeChoice) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    HomeScreenContent(state, viewModel::onAction, onConnectAi, themeMode, onThemeModeChange)
+    HomeScreenContent(state, viewModel::onAction, onConnectAi, themeChoice, onThemeChange)
 }
 
 /**
  * [onConnectAi] is null where there is no assistant (Android, iOS), so no tile points at it.
- * [onThemeModeChange] is null in previews, which hides the theme block.
+ * [onThemeChange] is null in previews, which hides the theme block.
  */
 @Composable
 fun HomeScreenContent(
     state: HomeUiState,
     onAction: (HomeAction) -> Unit = {},
     onConnectAi: (() -> Unit)? = null,
-    themeMode: ThemeMode = ThemeMode.System,
-    onThemeModeChange: ((ThemeMode) -> Unit)? = null,
+    themeChoice: ThemeChoice = ThemeChoice(),
+    onThemeChange: ((ThemeChoice) -> Unit)? = null,
 ) {
     val layoutMode = LocalLayoutMode.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
     var toast by remember { mutableStateOf<String?>(null) }
     var quickFindOpen by rememberSaveable { mutableStateOf(false) }
+    var themeOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val openQuickFind = { query = ""; quickFindOpen = true }
     val chrome = HubChrome(
-        themeMode = themeMode,
-        onThemeModeChange = onThemeModeChange?.let { change -> { mode: ThemeMode -> change(mode); toast = themeToast(mode) } },
+        themeChoice = themeChoice,
+        onOpenTheme = onThemeChange?.let { { themeOpen = true } },
         onQuickFind = openQuickFind,
         onCopyAddress = { address ->
             scope.launch { clipboard.setClipEntry(plainTextClipEntry(address)) }
@@ -146,6 +147,7 @@ fun HomeScreenContent(
         if (quickFindOpen) QuickFind(state, query, { query = it }, { quickFindOpen = false }, onAction, layoutMode)
     }
     HostSheet(state, layoutMode, onAction)
+    if (themeOpen && onThemeChange != null) ThemePicker(themeChoice, onThemeChange, { themeOpen = false }, layoutMode)
     // The PIN prompt takes the join link's place while it is open (design D6).
     state.joinLink?.takeIf { state.pinPrompt == null }?.let { JoinLinkDialog(it, onAction) }
     state.pinPrompt?.let { PinPrompt(it, layoutMode, onAction) }
@@ -153,8 +155,8 @@ fun HomeScreenContent(
 
 /** The header and chip callbacks, shared by both layouts. */
 private class HubChrome(
-    val themeMode: ThemeMode,
-    val onThemeModeChange: ((ThemeMode) -> Unit)?,
+    val themeChoice: ThemeChoice,
+    val onOpenTheme: (() -> Unit)?,
     val onQuickFind: () -> Unit,
     val onCopyAddress: (String) -> Unit,
 )
@@ -171,7 +173,7 @@ private fun HomeCompact(state: HomeUiState, onAction: (HomeAction) -> Unit, onCo
             .padding(horizontal = spacing.screenHorizontal, vertical = spacing.screenVertical),
         verticalArrangement = Arrangement.spacedBy(spacing.md),
     ) {
-        HomeHeader(chrome.themeMode, chrome.onThemeModeChange, chrome.onQuickFind)
+        HomeHeader(chrome.themeChoice, chrome.onOpenTheme, chrome.onQuickFind)
         if (state.isFirstLaunch) {
             FirstLaunchCompact(onAction)
         } else {
@@ -208,7 +210,7 @@ private fun HomeExpanded(state: HomeUiState, onAction: (HomeAction) -> Unit, onC
                 horizontalArrangement = Arrangement.spacedBy(spacing.blockGap),
                 verticalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
-                fullWidth("header") { HomeHeader(chrome.themeMode, chrome.onThemeModeChange, chrome.onQuickFind) }
+                fullWidth("header") { HomeHeader(chrome.themeChoice, chrome.onOpenTheme, chrome.onQuickFind) }
                 if (state.isFirstLaunch) {
                     fullWidth("first") { FirstLaunchExpanded(onAction) }
                 } else {

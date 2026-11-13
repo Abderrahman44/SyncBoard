@@ -5,14 +5,15 @@ import androidx.compose.ui.graphics.toArgb
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
-import org.abdat.syncboard.designsystem.theme.DarkColors
-import org.abdat.syncboard.designsystem.theme.LightColors
+import org.abdat.syncboard.designsystem.theme.MidnightColors
+import org.abdat.syncboard.designsystem.theme.PaperColors
 import org.abdat.syncboard.designsystem.theme.SyncBoardColors
 
 /**
  * The Blocks spec HTML and the Compose theme must agree: every token in the spec's
- * `SyncBoardColors mirror` block equals the same-named field of [LightColors], every token in the
- * `SyncBoardColors dark mirror` block equals the field of [DarkColors], and vice versa.
+ * `SyncBoardColors mirror` block equals the same-named field of the Paper palette ([PaperColors]),
+ * every token in the `SyncBoardColors dark mirror` block equals the field of the Midnight palette
+ * ([MidnightColors]), and vice versa. Ocean and Chalkboard are not mirrored (add-theme-palettes D8).
  */
 class TokenMirrorTest {
 
@@ -60,25 +61,25 @@ class TokenMirrorTest {
         return if (alpha == 0xFF) rgb else rgb + alpha.toString(16).uppercase().padStart(2, '0')
     }
 
-    private fun check(name: String, colors: SyncBoardColors) {
+    private fun check(palette: String, name: String, colors: SyncBoardColors) {
         val css = mirror(name)
         val tokens = tokens(colors)
         val problems = buildList {
             tokens.forEach { (token, color) ->
                 when (val value = css[token]) {
-                    null -> add("--$token is missing from the $name block (code has #${color.css()})")
+                    null -> add("$palette: --$token is missing from the $name block (code has #${color.css()})")
                     color.css() -> Unit
-                    else -> add("--$token: spec #$value but code #${color.css()}")
+                    else -> add("$palette: --$token: spec #$value but code #${color.css()}")
                 }
             }
-            (css.keys - tokens.keys).forEach { add("--$it is in the $name block but not in the palette") }
+            (css.keys - tokens.keys).forEach { add("$palette: --$it is in the $name block but not in the palette") }
         }
         assertTrue(problems.isEmpty(), problems.joinToString("\n"))
     }
 
     @Test
-    fun `spec mirror block matches LightColors`() = check("SyncBoardColors mirror", LightColors)
+    fun `spec mirror block matches Paper`() = check("Paper", "SyncBoardColors mirror", PaperColors)
 
     @Test
-    fun `spec dark mirror block matches DarkColors`() = check("SyncBoardColors dark mirror", DarkColors)
+    fun `spec dark mirror block matches Midnight`() = check("Midnight", "SyncBoardColors dark mirror", MidnightColors)
 }

@@ -1,5 +1,13 @@
 package org.abdat.syncboard.app
 
+import org.abdat.syncboard.home.ui.ThemePickerContent
+import org.abdat.syncboard.designsystem.theme.AllPalettes
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +95,7 @@ import org.abdat.syncboard.home.ui.sampleFirstLaunchState
 import org.abdat.syncboard.home.ui.sampleHomeStatePopulated
 import org.abdat.syncboard.home.ui.sampleHostSheetState
 import org.abdat.syncboard.kernel.HostAddress
+import org.abdat.syncboard.kernel.ThemeChoice
 import org.abdat.syncboard.kernel.ThemeMode
 import org.abdat.syncboard.home.ui.JoinScreen
 import org.abdat.syncboard.kernel.BoardId
@@ -237,6 +246,28 @@ class ScreenshotTest {
         }
     }
 
+    /** add-theme-palettes: Home and the theme picker in every palette, for visual QA. */
+    @Test
+    fun `theme palettes`() {
+        val hub = sampleHomeStatePopulated()
+        for ((name, colors) in AllPalettes) {
+            val id = name.lowercase()
+            val choice = ThemeChoice(if (colors.isDark) ThemeMode.Dark else ThemeMode.Light)
+            snapshot("palette-$id-home-compact", 390, 844, 2f) {
+                SyncBoardPreview(colors.isDark, LayoutMode.Compact, colors) { HomeScreenContent(hub, themeChoice = choice, onThemeChange = {}) }
+            }
+            snapshot("palette-$id-home-expanded", 1280, 800, 1f) {
+                SyncBoardPreview(colors.isDark, LayoutMode.Expanded, colors) { HomeScreenContent(hub, onConnectAi = {}, themeChoice = choice, onThemeChange = {}) }
+            }
+            snapshot("palette-$id-picker", 390, 700, 2f) {
+                SyncBoardPreview(colors.isDark, LayoutMode.Compact, colors) {
+                    Box(Modifier.fillMaxSize().background(colors.surface)) { ThemePickerContent(choice, {}, Modifier.padding(16.dp)) }
+                }
+            }
+            snapshot("palette-$id-gallery", 1024, 1800, 1f) { SyncBoardPreview(colors.isDark, LayoutMode.Expanded, colors) { ComponentGallery() } }
+        }
+    }
+
     /** The redesign-home-blocks states that need fixed sample data rather than a live view model. */
     @Test
     fun `home redesign states`() {
@@ -246,12 +277,12 @@ class ScreenshotTest {
             snapshot("home-compact-first-launch-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreenContent(first) } }
             snapshot("home-expanded-first-launch-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreenContent(first) } }
             val hub = sampleHomeStatePopulated()
-            val mode = if (dark) ThemeMode.Dark else ThemeMode.Light
+            val choice = ThemeChoice(if (dark) ThemeMode.Dark else ThemeMode.Light)
             snapshot("home-compact-hub-sample-$theme", 390, 844, 2f) {
-                SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreenContent(hub, themeMode = mode, onThemeModeChange = {}) }
+                SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreenContent(hub, themeChoice = choice, onThemeChange = {}) }
             }
             snapshot("home-expanded-hub-sample-$theme", 1280, 800, 1f) {
-                SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreenContent(hub, onConnectAi = {}, themeMode = mode, onThemeModeChange = {}) }
+                SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreenContent(hub, onConnectAi = {}, themeChoice = choice, onThemeChange = {}) }
             }
             for (kind in HostKind.entries) {
                 val name = kind.name.lowercase()

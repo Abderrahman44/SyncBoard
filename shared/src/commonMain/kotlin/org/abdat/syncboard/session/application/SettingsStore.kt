@@ -1,6 +1,8 @@
 package org.abdat.syncboard.session.application
 
 import kotlinx.coroutines.flow.StateFlow
+import org.abdat.syncboard.kernel.DarkPalette
+import org.abdat.syncboard.kernel.LightPalette
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.kernel.ThemeMode
 import org.abdat.syncboard.session.domain.DisplayName
@@ -27,4 +29,14 @@ interface SettingsStore {
     val themeMode: StateFlow<ThemeMode>
 
     suspend fun setThemeMode(mode: ThemeMode)
+
+    /** The palette shown when the theme is light (theme-palettes spec); Paper until the user picks another. */
+    val lightPalette: StateFlow<LightPalette>
+
+    suspend fun setLightPalette(palette: LightPalette)
+
+    /** The palette shown when the theme is dark (theme-palettes spec); Midnight until the user picks another. */
+    val darkPalette: StateFlow<DarkPalette>
+
+    suspend fun setDarkPalette(palette: DarkPalette)
 }

@@ -139,6 +139,9 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
             SbSwitch(checked = true, onCheckedChange = null, enabled = false)
             SbStepper(value = 3, onValueChange = {}, range = 1..5, label = "Rounds")
         }
+        Section("PaletteSwatch · theme picker options") {
+            PaletteSwatchPreviewContent()
+        }
         Section("StatusChip · every tone") {
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
                 StatusChip("Live 4", ChipTone.Live, dot = true)
@@ -191,8 +194,12 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 
 /** Forces a layout mode and theme, for previews and screenshot tests. Delegated to preview helper. */
 @Composable
-fun SyncBoardPreview(dark: Boolean, layoutMode: LayoutMode, content: @Composable () -> Unit) =
-    org.abdat.syncboard.designsystem.preview.SyncBoardPreview(dark = dark, layoutMode = layoutMode, content = content)
+fun SyncBoardPreview(
+    dark: Boolean,
+    layoutMode: LayoutMode,
+    colors: org.abdat.syncboard.designsystem.theme.SyncBoardColors? = null,
+    content: @Composable () -> Unit,
+) = org.abdat.syncboard.designsystem.preview.SyncBoardPreview(dark = dark, layoutMode = layoutMode, colors = colors, content = content)
 
 @Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.GALLERY_HEIGHT)
 @Composable

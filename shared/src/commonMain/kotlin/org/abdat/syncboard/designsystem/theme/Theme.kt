@@ -16,7 +16,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-val LocalSyncBoardColors = staticCompositionLocalOf { LightColors }
+val LocalSyncBoardColors = staticCompositionLocalOf { PaperColors }
 val LocalSyncBoardTypography = staticCompositionLocalOf<SyncBoardTypography> { error("SyncBoardTheme is missing") }
 val LocalSpacing = staticCompositionLocalOf { CompactSpacing }
 val LocalSyncBoardShapes = staticCompositionLocalOf { SyncBoardShapes() }
@@ -37,19 +37,31 @@ object SyncBoardTheme {
 }
 
 /**
+ * Default palettes, for previews and tests: Paper when [darkTheme] is false, Midnight when true.
+ * The app passes the user's resolved palette to the [SyncBoardColors] overload instead.
+ */
+@Composable
+fun SyncBoardTheme(
+    darkTheme: Boolean,
+    dense: Boolean = false,
+    reduceMotion: Boolean = false,
+    content: @Composable () -> Unit,
+) = SyncBoardTheme(if (darkTheme) MidnightColors else PaperColors, dense, reduceMotion, content)
+
+/**
  * Provides the SyncBoard tokens and maps them onto Material 3, so stock components
  * (sheets, switches, text fields, tooltips) pick up the same look for free (design D1).
  *
+ * @param colors The active palette (add-theme-palettes D2), usually from [resolveColors].
  * @param dense Expanded layout uses ExpandedSpacing (the type scale is the same).
  */
 @Composable
 fun SyncBoardTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    colors: SyncBoardColors = if (isSystemInDarkTheme()) MidnightColors else PaperColors,
     dense: Boolean = false,
     reduceMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colors = if (darkTheme) DarkColors else LightColors
     val typography = syncBoardTypography()
     val spacing = syncBoardSpacing(dense)
     CompositionLocalProvider(

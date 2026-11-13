@@ -111,10 +111,13 @@ internal fun LobbyContent(
         onAction(action)
     }
 
+    val selectedDeck = state.availableDecks.firstOrNull { it.id == state.settingsDeckId }
     val selectedDeckName = if (state.settingsCustomWords) {
         "Drawer's choice"
+    } else if (selectedDeck != null) {
+        if (selectedDeck.language != null) "${selectedDeck.language} · ${selectedDeck.name}" else selectedDeck.name
     } else {
-        state.availableDecks.firstOrNull { it.id == state.settingsDeckId }?.name ?: "English Common"
+        "English · Everyday things"
     }
 
     Column(
@@ -324,10 +327,15 @@ private fun HostSettings(
         Text("Deck", style = SyncBoardTheme.typography.label)
 
         val allTiles = state.availableDecks.map { deck ->
+            val statusText = if (deck.language != null) {
+                "${deck.language} · ${deck.objectCount} words"
+            } else {
+                "${deck.objectCount} words"
+            }
             DeckTileItem(
                 id = deck.id,
                 name = deck.name,
-                status = "${deck.objectCount} words",
+                status = statusText,
                 isSelected = !state.settingsCustomWords && state.settingsDeckId == deck.id,
                 onSelect = {
                     onAction(GameAction.SetCustomWords(false))
@@ -413,10 +421,13 @@ private fun StudentSettings(
 ) {
     val colors = SyncBoardTheme.colors
     val spacing = SyncBoardTheme.spacing
+    val selectedDeck = state.availableDecks.firstOrNull { it.id == state.settingsDeckId }
     val selectedDeckName = if (state.settingsCustomWords) {
         "Drawer's choice (Custom words)"
+    } else if (selectedDeck != null) {
+        if (selectedDeck.language != null) "${selectedDeck.language} · ${selectedDeck.name}" else selectedDeck.name
     } else {
-        state.availableDecks.firstOrNull { it.id == state.settingsDeckId }?.name ?: "English Common"
+        "English · Everyday things"
     }
 
     Column(

@@ -43,6 +43,7 @@ data class DeckOptionUi(
     val name: String,
     val objectCount: Int,
     val isBuiltIn: Boolean,
+    val language: String? = null,
 )
 
 data class GameUiState(

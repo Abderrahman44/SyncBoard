@@ -50,14 +50,7 @@ class SqlDelightGameDecks(
     private val json = Json { ignoreUnknownKeys = true }
 
     override fun observeDecks(): Flow<List<DeckSummary>> {
-        val builtIns = BuiltInDecks.all.map {
-            DeckSummary(
-                id = it.id,
-                name = it.name,
-                objectCount = it.objects.size,
-                isBuiltIn = true,
-            )
-        }
+        val builtIns = BuiltInDecks.all.map { it.summary() }
         return db.gameDeckQueries.selectAllDecksWithCount()
             .asFlow()
             .mapToList(io)

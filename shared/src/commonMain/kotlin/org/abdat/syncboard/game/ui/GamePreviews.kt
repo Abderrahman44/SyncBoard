@@ -68,8 +68,9 @@ internal fun sampleHostLobbyState() = GameUiState(
     role = SessionRole.Host,
     isHost = true,
     availableDecks = persistentListOf(
-        DeckOptionUi("builtin-fr", "French Common", 100, true),
-        DeckOptionUi("builtin-en", "English Common", 100, true),
+        DeckOptionUi("builtin-fr", "Objets du quotidien", 50, true, "Français"),
+        DeckOptionUi("builtin-en", "Everyday things", 50, true, "English"),
+        DeckOptionUi("builtin-ar", "أشياء يومية", 50, true, "العربية"),
     ),
     settingsRounds = 5,
     settingsSeconds = 60,

@@ -75,4 +75,19 @@ class BuiltInDecksTest {
         assertTrue(BuiltInDecks.has("builtin-fr"))
         assertTrue(BuiltInDecks.has("builtin-ar"))
     }
+
+    @Test
+    fun `three decks declare their languages`() {
+        assertEquals("English", BuiltInDecks.LANG_EN)
+        assertEquals("Français", BuiltInDecks.LANG_FR)
+        assertEquals("العربية", BuiltInDecks.LANG_AR)
+
+        assertEquals(BuiltInDecks.LANG_EN, BuiltInDecks.englishDeck.language)
+        assertEquals(BuiltInDecks.LANG_FR, BuiltInDecks.frenchDeck.language)
+        assertEquals(BuiltInDecks.LANG_AR, BuiltInDecks.arabicDeck.language)
+
+        assertEquals(BuiltInDecks.LANG_EN, BuiltInDecks.englishDeck.summary().language)
+        assertEquals(BuiltInDecks.LANG_FR, BuiltInDecks.frenchDeck.summary().language)
+        assertEquals(BuiltInDecks.LANG_AR, BuiltInDecks.arabicDeck.summary().language)
+    }
 }

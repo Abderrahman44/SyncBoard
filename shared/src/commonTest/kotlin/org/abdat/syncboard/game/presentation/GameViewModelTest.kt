@@ -94,7 +94,7 @@ class GameViewModelTest {
 
     private val fakeDecks = object : GameDecks {
         override fun observeDecks() = flowOf(
-            listOf(DeckSummary("builtin-en", "English", 40, isBuiltIn = true))
+            listOf(DeckSummary("builtin-en", "English", 40, isBuiltIn = true, language = "English"))
         )
         override suspend fun objects(id: String) = emptyList<GameObject>()
         override suspend fun getDeck(id: String): Deck? = null
@@ -443,5 +443,16 @@ class GameViewModelTest {
         runCurrent()
 
         assertEquals(true, fakeSettingsStore.settings.value.customWords)
+    }
+
+    @Test
+    fun `available decks expose language metadata`() = runTest {
+        val route = Route.Game(SessionId("s1"), BoardId("b1"))
+        val vm = createViewModel(route)
+        runCurrent()
+
+        val deck = vm.state.value.availableDecks.firstOrNull { it.id == "builtin-en" }
+        assertNotNull(deck)
+        assertEquals("English", deck.language)
     }
 }

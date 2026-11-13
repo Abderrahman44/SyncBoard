@@ -143,6 +143,7 @@ class GameViewModel(
                     name = it.name,
                     objectCount = it.objectCount,
                     isBuiltIn = it.isBuiltIn,
+                    language = it.language,
                 )
             }
         }

@@ -33,6 +33,8 @@ import org.abdat.syncboard.board.data.JsonBoardFileCodec
 import org.abdat.syncboard.board.domain.BoardFile
 import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.discovery.application.ObserveNearbySessionsUseCase
+import org.abdat.syncboard.session.data.InMemorySettingsStore
+import org.abdat.syncboard.discovery.application.NearbyPreferenceUseCases
 import org.abdat.syncboard.discovery.data.FakeDiscoveryRepository
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.InvalidText
@@ -119,6 +121,7 @@ class HomeViewModelTest {
         sessionOverride: SessionRepository? = null,
         sampleBoard: (suspend () -> ByteArray)? = null,
         pinRandom: () -> Int = { 4821 },
+        nearby: NearbyPreferenceUseCases = NearbyPreferenceUseCases.AlwaysOn,
     ): HomeViewModel {
         val devices = FakeDeviceRepository("Test device")
         val fake = FakeSessionRepository(devices, now = { 0L }, FakeSessionRepository.Timing(dropAfterMillis = 1_000_000_000))
@@ -155,6 +158,7 @@ class HomeViewModelTest {
             hostGame = hostGame,
             sampleBoard = sampleBoard,
             pinRandom = pinRandom,
+            nearby = nearby,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         runCurrent()
@@ -278,6 +282,22 @@ class HomeViewModelTest {
         runCurrent()
         assertEquals(5, viewModel.state.value.sessions.size)
         assertEquals(false, viewModel.state.value.scanFoundNothing)
+    }
+
+    @Test
+    fun `turning nearby off stops the list and shows the opt in`() = runTest {
+        val settings = InMemorySettingsStore(nearbyEnabled = true)
+        val nearby = NearbyPreferenceUseCases(settings)
+        val viewModel = viewModel(nearby = nearby)
+        advanceTimeBy(100)
+        runCurrent()
+        assertEquals(5, viewModel.state.value.sessions.size)
+        nearby.disable()
+        runCurrent()
+        val state = viewModel.state.value
+        assertEquals(false, state.nearbyEnabled)
+        assertEquals(0, state.sessions.size)
+        assertEquals(false, state.isScanning)
     }
 
     @Test

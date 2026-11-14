@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.test.runTest
+import org.abdat.syncboard.discovery.application.NearbyPreferenceUseCases
 import org.abdat.syncboard.kernel.DarkPalette
 import org.abdat.syncboard.kernel.LightPalette
 import org.abdat.syncboard.kernel.ThemeMode
@@ -40,6 +41,36 @@ class SettingsStoreTest {
         val name = DisplayName.parse("Ms. Haddad").getOrThrow()
         SqlDelightSettingsStore(db, backgroundScope).setDisplayName(name)
         assertEquals(name, SqlDelightSettingsStore(db, backgroundScope).displayName.filterNotNull().first())
+    }
+
+    @Test
+    fun `a cleared display name reads as unset in a new store`() = runTest {
+        val store = SqlDelightSettingsStore(db, backgroundScope)
+        store.setDisplayName(DisplayName.parse("Ms. Haddad").getOrThrow())
+        store.clearDisplayName()
+        assertNull(store.displayName.first { it == null })
+        assertNull(SqlDelightSettingsStore(db, backgroundScope).displayName.first())
+        assertNull(db.settingQueries.get("session.displayName").executeAsOneOrNull())
+    }
+
+    @Test
+    fun `a saved display name is observed without a new store`() = runTest {
+        val store = SqlDelightSettingsStore(db, backgroundScope)
+        store.setDisplayName(DisplayName.parse("Room 12").getOrThrow())
+        assertEquals("Room 12", store.displayName.filterNotNull().first().value)
+    }
+
+    @Test
+    fun `nearby turned off stays off in a new store`() = runTest {
+        val store = SqlDelightSettingsStore(db, backgroundScope)
+        val nearby = NearbyPreferenceUseCases(store)
+        nearby.enable()
+        store.nearbyEnabled.first { it }
+        nearby.disable()
+        store.nearbyEnabled.first { !it }
+        val again = SqlDelightSettingsStore(db, backgroundScope)
+        assertEquals(false, NearbyPreferenceUseCases(again).enabled.first())
+        assertEquals("0", db.settingQueries.get("discovery.nearbyEnabled").executeAsOne())
     }
 
     @Test

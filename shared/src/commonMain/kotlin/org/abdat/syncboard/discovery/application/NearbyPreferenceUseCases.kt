@@ -14,6 +14,9 @@ class NearbyPreferenceUseCases(val enabled: StateFlow<Boolean>, private val save
 
     suspend fun enable() = save(true)
 
+    /** Stops browsing from Settings; the OS permission is left as it is. */
+    suspend fun disable() = save(false)
+
     companion object {
         /** For tests and previews: Nearby browses from the start. */
         val AlwaysOn = NearbyPreferenceUseCases(MutableStateFlow(true)) {}

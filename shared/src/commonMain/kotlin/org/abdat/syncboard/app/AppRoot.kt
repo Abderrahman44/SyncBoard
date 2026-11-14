@@ -20,7 +20,7 @@ import org.abdat.syncboard.designsystem.adaptive.LocalLayoutMode
 import org.abdat.syncboard.home.ui.BoardsScreen
 import org.abdat.syncboard.home.ui.HomeScreen
 import org.abdat.syncboard.home.ui.JoinScreen
-import org.abdat.syncboard.kernel.ThemeChoice
+import org.abdat.syncboard.settings.ui.SettingsScreen
 
 /**
  * Holds the composition root and one ViewModelStore per route. Being a ViewModel itself, it
@@ -82,17 +82,16 @@ private fun RouteContent(shell: AppShellViewModel, route: Route) {
     key(route) {
         CompositionLocalProvider(LocalViewModelStoreOwner provides shell.ownerFor(storeRouteFor(route))) {
             when (route) {
-                Route.Home -> {
-                    val themeMode by graph.themeMode.collectAsStateWithLifecycle()
-                    val lightPalette by graph.lightPalette.collectAsStateWithLifecycle()
-                    val darkPalette by graph.darkPalette.collectAsStateWithLifecycle()
-                    HomeScreen(
-                        viewModel { graph.homeViewModel() },
-                        onConnectAi = if (graph.hasAssistant) { { navigator.navigate(Route.ConnectAi) } } else null,
-                        themeChoice = ThemeChoice(themeMode, lightPalette, darkPalette),
-                        onThemeChange = graph::setThemeChoice,
-                    )
-                }
+                Route.Home -> HomeScreen(
+                    viewModel { graph.homeViewModel() },
+                    onConnectAi = if (graph.hasAssistant) { { navigator.navigate(Route.ConnectAi) } } else null,
+                    onOpenSettings = { navigator.navigate(Route.Settings) },
+                )
+                Route.Settings -> SettingsScreen(
+                    viewModel { graph.settingsViewModel() },
+                    onBack = { navigator.back() },
+                    onOpenConnectAi = if (graph.hasAssistant) { { navigator.navigate(Route.ConnectAi) } } else null,
+                )
                 Route.Boards -> BoardsScreen(viewModel { graph.homeViewModel() }, onBack = { navigator.back() })
                 Route.Join -> JoinScreen(viewModel { graph.homeViewModel() }, onBack = { navigator.back() })
                 Route.ConnectAi -> ConnectAiScreen(viewModel { graph.assistantSettingsViewModel() }, onClose = { navigator.back() })

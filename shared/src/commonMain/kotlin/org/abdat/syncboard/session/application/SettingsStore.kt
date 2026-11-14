@@ -17,6 +17,9 @@ interface SettingsStore {
 
     suspend fun setDisplayName(name: DisplayName)
 
+    /** Forgets the saved name, so the device goes back to its platform name. */
+    suspend fun clearDisplayName()
+
     /**
      * True once the user turned Nearby on (design D9). Until then Nearby does not browse, so no
      * local-network prompt appears at launch.

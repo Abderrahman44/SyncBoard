@@ -22,3 +22,8 @@ node_modules/
 keystore.properties
 *.jks
 *.keystore
+
+# Python
+__pycache__/
+*.py[cod]
+

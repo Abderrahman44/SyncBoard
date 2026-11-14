@@ -28,6 +28,9 @@ sealed interface Route {
     /** My boards: the boards saved on this device. */
     data object Boards : Route
 
+    /** Display name, appearance, Nearby, the AI row and About (settings-screen spec). */
+    data object Settings : Route
+
     /** Nearby sessions and manual join: a dialog over Home on Expanded (redesign-home-blocks D11). */
     data object Join : Route {
         override val isOverlay: Boolean get() = true

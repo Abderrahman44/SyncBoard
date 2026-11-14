@@ -10,10 +10,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.abdat.syncboard.BuildInfo
 import org.abdat.syncboard.kernel.DarkPalette
 import org.abdat.syncboard.kernel.LightPalette
-import org.abdat.syncboard.kernel.ThemeChoice
 import org.abdat.syncboard.kernel.ThemeMode
 import org.abdat.syncboard.home.presentation.HubStats
 import syncboard.shared.generated.resources.Res
@@ -57,6 +58,7 @@ import org.abdat.syncboard.quiz.presentation.QuizLobbyViewModel
 import org.abdat.syncboard.app.DeepLinkInbox
 import org.abdat.syncboard.app.PlatformServices
 import org.abdat.syncboard.app.flushInBackground
+import org.abdat.syncboard.settings.presentation.SettingsViewModel
 import org.abdat.syncboard.app.navigation.Navigator
 import org.abdat.syncboard.app.navigation.Route
 import org.abdat.syncboard.board.application.AddItemUseCase
@@ -143,7 +145,7 @@ import org.abdat.syncboard.storage.createDatabase
  * a single device.
  */
 class AppGraph(
-    deviceName: String,
+    private val deviceName: String,
     driverFactory: DatabaseDriverFactory,
     platform: PlatformServices = PlatformServices.Fake,
     useFakeLan: Boolean = false,
@@ -184,30 +186,9 @@ class AppGraph(
     /** The saved System / Light / Dark choice (theme-mode spec); App.kt resolves it to a palette. */
     val themeMode: StateFlow<ThemeMode> get() = settings.themeMode
 
-    fun setThemeMode(mode: ThemeMode) {
-        appScope.launch { settings.setThemeMode(mode) }
-    }
-
     /** The saved light and dark palette choices (theme-palettes spec); App.kt picks one by the mode. */
     val lightPalette: StateFlow<LightPalette> get() = settings.lightPalette
     val darkPalette: StateFlow<DarkPalette> get() = settings.darkPalette
-
-    fun setLightPalette(palette: LightPalette) {
-        appScope.launch { settings.setLightPalette(palette) }
-    }
-
-    fun setDarkPalette(palette: DarkPalette) {
-        appScope.launch { settings.setDarkPalette(palette) }
-    }
-
-    /** Saves only what changed in the theme picker. */
-    fun setThemeChoice(choice: ThemeChoice) {
-        appScope.launch {
-            if (choice.mode != settings.themeMode.value) settings.setThemeMode(choice.mode)
-            if (choice.light != settings.lightPalette.value) settings.setLightPalette(choice.light)
-            if (choice.dark != settings.darkPalette.value) settings.setDarkPalette(choice.dark)
-        }
-    }
 
     private fun lanSessions(platform: PlatformServices): LanSessionRepository {
         return LanSessionRepository(
@@ -368,6 +349,15 @@ class AppGraph(
     private fun hubStats() = combine(gameDecks.observeDecks(), quizBanks.observeBanks(), assistantSettings.mcp) { decks, banks, mcp ->
         HubStats(decks = decks.size, banks = banks.size, aiOn = if (hasAssistant) mcp.enabled else null)
     }
+
+    fun settingsViewModel() = SettingsViewModel(
+        settings = settings,
+        nearby = nearbyPreference,
+        deviceName = deviceName,
+        writeScope = appScope,
+        aiOn = if (hasAssistant) assistantSettings.mcp.map { it.enabled } else null,
+        version = BuildInfo.VERSION,
+    )
 
     fun boardViewModel(route: Route.Board) = BoardViewModel(route, boardUseCases, navigator)
 

@@ -3,7 +3,6 @@ package org.abdat.syncboard.home.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,8 +41,6 @@ import org.abdat.syncboard.designsystem.theme.pressableBlock
 import org.abdat.syncboard.home.presentation.HomeAction
 import org.abdat.syncboard.home.presentation.HomeUiState
 import org.abdat.syncboard.home.presentation.relativeTime
-import org.abdat.syncboard.kernel.ThemeChoice
-import org.abdat.syncboard.kernel.ThemeMode
 import org.jetbrains.compose.resources.DrawableResource
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -57,34 +54,21 @@ internal fun AppMark(modifier: Modifier = Modifier) {
 }
 
 /**
- * App mark on the start side; the theme block (when [onOpenTheme] is set) and the Quick find
- * block on the end side. No destination controls (app-screens spec).
+ * App mark on the start side; the settings block (when [onOpenSettings] is set) and the Quick
+ * find block on the end side (settings-screen spec "Settings block on Home").
  */
 @Composable
 internal fun HomeHeader(
-    themeChoice: ThemeChoice,
-    onOpenTheme: (() -> Unit)?,
+    onOpenSettings: (() -> Unit)?,
     onQuickFind: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val spacing = SyncBoardTheme.spacing
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.blockGap)) {
         AppMark(Modifier.weight(1f))
-        if (onOpenTheme != null) ThemeBlock(themeChoice, onOpenTheme)
+        if (onOpenSettings != null) SbIconButton(SbIcons.Settings, "Settings", onOpenSettings, style = ButtonStyle.Secondary)
         SbIconButton(SbIcons.Search, "Quick find", onQuickFind, style = ButtonStyle.Secondary)
     }
-}
-
-/** Opens the theme picker (theme-mode spec); the icon shows the current mode. */
-@Composable
-internal fun ThemeBlock(choice: ThemeChoice, onClick: () -> Unit) {
-    val icon = when (choice.mode) {
-        ThemeMode.System -> SbIcons.ThemeAuto
-        ThemeMode.Light -> SbIcons.Sun
-        ThemeMode.Dark -> SbIcons.Moon
-    }
-    val label = activeThemeLabel(choice, isSystemInDarkTheme())
-    SbIconButton(icon, "Theme: $label. Change", onClick, style = ButtonStyle.Secondary)
 }
 
 // ── Network chip ────────────────────────────────────────────────────────────

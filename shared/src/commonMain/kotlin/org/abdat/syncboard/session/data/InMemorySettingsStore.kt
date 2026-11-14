@@ -33,6 +33,10 @@ class InMemorySettingsStore(
         this.name.value = name
     }
 
+    override suspend fun clearDisplayName() {
+        name.value = null
+    }
+
     private val nearby = MutableStateFlow(nearbyEnabled)
 
     override val nearbyEnabled: StateFlow<Boolean> = nearby

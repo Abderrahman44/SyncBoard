@@ -51,6 +51,10 @@ class SqlDelightSettingsStore(
         withContext(io) { db.settingQueries.put(DISPLAY_NAME, name.value) }
     }
 
+    override suspend fun clearDisplayName() {
+        withContext(io) { db.settingQueries.delete(DISPLAY_NAME) }
+    }
+
     override val nearbyEnabled: StateFlow<Boolean> = db.settingQueries.get(NEARBY_ENABLED).asFlow()
         .mapToOneOrNull(io)
         .map { raw -> raw == "1" }

@@ -11,6 +11,7 @@ data class GameLimits(
     val defaultSeconds: Int = DEFAULT_SECONDS,
     val revealSeconds: Int = REVEAL_SECONDS,
     val drawerGraceSeconds: Int = DRAWER_GRACE_SECONDS,
+    val selectionDurationSeconds: Int = SELECTION_DURATION_SECONDS,
     val maxGuessLength: Int = MAX_GUESS_LENGTH,
     val guessIntervalMillis: Long = GUESS_INTERVAL_MILLIS,
     val maxFeedEntries: Int = MAX_FEED_ENTRIES,
@@ -27,6 +28,7 @@ data class GameLimits(
     val maxScore: Int get() = maxRounds * 100 // 2000
     val revealMillis: Long get() = revealSeconds * 1000L
     val drawerGraceMillis: Long get() = drawerGraceSeconds * 1000L
+    val selectionDurationMillis: Long get() = selectionDurationSeconds * 1000L
 
     companion object {
         const val MIN_ROUNDS = 1
@@ -36,6 +38,10 @@ data class GameLimits(
         const val DEFAULT_SECONDS = 60
         const val REVEAL_SECONDS = 5
         const val DRAWER_GRACE_SECONDS = 10
+        const val SELECTION_DURATION_SECONDS = 15
+        const val SELECTION_DURATION_MILLIS = 15_000L
+        const val MIN_CUSTOM_WORD_LENGTH = 2
+        const val MAX_CUSTOM_WORD_LENGTH = 30
         const val MAX_GUESS_LENGTH = 40
         const val GUESS_INTERVAL_MILLIS = 1_000L
         const val MAX_FEED_ENTRIES = 20

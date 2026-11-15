@@ -43,6 +43,7 @@ import org.abdat.syncboard.game.application.GameHostUseCases
 import org.abdat.syncboard.game.application.ObserveGameUseCase
 import org.abdat.syncboard.game.application.RequestClearUseCase
 import org.abdat.syncboard.game.application.SendGuessUseCase
+import org.abdat.syncboard.game.application.ChooseWordUseCase
 import org.abdat.syncboard.game.domain.GameFeedLine
 import org.abdat.syncboard.game.domain.GameLimits
 import org.abdat.syncboard.game.domain.GameSettings
@@ -67,6 +68,7 @@ import org.abdat.syncboard.session.domain.SessionRole
 data class GameScreenUseCases(
     val observeGame: ObserveGameUseCase,
     val sendGuess: SendGuessUseCase,
+    val chooseWord: ChooseWordUseCase,
     val requestClear: RequestClearUseCase,
     val gameHost: GameHostUseCases,
     val observeBoard: ObserveBoardUseCase,
@@ -94,6 +96,7 @@ class GameViewModel(
         val penInk: InkColor = InkColor.Black,
         val penWidth: StrokeWidth = StrokeWidth.Thin,
         val guessText: String = "",
+        val customWordInput: String = "",
         val isGuessRateLimited: Boolean = false,
         val isObjectCardCollapsed: Boolean = false,
         val isScoreStripExpanded: Boolean = false,
@@ -140,6 +143,7 @@ class GameViewModel(
                     name = it.name,
                     objectCount = it.objectCount,
                     isBuiltIn = it.isBuiltIn,
+                    language = it.language,
                 )
             }
         }
@@ -230,6 +234,11 @@ class GameViewModel(
 
         val formattedHint = gv.hint?.map { it }?.joinToString(" ")
 
+        val isChoosing = gv.phase == GamePhase.Choosing
+        val canChooseWord = isChoosing && isDrawer
+        val drawerPlayer = gv.drawer?.let { id -> sess?.peers?.firstOrNull { it.id == id }?.name?.value }
+            ?: gv.scores.firstOrNull { it.peer == gv.drawer }?.name?.value ?: "Drawer"
+
         return GameUiState(
             sessionId = route.sessionId,
             boardId = route.boardId,
@@ -239,6 +248,10 @@ class GameViewModel(
             isHost = isHost,
             isDrawer = isDrawer,
             isReconnecting = isReconnecting,
+            isChoosing = isChoosing,
+            canChooseWord = canChooseWord,
+            drawerName = drawerPlayer,
+            customWordInput = loc.customWordInput,
             currentRound = gv.round ?: 1,
             totalRounds = gv.settings.rounds,
             remainingMillis = remainingMillis,
@@ -263,6 +276,7 @@ class GameViewModel(
             settingsSeconds = gv.settings.seconds,
             settingsDeckId = gv.settings.deck,
             settingsHostPlays = gv.settings.hostPlays,
+            settingsCustomWords = gv.settings.customWords,
             availableDecks = decks.toImmutableList(),
             canStart = canStart,
             startDisabledReason = startDisabledReason,
@@ -291,6 +305,7 @@ class GameViewModel(
             FeedEntryKind.Timeout -> FeedLineUi(text = "Time's up!", isClose = false, isSystem = true)
             FeedEntryKind.Skipped -> FeedLineUi(text = "Round skipped", isClose = false, isSystem = true)
             FeedEntryKind.DrawerLeft -> FeedLineUi(text = "$peerName left", isClose = false, isSystem = true)
+            FeedEntryKind.DrawerSkipped -> FeedLineUi(text = "$peerName took too long to choose", isClose = false, isSystem = true)
             null -> FeedLineUi(text = line.text.orEmpty(), isClose = false, isSystem = false)
         }
     }
@@ -313,6 +328,9 @@ class GameViewModel(
             is GameAction.SetSeconds -> configureSettings { it.copy(seconds = action.seconds) }
             is GameAction.SetDeck -> configureSettings { it.copy(deck = action.deckId) }
             is GameAction.SetHostPlays -> configureSettings { it.copy(hostPlays = action.hostPlays) }
+            is GameAction.SetCustomWords -> configureSettings { it.copy(customWords = action.customWords) }
+            is GameAction.CustomWordInputChanged -> local.update { it.copy(customWordInput = action.text) }
+            GameAction.SubmitCustomWord -> onSubmitCustomWord()
             GameAction.StartGame -> onStartGame()
             GameAction.SkipRound -> onSkipRound()
             GameAction.PlayAgain -> onPlayAgain()
@@ -405,6 +423,16 @@ class GameViewModel(
         }
     }
 
+    private fun onSubmitCustomWord() {
+        val word = local.value.customWordInput.trim()
+        if (word.length < GameLimits.MIN_CUSTOM_WORD_LENGTH) return
+        val role = session.value?.role ?: SessionRole.Student
+        viewModelScope.launch {
+            useCases.chooseWord(route.sessionId, role, word)
+            local.update { it.copy(customWordInput = "") }
+        }
+    }
+
     private fun configureSettings(transform: (GameSettings) -> GameSettings) {
         val sess = session.value ?: return
         val gv = gameView.value
@@ -413,6 +441,7 @@ class GameViewModel(
             seconds = gv.settings.seconds,
             deck = gv.settings.deck,
             hostPlays = gv.settings.hostPlays,
+            customWords = gv.settings.customWords,
         )
         val updated = transform(current)
         viewModelScope.launch {

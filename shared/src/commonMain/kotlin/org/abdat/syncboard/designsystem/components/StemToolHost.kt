@@ -31,7 +31,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import org.abdat.syncboard.designsystem.theme.BlockOutline
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -114,10 +121,11 @@ fun StemToolHost(
 
 @Composable
 private fun CompactHeader(title: String, onDismiss: () -> Unit, primaryAction: @Composable () -> Unit) {
+    val spacing = SyncBoardTheme.spacing
     Row(
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(start = spacing.sm, end = spacing.lg, top = spacing.xs, bottom = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
     ) {
         SbIconButton(SbIcons.Close, "Close", onDismiss)
         Text(title, style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -140,11 +148,12 @@ fun DraggableCard(
 ) {
     var drag by remember { mutableStateOf(Offset.Zero) }
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     FloatingSurface(
         modifier
             .layout { measurable, constraints ->
                 val card = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-                val margin = 24.dp.roundToPx()
+                val margin = spacing.xl.roundToPx()
                 val maxX = max(margin, constraints.maxWidth - card.width - margin)
                 val maxY = max(margin, constraints.maxHeight - card.height - margin)
                 val x = (maxX + drag.x).roundToInt().coerceIn(margin, maxX)
@@ -167,9 +176,9 @@ fun DraggableCard(
                             drag += amount
                         }
                     }
-                    .padding(start = 12.dp, end = 8.dp),
+                    .padding(start = spacing.md, end = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
             ) {
                 SbIcon(SbIcons.Drag, "Drag to move", tint = colors.onSurfaceMuted, size = 18.dp)
                 Text(title, style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -179,8 +188,8 @@ fun DraggableCard(
             Column(Modifier.weight(1f).fillMaxWidth(), content = content)
             HorizontalRule()
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = spacing.lg, vertical = spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
                 verticalAlignment = Alignment.CenterVertically,
                 content = footer,
             )
@@ -196,6 +205,10 @@ fun SbBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    // Top corners only: the sheet's bottom edge is the screen edge.
+    val shape = (SyncBoardTheme.shapes.sheet as? CornerBasedShape)
+        ?.copy(bottomStart = ZeroCornerSize, bottomEnd = ZeroCornerSize) ?: SyncBoardTheme.shapes.sheet
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
@@ -204,12 +217,36 @@ fun SbBottomSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         ),
-        shape = SyncBoardTheme.shapes.xl,
-        containerColor = colors.surface,
+        shape = shape,
+        containerColor = colors.chrome,
         contentColor = colors.onSurface,
         scrimColor = colors.scrim,
         dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 6.dp).width(36.dp).height(4.dp).clip(SyncBoardTheme.shapes.pill).background(colors.outline))
+            // The 2dp ink edge follows the sheet's top corners; the surface clips the rest away.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        val stroke = BlockOutline.toPx()
+                        val radius = (shape as? CornerBasedShape)?.topStart?.toPx(Size(size.width, size.height), this) ?: 0f
+                        drawRoundRect(
+                            colors.outline,
+                            topLeft = Offset(stroke / 2, stroke / 2),
+                            size = Size(size.width - stroke, size.height + 4000f),
+                            cornerRadius = CornerRadius(radius),
+                            style = Stroke(stroke),
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .padding(top = spacing.sm, bottom = spacing.xs)
+                        .width(38.dp).height(5.dp)
+                        .clip(SyncBoardTheme.shapes.pill)
+                        .background(colors.outline.copy(alpha = 0.25f)),
+                )
+            }
         },
         content = content,
     )
@@ -217,7 +254,7 @@ fun SbBottomSheet(
 
 @Composable
 fun HorizontalRule(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(1.dp).background(SyncBoardTheme.colors.outline))
+    Box(modifier.fillMaxWidth().height(1.dp).background(SyncBoardTheme.colors.outlineVariant))
 }
 
 @Composable

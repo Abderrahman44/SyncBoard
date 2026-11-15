@@ -13,7 +13,7 @@ import org.abdat.syncboard.board.application.SoundPlayer
 actual class PlatformSoundPlayer actual constructor() : SoundPlayer {
     private var playback: Playback? = null
 
-    override fun start(bytes: ByteArray, onEnded: () -> Unit): Boolean {
+    actual override fun start(bytes: ByteArray, onEnded: () -> Unit): Boolean {
         stop()
         playback = try {
             Playback(PcmClip.decode(bytes), onEnded)
@@ -23,26 +23,26 @@ actual class PlatformSoundPlayer actual constructor() : SoundPlayer {
         return true
     }
 
-    override fun pause() {
+    actual override fun pause() {
         playback?.setPaused(true)
     }
 
-    override fun resume() {
+    actual override fun resume() {
         playback?.setPaused(false)
     }
 
-    override fun stop() {
+    actual override fun stop() {
         playback?.cancel()
         playback = null
     }
 
-    override fun seekTo(millis: Long) {
+    actual override fun seekTo(millis: Long) {
         playback?.seekTo(millis)
     }
 
-    override val positionMillis: Long get() = playback?.positionMillis ?: 0L
+    actual override val positionMillis: Long get() = playback?.positionMillis ?: 0L
 
-    override val durationMillis: Long? get() = playback?.clip?.durationMillis
+    actual override val durationMillis: Long? get() = playback?.clip?.durationMillis
 
     /** One loaded clip. [lock] guards the cursor, which the worker and the caller both move. */
     private class Playback(val clip: PcmClip, onEnded: () -> Unit) {

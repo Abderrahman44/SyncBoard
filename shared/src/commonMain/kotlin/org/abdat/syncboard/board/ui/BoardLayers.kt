@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.min
 import kotlinx.collections.immutable.ImmutableList
 import org.abdat.syncboard.board.domain.CanvasItem
+import org.abdat.syncboard.board.presentation.LaserUi
 import org.abdat.syncboard.board.presentation.LiveStrokeUi
 import org.abdat.syncboard.board.presentation.RemoteCursorUi
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
@@ -85,6 +86,38 @@ fun LiveInkLayer(strokes: State<ImmutableList<LiveStrokeUi>>, viewport: Viewport
 
 private const val LIVE_INK_ALPHA = 0.7f
 
+/**
+ * Active laser pointers (dot and fading trail in the sender's presence color), drawn above the
+ * live-ink layer and read in the draw phase only so updates never recompose the board (live-canvas spec).
+ */
+@Composable
+fun LaserLayer(lasers: State<ImmutableList<LaserUi>>, viewport: ViewportState, modifier: Modifier = Modifier) {
+    val colors = SyncBoardTheme.colors
+    Canvas(modifier.fillMaxSize()) {
+        val dp = 1.dp.toPx()
+        lasers.value.forEach { laser ->
+            val points = laser.trail.map(viewport::toScreen)
+            if (points.isEmpty()) return@forEach
+            val baseColor = colors.presence(laser.presenceSlot)
+            val fade = if (laser.down) 1f else 0.55f
+            for (i in 1 until points.size) {
+                val progress = i.toFloat() / (points.size - 1).coerceAtLeast(1)
+                drawLine(
+                    color = baseColor.copy(alpha = 0.65f * progress * fade),
+                    start = points[i - 1],
+                    end = points[i],
+                    strokeWidth = (2f + 4f * progress) * dp,
+                    cap = StrokeCap.Round,
+                )
+            }
+            val tip = points.last()
+            drawCircle(baseColor.copy(alpha = 0.28f * fade), radius = 10f * dp, center = tip)
+            drawCircle(baseColor.copy(alpha = fade), radius = 5f * dp, center = tip)
+            drawCircle(Color.White.copy(alpha = fade), radius = 2f * dp, center = tip)
+        }
+    }
+}
+
 /** A miniature render of a board, fitted into the card thumbnail. */
 @Composable
 fun BoardThumbnail(items: ImmutableList<CanvasItem>, modifier: Modifier = Modifier) {
@@ -92,7 +125,7 @@ fun BoardThumbnail(items: ImmutableList<CanvasItem>, modifier: Modifier = Modifi
     val typography = SyncBoardTheme.typography
     val measurer = rememberTextMeasurer()
     val painter = remember(measurer, colors, typography) {
-        CanvasPainter(measurer, colors, typography.body, typography.body.copy(fontFamily = FontFamily.Serif))
+        CanvasPainter(measurer, colors, typography.boardText, typography.boardText.copy(fontFamily = FontFamily.Serif))
     }
     val content = remember(items) { contentBounds(items.map(CanvasItem::bounds)) }
     Canvas(modifier.fillMaxSize()) {

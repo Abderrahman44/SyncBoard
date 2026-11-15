@@ -111,4 +111,76 @@ open class LiveRelayTest {
         val welcome = late.last<SyncMessage.Welcome>()!!
         assertEquals(SyncMessage.CatchUp.Changes(emptyList()), welcome.catchUp)
     }
+
+    @Test
+    fun `a student's forged viewport is dropped and never relayed`() = runTest {
+        val h = SyncHarness(this, seed = 2, framed = framed).apply { startHost() }
+        val a = h.addStudent()
+        val b = h.addStudent()
+        val observer = h.RawPeer("observer").connect().hello()
+        h.advance(1_000)
+
+        a.session!!.sendLive(LiveEvent.Viewport(Point(100f, 200f), 2.5f))
+        h.advance(200)
+        assertTrue(observer.liveEvents().isEmpty())
+        assertEquals(null, b.session!!.viewport.value)
+    }
+
+    @Test
+    fun `a student's laser is blocked without canPoint and carries its bound sender when allowed`() = runTest {
+        val h = SyncHarness(this, seed = 2, framed = framed).apply { startHost() }
+        val a = h.addStudent()
+        val b = h.addStudent()
+        val observer = h.RawPeer("observer").connect().hello()
+        h.advance(1_000)
+
+        assertEquals(false, a.session!!.canPoint.value)
+        a.session.sendLive(LiveEvent.Laser(Point(10f, 20f), down = true))
+        h.advance(200)
+        assertTrue(observer.liveEvents().isEmpty())
+        assertTrue(b.session!!.lasers.value.isEmpty())
+
+        h.host.setCanPoint(a.peerId, true)
+        h.advance(200)
+        assertEquals(true, a.session.canPoint.value)
+
+        a.session.sendLive(LiveEvent.Laser(Point(30f, 40f), down = true))
+        h.advance(200)
+        assertEquals(listOf(TaggedLiveEvent(a.peerId, LiveEvent.Laser(Point(30f, 40f), down = true))), observer.liveEvents())
+        assertEquals(listOf(Point(30f, 40f)), b.session.lasers.value.single().trail)
+        assertEquals(a.peerId, b.session.lasers.value.single().peerId)
+        assertEquals(a.peerId, h.host.lasers.value.single().peerId)
+
+        h.host.setCanPoint(a.peerId, false)
+        h.advance(200)
+        assertEquals(false, a.session.canPoint.value)
+        a.session.sendLive(LiveEvent.Laser(Point(50f, 60f), down = true))
+        h.advance(200)
+        assertEquals(listOf(Point(30f, 40f)), b.session.lasers.value.single().trail)
+    }
+
+    @Test
+    fun `spotlight broadcasts to students and late joiners receive spotlight and latest viewport`() = runTest {
+        val h = SyncHarness(this, seed = 2, framed = framed).apply { startHost() }
+        val a = h.addStudent()
+        h.advance(1_000)
+
+        h.host.setSpotlight(true)
+        h.host.sendLive(LiveEvent.Viewport(Point(10f, 20f), 1.5f))
+        h.host.sendLive(LiveEvent.Viewport(Point(50f, 60f), 2.0f)) // overwrites first in the same tick
+        h.advance(200)
+
+        assertEquals(true, a.session!!.spotlight.value)
+        assertEquals(LiveEvent.Viewport(Point(50f, 60f), 2.0f), a.session.viewport.value)
+
+        val late = h.addStudent("late")
+        h.advance(1_000)
+        assertEquals(true, late.session!!.spotlight.value)
+        assertEquals(LiveEvent.Viewport(Point(50f, 60f), 2.0f), late.session.viewport.value)
+
+        h.host.setSpotlight(false)
+        h.advance(200)
+        assertEquals(false, a.session.spotlight.value)
+        assertEquals(false, late.session.spotlight.value)
+    }
 }

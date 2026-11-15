@@ -10,7 +10,10 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentType
+import io.ktor.utils.io.ByteWriteChannel
+import io.ktor.utils.io.writeFully
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -34,6 +37,7 @@ import org.abdat.syncboard.assistant.application.AiEditJournal
 import org.abdat.syncboard.assistant.application.AiGuard
 import org.abdat.syncboard.assistant.application.BoardTools
 import org.abdat.syncboard.assistant.application.McpServerState
+import org.abdat.syncboard.assistant.application.Rejections
 import org.abdat.syncboard.assistant.domain.AiPolicy
 import org.abdat.syncboard.assistant.domain.McpToken
 import org.abdat.syncboard.board.application.AddItemUseCase
@@ -96,13 +100,34 @@ class McpBoardServerTest {
         }
     }
 
-    private suspend fun rpc(port: Int, body: String, bearer: String? = token, origin: String? = null): HttpResponse =
+    private suspend fun rpc(
+        port: Int,
+        body: String,
+        bearer: String? = token,
+        origin: String? = null,
+        scheme: String = "Bearer",
+        host: String? = null,
+    ): HttpResponse =
         client.post("http://127.0.0.1:$port/mcp") {
             contentType(ContentType.Application.Json)
             header("Accept", "application/json, text/event-stream")
-            bearer?.let { header("Authorization", "Bearer $it") }
+            bearer?.let { header("Authorization", "$scheme $it") }
             origin?.let { header("Origin", it) }
+            host?.let { header("Host", it) }
             setBody(body)
+        }
+
+    /** A body sent with `Transfer-Encoding: chunked` and no `Content-Length`. */
+    private suspend fun chunked(port: Int, body: String): HttpResponse =
+        client.post("http://127.0.0.1:$port/mcp") {
+            header("Accept", "application/json, text/event-stream")
+            header("Authorization", "Bearer $token")
+            setBody(object : OutgoingContent.WriteChannelContent() {
+                override val contentType = ContentType.Application.Json
+                override suspend fun writeTo(channel: ByteWriteChannel) {
+                    body.encodeToByteArray().asList().chunked(8 * 1024).forEach { channel.writeFully(it.toByteArray()) }
+                }
+            })
         }
 
     private val initialize =
@@ -208,6 +233,64 @@ class McpBoardServerTest {
     fun `a body over 256 KiB is refused`() = running { port ->
         val big = """{"jsonrpc":"2.0","id":9,"method":"tools/list","pad":"${"x".repeat(300 * 1024)}"}"""
         assertEquals(HttpStatusCode.PayloadTooLarge, rpc(port, big).status)
+    }
+
+    @Test
+    fun `a chunked body over 256 KiB is refused and runs nothing`() = running { port ->
+        val big = call("add_text", """{"text":"${"x".repeat(300 * 1024)}","x":0,"y":0}""")
+        assertEquals(HttpStatusCode.PayloadTooLarge, chunked(port, big).status)
+        assertEquals(emptyList(), boards.observeBoard(board).first().items)
+        assertNull(server.lastCall.value)
+        assertEquals(HttpStatusCode.OK, chunked(port, initialize).status)
+    }
+
+    @Test
+    fun `the bearer scheme is matched in any case`() = running { port ->
+        assertEquals(HttpStatusCode.OK, rpc(port, initialize, scheme = "bearer").status)
+        assertEquals(HttpStatusCode.OK, rpc(port, initialize, scheme = "BEARER").status)
+        assertEquals(HttpStatusCode.Unauthorized, rpc(port, initialize, scheme = "Basic").status)
+    }
+
+    @Test
+    fun `a foreign Host is forbidden before the token is checked`() = running { port ->
+        assertEquals(HttpStatusCode.Forbidden, rpc(port, initialize, host = "evil.example:$port").status)
+        assertEquals(HttpStatusCode.Forbidden, rpc(port, initialize, bearer = null, host = "evil.example:$port").status)
+        assertEquals(HttpStatusCode.Forbidden, rpc(port, initialize, host = "127.0.0.1:1").status)
+        assertEquals(HttpStatusCode.OK, rpc(port, initialize, host = "localhost:$port").status)
+        assertEquals(0, server.rejections.value.count)
+    }
+
+    @Test
+    fun `rejected requests are counted until the next start`() = running { port ->
+        repeat(3) { rpc(port, initialize, bearer = "old") }
+        rpc(port, initialize, bearer = null)
+        rpc(port, initialize, origin = "https://evil.example")
+        assertEquals(Rejections(4, 42L), server.rejections.value)
+        server.start(port, McpToken.hash(token))
+        assertEquals(Rejections(), server.rejections.value)
+    }
+
+    @Test
+    fun `the last client is named from initialize`() = running { port ->
+        assertNull(server.lastClient.value)
+        rpc(port, initialize)
+        assertEquals("test", server.lastClient.value)
+        val titled = initialize.replace(""""name":"test"""", """"name":"claude-code","title":"Claude Code"""")
+        rpc(port, titled)
+        assertEquals("Claude Code", server.lastClient.value)
+        rpc(port, """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")
+        assertEquals("Claude Code", server.lastClient.value)
+    }
+
+    @Test
+    fun `bearer tokens are parsed leniently but never invented`() {
+        assertEquals("abc", McpBoardServer.bearerToken("Bearer abc"))
+        assertEquals("abc", McpBoardServer.bearerToken("  bearer   abc  "))
+        assertNull(McpBoardServer.bearerToken("Bearer"))
+        assertNull(McpBoardServer.bearerToken("Bearer   "))
+        assertNull(McpBoardServer.bearerToken("abc"))
+        assertNull(McpBoardServer.bearerToken("Basic abc"))
+        assertNull(McpBoardServer.bearerToken(null))
     }
 
     @Test

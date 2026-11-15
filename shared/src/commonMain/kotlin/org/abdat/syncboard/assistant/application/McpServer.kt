@@ -17,10 +17,19 @@ sealed interface McpServerState {
 /** The latest tool call, for the Connect AI panel; never its arguments (mcp-server spec). */
 data class ToolCall(val tool: String, val atEpochMillis: Long)
 
+/** Requests refused for a missing or wrong token since the server started (mcp-server spec "Server state is visible"). */
+data class Rejections(val count: Int = 0, val lastAtEpochMillis: Long? = null)
+
 /** The local MCP endpoint (mcp-server spec). Only the desktop has one; elsewhere it is absent. */
 interface McpEndpoint {
     val state: StateFlow<McpServerState>
     val lastCall: StateFlow<ToolCall?>
+
+    /** 401s since the last start; never any part of the rejected token. */
+    val rejections: StateFlow<Rejections>
+
+    /** `clientInfo.title ?: clientInfo.name` from the last `initialize`, for example "Claude Code". */
+    val lastClient: StateFlow<String?>
 
     /** Serves `/mcp` on 127.0.0.1:[port] to callers whose bearer token hashes to [tokenHash]. */
     suspend fun start(port: Int, tokenHash: String)

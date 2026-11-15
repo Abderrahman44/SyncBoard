@@ -48,4 +48,39 @@ class LivePreviewsTest {
         previews.forget(a)
         assertTrue(previews.cursors.isEmpty())
     }
+
+    @Test
+    fun `laser trails cap at the max length and fade after down is false`() {
+        val previews = LivePreviews(staleMillis = 3_000, laserFadeMillis = 1_000, trailPoints = 4)
+        repeat(6) { i ->
+            previews.onEvent(TaggedLiveEvent(a, LiveEvent.Laser(Point(i.toFloat(), 0f), down = true)), now = i * 10L)
+        }
+        val active = previews.lasers.single()
+        assertEquals(true, active.down)
+        assertEquals(listOf(2f, 3f, 4f, 5f), active.trail.map { it.x })
+
+        previews.onEvent(TaggedLiveEvent(a, LiveEvent.Laser(Point(6f, 0f), down = false)), now = 100)
+        val released = previews.lasers.single()
+        assertEquals(false, released.down)
+        assertEquals(listOf(3f, 4f, 5f, 6f), released.trail.map { it.x })
+
+        assertEquals(false, previews.prune(1_099))
+        assertEquals(1, previews.lasers.size)
+        assertEquals(true, previews.prune(1_100))
+        assertTrue(previews.lasers.isEmpty())
+    }
+
+    @Test
+    fun `a silent laser with lost down=false expires after staleMillis or when peer leaves`() {
+        val previews = LivePreviews(staleMillis = 3_000, laserFadeMillis = 1_000)
+        previews.onEvent(TaggedLiveEvent(a, LiveEvent.Laser(Point(1f, 2f), down = true)), now = 0)
+        assertEquals(false, previews.prune(2_999))
+        assertEquals(true, previews.prune(3_000))
+        assertTrue(previews.lasers.isEmpty())
+
+        previews.onEvent(TaggedLiveEvent(a, LiveEvent.Laser(Point(3f, 4f), down = true)), now = 4_000)
+        assertEquals(1, previews.lasers.size)
+        previews.forget(a)
+        assertTrue(previews.lasers.isEmpty())
+    }
 }

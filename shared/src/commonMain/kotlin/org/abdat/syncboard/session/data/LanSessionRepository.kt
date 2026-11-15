@@ -42,7 +42,9 @@ import org.abdat.syncboard.session.application.AssetGate
 import org.abdat.syncboard.session.application.DeviceRepository
 import org.abdat.syncboard.session.application.EmptySessionDirectory
 import org.abdat.syncboard.session.application.HostGameHooks
+import org.abdat.syncboard.session.application.HostQuizHooks
 import org.abdat.syncboard.session.application.HostedGame
+import org.abdat.syncboard.session.application.HostedQuiz
 import org.abdat.syncboard.session.application.HostingKeepAlive
 import org.abdat.syncboard.session.application.NoAdvertising
 import org.abdat.syncboard.session.application.OutboxStore
@@ -59,9 +61,12 @@ import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.GameMessage
 import org.abdat.syncboard.session.domain.HostPreview
 import org.abdat.syncboard.session.domain.LiveEvent
+import org.abdat.syncboard.session.domain.PeerLaser
+import org.abdat.syncboard.session.domain.SpotlightState
 import org.abdat.syncboard.session.domain.LiveStroke
 import org.abdat.syncboard.session.domain.PROTOCOL_VERSION
 import org.abdat.syncboard.session.domain.Peer
+import org.abdat.syncboard.session.domain.QuizMessage
 import org.abdat.syncboard.session.domain.ReconnectPolicy
 import org.abdat.syncboard.session.domain.RejectReason
 import org.abdat.syncboard.session.domain.Session
@@ -267,6 +272,73 @@ class LanSessionRepository(
         Result.success(session)
     }
 
+    @OptIn(ExperimentalUuidApi::class)
+    override suspend fun hostQuiz(name: SessionName, pin: SessionPin?, attach: (HostedQuiz) -> HostQuizHooks): Result<Session> = lifecycle.withLock {
+        if (active.value is Joined) return@withLock Result.failure(SessionError.NotHost())
+        leaveActive()
+        val sessionId = SessionId(Uuid.random().toString())
+        val me = settings.peerId()
+        val device = devices.localDevice()
+        val sessionScope = childScope()
+        val writer = SessionWriter(dispatcher)
+        val boardId = BoardId(InMemoryBoardRepository.SESSION_BOARD_PREFIX + sessionId.value)
+        val quizBoardRepo = InMemoryBoardRepository(now, seed = false)
+        val boards = HostBoardRepository(quizBoardRepo, boardId, me, ChangeLog(limits), writer, sessionScope, limits)
+        var host: HostSession? = null
+        val gate = assets?.let { store ->
+            object : AssetGate {
+                override suspend fun access(token: String) = host?.assetAccess(token)
+                override suspend fun tryUpload(peer: PeerId) = host?.tryUpload(peer) ?: false
+                override suspend fun read(id: AssetId) = store.get(id)
+                override suspend fun store(bytes: ByteArray, type: MediaType) {
+                    store.put(bytes, type)
+                }
+            }
+        }
+        val health = object : HealthInfo {
+            override val sessionId = sessionId.value
+            override val sessionName = name.value
+            override fun participants(): Int = host?.peers?.value?.size ?: 1
+            override val pinRequired = pin != null
+            override val assets: AssetGate? = gate
+        }
+        val server = try {
+            hostTransport(health).start(limits)
+        } catch (e: CancellationException) {
+            sessionScope.cancel()
+            throw e
+        } catch (e: Exception) {
+            sessionScope.cancel()
+            return@withLock Result.failure(e)
+        }
+        val hostPeer = Peer(me, device.name, SessionRole.Host, canDraw = true, presenceSlot = 0, isLocal = true)
+        host = HostSession(
+            server, boards, hostPeer, studentsCanDraw = false, pin = pin, writer = writer, scope = sessionScope, now = now, limits = limits,
+            useCases = HostUseCases.over(boards, assets = assets),
+            kind = SessionKind.Quiz,
+        )
+        val hooks = attach(host.asHostedQuiz())
+        host.quizHooks = hooks
+        host.start()
+        router.activate(boardId, boards)
+        val session = Session(
+            id = sessionId,
+            name = name,
+            hostName = device.name,
+            participantCount = 0,
+            address = device.address.copy(port = server.port),
+            boardId = boardId,
+            studentsCanDraw = false,
+            kind = SessionKind.Quiz,
+            otherAddresses = device.otherAddresses.map { it.copy(port = server.port) },
+        )
+        val advertisement = advertiser.advertise(session, pinRequired = pin != null)
+        val students = host.peers.map { (it.size - 1).coerceAtLeast(0) }.stateIn(sessionScope, SharingStarted.Eagerly, 0)
+        keepAlive.start(name, students) { scope.launch { leave(sessionId) } }
+        active.value = Hosting(session, me, sessionScope, host, boards, advertisement, pin)
+        Result.success(session)
+    }
+
     // ---- joining ----
 
     /**
@@ -395,6 +467,36 @@ class LanSessionRepository(
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeSpotlight(sessionId: SessionId): Flow<SpotlightState> = active.flatMapLatest { current ->
+        when {
+            current == null || current.session.id != sessionId -> flowOf(SpotlightState())
+            current is Hosting -> current.host.spotlight.map { SpotlightState(on = it, canPoint = true) }
+            current is Joined -> combine(current.student.spotlight, current.student.viewport, current.student.canPoint) { on, viewport, canPoint ->
+                SpotlightState(on, viewport, canPoint)
+            }
+            else -> flowOf(SpotlightState())
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeLasers(sessionId: SessionId): Flow<List<PeerLaser>> = active.flatMapLatest { current ->
+        when {
+            current == null || current.session.id != sessionId -> flowOf(emptyList())
+            current is Hosting -> current.host.lasers
+            current is Joined -> current.student.lasers
+            else -> flowOf(emptyList())
+        }
+    }
+
+    override suspend fun setSpotlight(sessionId: SessionId, on: Boolean) {
+        hosting(sessionId)?.host?.setSpotlight(on)
+    }
+
+    override suspend fun setCanPoint(sessionId: SessionId, peerId: PeerId, canPoint: Boolean) {
+        hosting(sessionId)?.host?.setCanPoint(peerId, canPoint)
+    }
+
     override suspend fun sendLive(sessionId: SessionId, event: LiveEvent) {
         when (val current = active.value?.takeIf { it.session.id == sessionId }) {
             is Hosting -> current.host.sendLive(event)
@@ -411,6 +513,16 @@ class LanSessionRepository(
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observeGame(sessionId: SessionId): Flow<GameMessage> = active.flatMapLatest { current ->
         if (current is Joined && current.session.id == sessionId) current.student.gameMessages else emptyFlow()
+    }
+
+    override suspend fun sendQuiz(sessionId: SessionId, message: QuizMessage) {
+        val current = (active.value as? Joined)?.takeIf { it.session.id == sessionId } ?: return
+        current.student.sendQuiz(message)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeQuiz(sessionId: SessionId): Flow<QuizMessage> = active.flatMapLatest { current ->
+        if (current is Joined && current.session.id == sessionId) current.student.quizMessages else emptyFlow()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

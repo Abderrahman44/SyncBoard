@@ -90,7 +90,7 @@ class CanvasPainter(
     private fun DrawScope.drawPlaceholder(bounds: Bounds, status: AssetStatus) {
         val area = Rect(bounds.left, bounds.top, bounds.right, bounds.bottom)
         drawRect(colors.surfaceVariant, area.topLeft, area.size)
-        drawRect(colors.outline, area.topLeft, area.size, style = Stroke(1.5f))
+        drawRect(colors.outlineVariant, area.topLeft, area.size, style = Stroke(1.5f))
         val unit = min(area.width, area.height) * 0.08f
         when (status) {
             AssetStatus.Failed -> {
@@ -108,7 +108,7 @@ class CanvasPainter(
         val accent = colors.ink[item.ink]
         val corner = CornerRadius(h * 0.2f)
         drawRoundRect(colors.surface, Offset(b.left, b.top), Size(b.width, h), corner)
-        drawRoundRect(colors.outline, Offset(b.left, b.top), Size(b.width, h), corner, style = Stroke(1.5f))
+        drawRoundRect(colors.outlineVariant, Offset(b.left, b.top), Size(b.width, h), corner, style = Stroke(1.5f))
 
         val control = item.playControl
         val center = Offset(control.center.x, control.center.y)
@@ -274,7 +274,7 @@ class CanvasPainter(
         val area = Rect(item.bounds.left, item.bounds.top, item.bounds.right, item.bounds.bottom)
         val curves = item.curves.mapNotNull { curve -> compile(curve.source)?.let { PlotCurve(it, colors.ink[curve.ink]) } }
         drawFunctionPlot(area, item.viewport, curves, PlotStyle(colors.canvasGrid, colors.onSurfaceMuted, colors.canvas, 2f, 0.75f))
-        drawRect(colors.outline, area.topLeft, Size(area.width, area.height), style = Stroke(1f))
+        drawRect(colors.outlineVariant, area.topLeft, Size(area.width, area.height), style = Stroke(1f))
     }
 
     private fun compile(source: String): MathExpression? = expressions.getOrPut(source) {

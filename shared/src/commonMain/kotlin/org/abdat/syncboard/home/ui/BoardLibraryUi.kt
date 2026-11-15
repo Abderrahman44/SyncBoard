@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,10 +66,12 @@ internal fun BoardCardMenu(board: BoardSummary, onAction: (HomeAction) -> Unit) 
         SbIconButton(SbIcons.More, "More actions for ${board.title.value}", { open = true }, size = size)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = SyncBoardTheme.colors.surface) {
             fun pick(action: HomeAction): () -> Unit = { open = false; onAction(action) }
+            // Host first, as in screen 03; Delete sits apart under a divider.
+            LibraryMenuItem("Host from this board", SbIcons.Broadcast, pick(HomeAction.HostFromBoard(board.id)))
             LibraryMenuItem("Rename", SbIcons.Text, pick(HomeAction.RenameBoard(board.id)))
             LibraryMenuItem("Duplicate", SbIcons.Copy, pick(HomeAction.DuplicateBoard(board.id)))
             LibraryMenuItem("Export", SbIcons.Share, pick(HomeAction.ExportBoard(board.id)))
-            LibraryMenuItem("Host from this board", SbIcons.Broadcast, pick(HomeAction.HostFromBoard(board.id)))
+            HorizontalDivider(Modifier.padding(horizontal = SyncBoardTheme.spacing.sm), color = SyncBoardTheme.colors.outlineVariant)
             LibraryMenuItem("Delete", SbIcons.Delete, pick(HomeAction.RequestDeleteBoard(board.id)), destructive = true)
         }
     }
@@ -94,8 +97,9 @@ internal fun RenameBoardDialog(rename: RenameBoardUi, onAction: (HomeAction) -> 
 @Composable
 internal fun RenameBoardDialogContent(rename: RenameBoardUi, onAction: (HomeAction) -> Unit = {}) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     LibraryDialogFrame("Rename board", onClose = { onAction(HomeAction.DismissRename) }) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
             Text("Title", style = SyncBoardTheme.typography.label, color = colors.onSurfaceMuted)
             SbTextField(
                 value = rename.title,
@@ -142,8 +146,9 @@ internal fun DeleteBoardDialogContent(confirm: DeleteBoardUi, onAction: (HomeAct
 
 @Composable
 internal fun LibraryDialogFrame(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
+    val spacing = SyncBoardTheme.spacing
     FloatingSurface(Modifier.widthIn(max = 440.dp).fillMaxWidth(), shape = SyncBoardTheme.shapes.xl, level = Elevation.Modal) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.padding(spacing.dialogPadding), verticalArrangement = Arrangement.spacedBy(spacing.lg)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = SyncBoardTheme.typography.title, modifier = Modifier.weight(1f), maxLines = 2)
                 SbIconButton(SbIcons.Close, "Close", onClose, size = 36.dp)
@@ -155,7 +160,7 @@ internal fun LibraryDialogFrame(title: String, onClose: () -> Unit, content: @Co
 
 @Composable
 internal fun DialogActions(content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) { content() }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SyncBoardTheme.spacing.inlineGap, Alignment.End)) { content() }
 }
 
 /** A short message for a failed import; it dismisses itself, like the board's notices. */
@@ -168,6 +173,7 @@ internal fun ImportErrorToast(error: ImportError?, onDismiss: () -> Unit, modifi
         dismiss()
     }
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     val text = when (error) {
         ImportError.TooLarge -> "This file is too large to open"
         ImportError.Unreadable -> "This file can't be read"
@@ -175,8 +181,8 @@ internal fun ImportErrorToast(error: ImportError?, onDismiss: () -> Unit, modifi
         ImportError.InvalidContent -> "This file can't be opened"
     }
     FloatingSurface(modifier, shape = SyncBoardTheme.shapes.md, color = colors.onSurface) {
-        Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text, style = SyncBoardTheme.typography.bodySmall, color = colors.surface, modifier = Modifier.padding(vertical = 10.dp))
+        Row(Modifier.padding(start = spacing.md, end = spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = SyncBoardTheme.typography.bodySmall, color = colors.surface, modifier = Modifier.padding(vertical = spacing.sm))
             SbIconButton(SbIcons.Close, "Dismiss", onDismiss, size = 36.dp, tint = colors.surface)
         }
     }

@@ -43,7 +43,7 @@ import org.abdat.syncboard.kernel.ItemId
 import org.abdat.syncboard.kernel.Point
 
 /** What the current gesture does; decided at pointer-down. */
-private enum class GestureMode { Draw, TapOrPan, Pan }
+private enum class GestureMode { Draw, Laser, TapOrPan, Pan }
 
 /** In-progress ink in world units. Read only in the draw phase, so drawing never recomposes. */
 @Stable
@@ -78,6 +78,10 @@ class CanvasCallbacks(
     val onStrokeProgress: (newPoints: List<Point>, isStart: Boolean) -> Unit = { _, _ -> },
     /** The pointer moved over the board (hover or drag), in world units. */
     val onPointerMoved: (world: Point) -> Unit = {},
+    /** The laser pointer moved or lifted at [world] in world units (spotlight spec). */
+    val onLaser: (world: Point, down: Boolean) -> Unit = { _, _ -> },
+    /** The user panned or zoomed the viewport by hand (detaches a following student). */
+    val onViewportGesture: () -> Unit = {},
 )
 
 /**
@@ -108,7 +112,7 @@ fun BoardCanvas(
     val typography = SyncBoardTheme.typography
     val measurer = rememberTextMeasurer(cacheSize = 64)
     val painter = remember(measurer, colors, typography, media) {
-        CanvasPainter(measurer, colors, typography.body, typography.body.copy(fontFamily = FontFamily.Serif), media)
+        CanvasPainter(measurer, colors, typography.boardText, typography.boardText.copy(fontFamily = FontFamily.Serif), media)
     }
     val preview = remember { InkPreview() }
 
@@ -138,6 +142,7 @@ fun BoardCanvas(
                             keys.isShiftPressed -> viewport.panBy(Offset(-delta.y * WHEEL_STEP, 0f))
                             else -> viewport.panBy(Offset(-delta.x * WHEEL_STEP, -delta.y * WHEEL_STEP))
                         }
+                        currentCallbacks.onViewportGesture()
                         change.consume()
                     }
                 }
@@ -161,6 +166,7 @@ fun BoardCanvas(
                     val isDrawingTool = tool == Tool.Pen || tool == Tool.Shapes || tool == Tool.Eraser
                     val mode = when {
                         isPanOverride() || tool == Tool.Pan || buttons.isTertiaryPressed -> if (currentViewportLocked) GestureMode.TapOrPan else GestureMode.Pan
+                        tool == Tool.Laser -> GestureMode.Laser
                         isDrawingTool && currentCanEdit -> GestureMode.Draw
                         else -> GestureMode.TapOrPan
                     }
@@ -168,9 +174,13 @@ fun BoardCanvas(
                     val start = viewport.toWorld(down.position)
                     var last = down.position
                     var travelled = 0f
-                    var drawing = false
+                    var drawing = mode == GestureMode.Laser
                     var pinching = false
                     var reported = 0 // points of the pen stroke already shared live
+                    if (mode == GestureMode.Laser) {
+                        cb.onGestureStart()
+                        cb.onLaser(start, true)
+                    }
 
                     while (true) {
                         val event = awaitPointerEvent()
@@ -181,6 +191,7 @@ fun BoardCanvas(
                                 continue
                             }
                             if (drawing) {
+                                if (mode == GestureMode.Laser) cb.onLaser(viewport.toWorld(last), false)
                                 preview.clear()
                                 cb.onGestureEnd()
                                 drawing = false
@@ -188,6 +199,7 @@ fun BoardCanvas(
                             pinching = true
                             viewport.zoomBy(event.calculateZoom(), event.calculateCentroid())
                             viewport.panBy(event.calculatePan())
+                            cb.onViewportGesture()
                             event.changes.forEach { it.consume() }
                             continue
                         }
@@ -207,7 +219,10 @@ fun BoardCanvas(
                                     lastTapAt = down.position
                                 }
                             }
-                            if (drawing) cb.onGestureEnd()
+                            if (drawing) {
+                                if (mode == GestureMode.Laser) cb.onLaser(viewport.toWorld(change.position), false)
+                                cb.onGestureEnd()
+                            }
                             preview.clear()
                             break
                         }
@@ -221,11 +236,21 @@ fun BoardCanvas(
                         travelled += delta.getDistance()
                         when (mode) {
                             GestureMode.Pan -> {
-                                if (!currentViewportLocked) viewport.panBy(delta)
+                                if (!currentViewportLocked) {
+                                    viewport.panBy(delta)
+                                    cb.onViewportGesture()
+                                }
                                 change.consume()
                             }
                             GestureMode.TapOrPan -> if (travelled > touchSlop) {
-                                if (!currentViewportLocked) viewport.panBy(delta)
+                                if (!currentViewportLocked) {
+                                    viewport.panBy(delta)
+                                    cb.onViewportGesture()
+                                }
+                                change.consume()
+                            }
+                            GestureMode.Laser -> {
+                                cb.onLaser(viewport.toWorld(change.position), true)
                                 change.consume()
                             }
                             GestureMode.Draw -> {
@@ -284,7 +309,7 @@ private fun finish(gesture: FinishedGesture, cb: CanvasCallbacks, options: ToolO
             gesture.isTap && gesture.tool == Tool.Eraser -> cb.onErase(listOf(gesture.start), eraserRadius(options))
         }
         GestureMode.TapOrPan -> if (gesture.isTap) cb.onTap(gesture.start, slop)
-        GestureMode.Pan -> Unit
+        GestureMode.Pan, GestureMode.Laser -> Unit
     }
 }
 

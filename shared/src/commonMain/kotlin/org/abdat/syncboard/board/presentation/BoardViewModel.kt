@@ -3,8 +3,11 @@ package org.abdat.syncboard.board.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -48,6 +51,8 @@ import org.abdat.syncboard.board.domain.EditHistory
 import org.abdat.syncboard.board.domain.FreehandStroke
 import org.abdat.syncboard.board.domain.MediaError
 import org.abdat.syncboard.board.domain.ShapeItem
+import org.abdat.syncboard.board.domain.ShapeKind
+import org.abdat.syncboard.board.domain.StrokeWidth
 import org.abdat.syncboard.board.domain.SoundItem
 import org.abdat.syncboard.board.domain.TextItem
 import org.abdat.syncboard.board.domain.hitTest
@@ -67,6 +72,7 @@ import org.abdat.syncboard.session.application.ObserveBoardSessionUseCase
 import org.abdat.syncboard.session.application.ObserveLiveStrokesUseCase
 import org.abdat.syncboard.session.application.ObserveSessionNoticesUseCase
 import org.abdat.syncboard.session.application.SendLiveEventUseCase
+import org.abdat.syncboard.session.application.SpotlightUseCases
 import org.abdat.syncboard.session.application.RemovePeerUseCase
 import org.abdat.syncboard.session.application.SaveSessionCopyUseCase
 import org.abdat.syncboard.session.application.SetEveryoneCanDrawUseCase
@@ -76,12 +82,14 @@ import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.ErrorCode
 import org.abdat.syncboard.session.domain.LiveEvent
 import org.abdat.syncboard.session.domain.Peer
+import org.abdat.syncboard.session.domain.PeerLaser
 import org.abdat.syncboard.session.domain.PresenceChange
 import org.abdat.syncboard.session.domain.PresenceTracker
 import org.abdat.syncboard.session.domain.ReadOnlyReason
 import org.abdat.syncboard.session.domain.SessionLimits
 import org.abdat.syncboard.session.domain.SessionNotice
 import org.abdat.syncboard.session.domain.SessionRole
+import org.abdat.syncboard.session.domain.SpotlightState
 
 /** The host's moderation and the student's copy (session-moderation, participant-copy specs). */
 class ModerationUseCases(
@@ -116,6 +124,8 @@ class BoardUseCases(
     val observeAssetFetches: ObserveAssetFetchesUseCase? = null,
     /** Null where sessions can't be moderated (some previews and tests). */
     val moderation: ModerationUseCases? = null,
+    /** Follow me and the laser pointer; null where there is no live session (previews, some tests). */
+    val spotlight: SpotlightUseCases? = null,
     /** Board tools follow the open board through this, and hand their edits back for undo. */
     val screenLink: BoardScreenLink = BoardScreenLink.None,
 )
@@ -131,7 +141,7 @@ class BoardViewModel(
         val toolBeforeStem: Tool = Tool.Pen,
         val options: ToolOptions = ToolOptions(),
         val isToolOptionsOpen: Boolean = false,
-        val isMediaMenuOpen: Boolean = false,
+        val isInsertOpen: Boolean = false,
         val selectedId: ItemId? = null,
         val panel: BoardPanel? = null,
         val stemTool: StemTool? = null,
@@ -145,6 +155,8 @@ class BoardViewModel(
         val removeConfirmation: Peer? = null,
         val isClearConfirmationOpen: Boolean = false,
         val presenceNotice: PresenceChange? = null,
+        val isDetachedFromHost: Boolean = false,
+        val pointerPeers: ImmutableSet<PeerId> = persistentSetOf(),
     )
 
     private val local = MutableStateFlow(LocalState())
@@ -169,9 +181,34 @@ class BoardViewModel(
         .map { it?.copy(cursors = emptyList()) }
         .distinctUntilChanged()
 
-    val state: StateFlow<BoardUiState> = combine(board, sessionWithoutCursors, local) { board, session, local ->
-        buildState(board, session, local)
+    private val spotlight: StateFlow<SpotlightState> =
+        (route.sessionId?.let { id -> useCases.spotlight?.observe(id) } ?: flowOf(SpotlightState()))
+            .stateIn(viewModelScope, SharingStarted.Eagerly, SpotlightState())
+
+    /** Spotlight flags without the 30 Hz viewport, so host pans never recompose the board chrome. */
+    private val spotlightFlags: Flow<Pair<Boolean, Boolean>> = spotlight
+        .map { it.on to it.canPoint }
+        .distinctUntilChanged()
+
+    val state: StateFlow<BoardUiState> = combine(board, sessionWithoutCursors, local, spotlightFlags) { board, session, local, (spotlightOn, canPoint) ->
+        buildState(board, session, local, spotlightOn, canPoint)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BoardUiState(boardId = route.boardId))
+
+    /**
+     * The host's viewport to follow on a student's board (spotlight spec); null when Follow me is
+     * off, the student detached, or the session ended. Read in a LaunchedEffect, apart from [state].
+     */
+    val followedViewport: StateFlow<LiveEvent.Viewport?> = combine(
+        sessionWithoutCursors,
+        spotlight,
+        local.map { it.isDetachedFromHost }.distinctUntilChanged(),
+    ) { s, sp, detached ->
+        if (s != null && s.role == SessionRole.Student && s.readOnlyReason != ReadOnlyReason.HostGone && sp.on && !detached) {
+            sp.viewport
+        } else {
+            null
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val cursors: StateFlow<ImmutableList<RemoteCursorUi>> = session
         .map { s ->
@@ -188,6 +225,21 @@ class BoardViewModel(
             strokes.map { LiveStrokeUi("${it.from.value}/${it.strokeKey}", it.points, it.ink, it.width) }.toImmutableList()
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), persistentListOf())
+
+    private val localLaser = MutableStateFlow<PeerLaser?>(null)
+
+    /** Active laser pointers (remote and our own), apart from [state] so 30 Hz updates never recompose the board. */
+    val lasers: StateFlow<ImmutableList<LaserUi>> = combine(
+        route.sessionId?.let { id -> useCases.spotlight?.observeLasers(id) } ?: flowOf(emptyList()),
+        localLaser,
+        sessionWithoutCursors.map { it?.peers.orEmpty() }.distinctUntilChanged(),
+    ) { remote, own, peers ->
+        val all = if (own != null) remote.filterNot { it.peerId == own.peerId } + own else remote
+        all.map { laser ->
+            val slot = peers.firstOrNull { it.id == laser.peerId }?.presenceSlot ?: 0
+            LaserUi(laser.peerId, slot, laser.trail, laser.down)
+        }.toImmutableList()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), persistentListOf())
 
     /** The bytes of a picture or clip on this device, for the canvas and the player. */
     suspend fun loadAsset(id: AssetId): ByteArray? = useCases.assets?.get(id)?.bytes
@@ -206,9 +258,17 @@ class BoardViewModel(
     private var liveStrokeKey = 0
     private var pendingCursor: Point? = null
     private var cursorJob: Job? = null
+    private var lastViewport: LiveEvent.Viewport? = null
+    private var sentViewport: LiveEvent.Viewport? = null
+    private var pendingViewport: LiveEvent.Viewport? = null
+    private var viewportJob: Job? = null
+    private var pendingLaser: Point? = null
+    private var laserJob: Job? = null
+    private var laserFadeJob: Job? = null
 
     init {
         watchDrawingPermission()
+        watchSpotlight()
         watchNotices()
         watchHosting()
         watchEditedText()
@@ -245,7 +305,9 @@ class BoardViewModel(
         }
         when (action) {
             is BoardAction.SelectTool -> selectTool(action.tool)
-            BoardAction.DismissToolOptions -> local.update { it.copy(isToolOptionsOpen = false, isMediaMenuOpen = false) }
+            BoardAction.DismissToolOptions -> local.update { it.copy(isToolOptionsOpen = false, isInsertOpen = false) }
+            is BoardAction.InsertChosen -> insertChosen(action.kind)
+            is BoardAction.InsertFrame -> addFrame(action.visible)
             is BoardAction.SetPenKind -> updateOptions { it.copy(penKind = action.kind) }
             is BoardAction.SetInk -> updateOptions { it.copy(ink = action.ink) }
             is BoardAction.SetStrokeWidth -> updateOptions {
@@ -283,6 +345,15 @@ class BoardViewModel(
             // Local playback, not an edit: allowed on read-only boards.
             is BoardAction.SeekSound -> sounds?.seekTo(action.itemId, action.millis)
             is BoardAction.ViewChanged -> useCases.screenLink.viewed(route.boardId, action.visibleArea)
+            is BoardAction.ViewportChanged -> shareViewport(action.center, action.zoom)
+            BoardAction.ViewportMovedByUser -> detachFromSpotlight()
+            BoardAction.RejoinSpotlight -> rejoinSpotlight()
+            is BoardAction.SetSpotlight -> setSpotlight(action.on)
+            is BoardAction.SetPeerCanPoint -> setPeerCanPoint(action.peerId, action.canPoint)
+            is BoardAction.SetEveryoneCanPoint -> session.value?.peers.orEmpty()
+                .filter { it.role == SessionRole.Student && !it.isLocal }
+                .forEach { setPeerCanPoint(it.id, action.canPoint) }
+            is BoardAction.LaserMoved -> shareLaser(action)
 
             BoardAction.OpenParticipants -> local.update { it.copy(panel = BoardPanel.Participants, isToolOptionsOpen = false) }
             BoardAction.ClosePanel -> local.update { it.copy(panel = null) }
@@ -316,11 +387,25 @@ class BoardViewModel(
 
     // region State assembly
 
-    private fun buildState(board: BoardContent?, session: BoardSession?, local: LocalState): BoardUiState {
+    private fun buildState(
+        board: BoardContent?,
+        session: BoardSession?,
+        local: LocalState,
+        spotlightOn: Boolean,
+        canPointFlag: Boolean,
+    ): BoardUiState {
         val items = board?.items.orEmpty()
         val canEdit = canEdit(session)
-        // A view-only student keeps browsing with Select even if their last tool was Pen.
-        val tool = if (!canEdit && local.tool.editsBoard) Tool.Select else local.tool
+        val canPoint = canPoint(session, canPointFlag)
+        // A view-only student keeps browsing with Select even if their last tool was Pen; losing laser permission drops Laser.
+        val tool = when {
+            local.tool == Tool.Laser && !canPoint -> Tool.Select
+            !canEdit && local.tool.editsBoard -> Tool.Select
+            else -> local.tool
+        }
+        val sessionActive = session != null && session.readOnlyReason != ReadOnlyReason.HostGone
+        val activeSpotlight = sessionActive && spotlightOn
+        val studentSpotlight = activeSpotlight && session.role == SessionRole.Student
         return BoardUiState(
             boardId = route.boardId,
             title = session?.session?.name?.value ?: board?.title?.value.orEmpty(),
@@ -335,10 +420,10 @@ class BoardViewModel(
                 ?.let { JoinLink(it.session.address, it.session.name).toUri() },
             showFirewallHint = local.showFirewallHint,
             items = items.toImmutableList(),
-            toolbar = ToolbarState(tool, local.canUndo && canEdit, local.canRedo && canEdit, canEdit),
+            toolbar = ToolbarState(tool, local.canUndo && canEdit, local.canRedo && canEdit, canEdit, canPoint),
             options = local.options,
             isToolOptionsOpen = local.isToolOptionsOpen && canEdit,
-            isMediaMenuOpen = local.isMediaMenuOpen && canEdit,
+            isInsertOpen = local.isInsertOpen && canEdit,
             selection = items.find(local.selectedId),
             panel = local.panel,
             stemTool = local.stemTool,
@@ -351,8 +436,16 @@ class BoardViewModel(
             removeConfirmation = local.removeConfirmation,
             isClearConfirmationOpen = local.isClearConfirmationOpen,
             presenceNotice = local.presenceNotice,
+            spotlightOn = activeSpotlight,
+            isFollowingHost = studentSpotlight && !local.isDetachedFromHost,
+            isDetachedFromHost = studentSpotlight && local.isDetachedFromHost,
+            pointerPeers = local.pointerPeers,
         )
     }
+
+    private fun canPoint(session: BoardSession? = this.session.value, flag: Boolean = this.spotlight.value.canPoint): Boolean =
+        route.sessionId != null && session != null && session.readOnlyReason != ReadOnlyReason.HostGone &&
+            (session.role == SessionRole.Host || flag)
 
     private fun viewOnlyReason(session: BoardSession?, canEdit: Boolean): ViewOnlyReason? = when {
         session == null || canEdit -> null
@@ -395,6 +488,38 @@ class BoardViewModel(
                         )
                     }
                 }
+        }
+    }
+
+    /**
+     * Resets the student's detached state whenever Follow me is toggled on or off, or when the
+     * host leaves, and drops the Laser tool if pointer permission is revoked (spotlight spec).
+     */
+    private fun watchSpotlight() {
+        if (route.sessionId == null) return
+        viewModelScope.launch {
+            spotlight.map { it.on }.distinctUntilChanged().collect {
+                local.update { state -> state.copy(isDetachedFromHost = false) }
+            }
+        }
+        viewModelScope.launch {
+            spotlight.map { it.canPoint }.distinctUntilChanged().collect { allowed ->
+                if (!allowed) {
+                    local.update { state -> if (state.tool == Tool.Laser) state.copy(tool = Tool.Select) else state }
+                }
+            }
+        }
+        viewModelScope.launch {
+            session.filterNotNull().map { it.readOnlyReason }.distinctUntilChanged().collect { reason ->
+                if (reason == ReadOnlyReason.HostGone) {
+                    local.update { state ->
+                        state.copy(
+                            isDetachedFromHost = false,
+                            tool = if (state.tool == Tool.Laser) Tool.Select else state.tool,
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -462,17 +587,123 @@ class BoardViewModel(
         }
     }
 
+    /**
+     * Shares the host's viewport while Follow me is on, at most once per live tick and only when
+     * it changed (spotlight spec). Remembers the latest viewport so turning Follow me on sends it at once.
+     */
+    private fun shareViewport(center: Point, zoom: Float) {
+        if (!center.x.isFinite() || !center.y.isFinite() || !zoom.isFinite() || zoom <= 0f) return
+        val viewport = LiveEvent.Viewport(center, zoom)
+        lastViewport = viewport
+        if (session.value?.role != SessionRole.Host || !spotlight.value.on) return
+        enqueueViewport(viewport)
+    }
+
+    private fun enqueueViewport(viewport: LiveEvent.Viewport) {
+        val sessionId = route.sessionId ?: return
+        if (viewport == (pendingViewport ?: sentViewport)) return
+        pendingViewport = viewport
+        if (viewportJob?.isActive == true) return
+        viewportJob = viewModelScope.launch {
+            while (true) {
+                val next = pendingViewport ?: break
+                pendingViewport = null
+                if (next != sentViewport) {
+                    sentViewport = next
+                    useCases.sendLiveEvent(sessionId, next)
+                }
+                delay(LIVE_TICK_MILLIS)
+            }
+        }
+    }
+
+    private fun setSpotlight(on: Boolean) {
+        val sessionId = route.sessionId ?: return
+        if (session.value?.role != SessionRole.Host) return
+        val spotlightUseCases = useCases.spotlight ?: return
+        if (!on) {
+            pendingViewport = null
+            sentViewport = null
+            viewportJob?.cancel()
+        }
+        viewModelScope.launch {
+            spotlightUseCases.setSpotlight(sessionId, on)
+            if (on) lastViewport?.let(::enqueueViewport)
+        }
+    }
+
+    private fun detachFromSpotlight() {
+        val current = session.value ?: return
+        if (current.role != SessionRole.Student || current.readOnlyReason == ReadOnlyReason.HostGone) return
+        if (!spotlight.value.on || local.value.isDetachedFromHost) return
+        local.update { it.copy(isDetachedFromHost = true) }
+    }
+
+    private fun rejoinSpotlight() {
+        if (session.value?.role != SessionRole.Student || !spotlight.value.on) return
+        local.update { it.copy(isDetachedFromHost = false) }
+    }
+
+    private fun setPeerCanPoint(peerId: PeerId, canPoint: Boolean) {
+        val sessionId = route.sessionId ?: return
+        if (session.value?.role != SessionRole.Host) return
+        val spotlightUseCases = useCases.spotlight ?: return
+        local.update { state ->
+            val updated = if (canPoint) state.pointerPeers + peerId else state.pointerPeers - peerId
+            state.copy(pointerPeers = updated.toImmutableSet())
+        }
+        viewModelScope.launch { spotlightUseCases.setCanPoint(sessionId, peerId, canPoint) }
+    }
+
+    /**
+     * Shares the laser pointer once per live tick while the pen is down, plus a final `down=false`
+     * when lifted (spotlight spec). Never touches the board, undo history, outbox or logs.
+     */
+    private fun shareLaser(action: BoardAction.LaserMoved) {
+        val sessionId = route.sessionId ?: return
+        if (!canPoint()) return
+        val me = session.value?.localPeerId ?: PeerId("local")
+        laserFadeJob?.cancel()
+        localLaser.update { old ->
+            val base = if (old != null && old.down) old.trail else emptyList()
+            PeerLaser(me, (base + action.point).takeLast(LASER_TRAIL_POINTS), action.down, 0L)
+        }
+        if (action.down) {
+            pendingLaser = action.point
+            if (laserJob?.isActive == true) return
+            laserJob = viewModelScope.launch {
+                while (true) {
+                    val point = pendingLaser ?: break
+                    pendingLaser = null
+                    useCases.sendLiveEvent(sessionId, LiveEvent.Laser(point, down = true))
+                    delay(LIVE_TICK_MILLIS)
+                }
+            }
+        } else {
+            pendingLaser = null
+            laserJob?.cancel()
+            viewModelScope.launch {
+                useCases.sendLiveEvent(sessionId, LiveEvent.Laser(action.point, down = false))
+            }
+            laserFadeJob = viewModelScope.launch {
+                delay(LASER_FADE_MILLIS)
+                localLaser.value = null
+            }
+        }
+    }
+
     // endregion
 
     // region Tools
 
     private fun selectTool(tool: Tool) {
+        if (tool == Tool.Laser && !canPoint()) return
         if (tool.editsBoard && !canEdit()) return
         if (tool.opensMenu) {
-            local.update { it.copy(isMediaMenuOpen = !it.isMediaMenuOpen, isToolOptionsOpen = false) }
+            local.update { it.copy(isInsertOpen = !it.isInsertOpen, isToolOptionsOpen = false) }
             return
         }
-        local.update { it.copy(isMediaMenuOpen = false) }
+        local.update { it.copy(isInsertOpen = false) }
         when (tool) {
             Tool.Formula, Tool.Graph -> local.update {
                 it.copy(
@@ -511,6 +742,32 @@ class BoardViewModel(
         val options = local.value.options
         edit { context ->
             useCases.addItem(context) { id -> FreehandStroke(id, points, options.ink, options.width, options.penKind) }
+        }
+    }
+
+    /** Closes Insert; Formula and Graph open their editors. Media tiles launch their picker in the UI. */
+    private fun insertChosen(kind: InsertKind) {
+        local.update { it.copy(isInsertOpen = false) }
+        when (kind) {
+            InsertKind.Formula -> selectTool(Tool.Formula)
+            InsertKind.Graph -> selectTool(Tool.Graph)
+            InsertKind.Photo, InsertKind.Image, InsertKind.Sound, InsertKind.Frame -> Unit
+        }
+    }
+
+    /** Insert → Frame: a thin rectangle in the current ink around the middle of the view, then selected. */
+    private fun addFrame(visible: Bounds) {
+        if (!canEdit()) return
+        local.update { it.copy(isInsertOpen = false) }
+        val ink = local.value.options.ink
+        val frame = frameBoundsOf(visible)
+        viewModelScope.launch {
+            useCases.addItem(context()) { id ->
+                ShapeItem(id, ShapeKind.Rectangle, Point(frame.left, frame.top), Point(frame.right, frame.bottom), ink, StrokeWidth.Thin)
+            }.onSuccess { added ->
+                record(added)
+                local.update { it.copy(tool = Tool.Select, selectedId = added.item.id, isToolOptionsOpen = false, stemTool = null) }
+            }
         }
     }
 
@@ -662,7 +919,7 @@ class BoardViewModel(
     /** Everything except typing itself and passive events closes the editor first. */
     private fun commitsTextEdit(action: BoardAction): Boolean = when (action) {
         is BoardAction.TextEditChanged, is BoardAction.PointerMoved, is BoardAction.StrokeProgress, is BoardAction.DoubleTapCanvas, is BoardAction.SeekSound,
-        is BoardAction.ViewChanged,
+        is BoardAction.ViewChanged, is BoardAction.ViewportChanged, BoardAction.ViewportMovedByUser, is BoardAction.LaserMoved,
         BoardAction.DismissNotice, BoardAction.DismissToolOptions, BoardAction.EditSelectedText -> false
         else -> true
     }
@@ -863,7 +1120,7 @@ class BoardViewModel(
             state.removeConfirmation != null -> local.update { it.copy(removeConfirmation = null) }
             state.isClearConfirmationOpen -> local.update { it.copy(isClearConfirmationOpen = false) }
             state.isToolOptionsOpen -> local.update { it.copy(isToolOptionsOpen = false) }
-            state.isMediaMenuOpen -> local.update { it.copy(isMediaMenuOpen = false) }
+            state.isInsertOpen -> local.update { it.copy(isInsertOpen = false) }
             state.stemTool != null -> closeStemTool()
             state.panel != null -> local.update { it.copy(panel = null) }
             state.selectedId != null -> local.update { it.copy(selectedId = null) }
@@ -884,6 +1141,8 @@ class BoardViewModel(
         const val PRESENCE_GATHER_MILLIS = 2_000L
         const val PRESENCE_SHOW_MILLIS = 3_000L
         val LIVE_TICK_MILLIS = SessionLimits().liveTickMillis
+        val LASER_FADE_MILLIS = SessionLimits().laserFadeMillis
+        val LASER_TRAIL_POINTS = SessionLimits().laserTrailPoints
         val MAX_TEXT_LENGTH = BoardLimits().maxTextLength
 
         /** A box never collapses below about one character, even before the editor has measured it. */

@@ -8,8 +8,8 @@ import org.abdat.syncboard.kernel.SessionId
 
 enum class SessionRole { Host, Student }
 
-/** Board is the default session; Game opens the Draw & Guess screen. */
-enum class SessionKind { Board, Game }
+/** Board is the default session; Game opens the Draw & Guess screen; Quiz opens the Quiz screen. */
+enum class SessionKind { Board, Game, Quiz }
 
 /** A collaborative session advertised on the LAN. One session edits exactly one board. */
 data class Session(
@@ -49,6 +49,19 @@ data class Peer(
 
 /** Last known pointer position of a remote peer, in board (world) coordinates. */
 data class PeerCursor(val peerId: PeerId, val position: Point)
+
+/**
+ * What a peer sees of the host's Follow me (spotlight spec): whether it is on, the host's latest
+ * viewport, and, on a student, whether its own laser is allowed.
+ */
+data class SpotlightState(
+    val on: Boolean = false,
+    val viewport: LiveEvent.Viewport? = null,
+    val canPoint: Boolean = false,
+)
+
+/** A laser pointer in view: a short trail ending at the pointer; gone once it fades (spotlight spec). */
+data class PeerLaser(val peerId: PeerId, val trail: List<Point>, val down: Boolean, val updatedAt: Long)
 
 sealed interface ConnectionStatus {
     data object Connecting : ConnectionStatus

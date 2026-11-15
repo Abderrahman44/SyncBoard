@@ -8,10 +8,11 @@ data class Deck(
     val name: String,
     val objects: List<GameObject>,
     val isBuiltIn: Boolean = false,
+    val language: String? = null,
 ) {
     val objectCount: Int get() = objects.size
 
-    fun summary(): DeckSummary = DeckSummary(id, name, objects.size, isBuiltIn)
+    fun summary(): DeckSummary = DeckSummary(id, name, objects.size, isBuiltIn, language)
 }
 
 /**
@@ -22,4 +23,5 @@ data class DeckSummary(
     val name: String,
     val objectCount: Int,
     val isBuiltIn: Boolean = false,
+    val language: String? = null,
 )

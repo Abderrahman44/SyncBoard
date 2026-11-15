@@ -82,6 +82,6 @@ class GameViewReducer(private val localPeerId: PeerId) {
         is GameMessage.Feed -> reduceFeed(current, message.entry)
         is GameMessage.Secret -> reduceSecret(current, message)
         is GameMessage.Close -> reduceClose(current, message)
-        is GameMessage.Guess, is GameMessage.ClearRequest -> current
+        is GameMessage.Guess, is GameMessage.ChooseWord, is GameMessage.ClearRequest -> current
     }
 }

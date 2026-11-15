@@ -8,6 +8,9 @@ import org.abdat.syncboard.designsystem.adaptive.LocalLayoutMode
 import org.abdat.syncboard.designsystem.adaptive.LocalPointerKind
 import org.abdat.syncboard.designsystem.adaptive.PointerKind
 import org.abdat.syncboard.designsystem.adaptive.PointerKindState
+import org.abdat.syncboard.designsystem.theme.MidnightColors
+import org.abdat.syncboard.designsystem.theme.PaperColors
+import org.abdat.syncboard.designsystem.theme.SyncBoardColors
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 
 /**
@@ -30,12 +33,13 @@ object PreviewDims {
  * Standard preview wrapper for SyncBoard composables.
  *
  * Configures [LocalLayoutMode], [LocalPointerKind], and wraps content in [SyncBoardTheme]
- * with appropriate dark theme and density settings.
+ * with appropriate dark theme and density settings. [colors] overrides the palette (Paper or Midnight by default).
  */
 @Composable
 fun SyncBoardPreview(
     dark: Boolean = false,
     layoutMode: LayoutMode = LayoutMode.Compact,
+    colors: SyncBoardColors? = null,
     content: @Composable () -> Unit,
 ) {
     val pointer = remember(layoutMode) {
@@ -46,7 +50,7 @@ fun SyncBoardPreview(
         LocalPointerKind provides pointer,
     ) {
         SyncBoardTheme(
-            darkTheme = dark,
+            colors = colors ?: if (dark) MidnightColors else PaperColors,
             dense = layoutMode == LayoutMode.Expanded,
             content = content,
         )

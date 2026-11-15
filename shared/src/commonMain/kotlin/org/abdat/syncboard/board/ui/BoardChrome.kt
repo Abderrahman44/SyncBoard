@@ -4,101 +4,127 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.collections.immutable.toImmutableList
 import org.abdat.syncboard.board.domain.PenKind
 import org.abdat.syncboard.board.domain.ShapeKind
 import org.abdat.syncboard.board.domain.StrokeWidth
 import org.abdat.syncboard.board.presentation.BoardAction
 import org.abdat.syncboard.board.presentation.BoardUiState
-import org.abdat.syncboard.board.presentation.ViewOnlyReason
-import org.abdat.syncboard.session.domain.SessionRole
-import org.abdat.syncboard.board.presentation.MediaKind
+import org.abdat.syncboard.board.presentation.DockSlot
+import org.abdat.syncboard.board.presentation.InsertKind
 import org.abdat.syncboard.board.presentation.Tool
-import org.abdat.syncboard.designsystem.adaptive.LayoutMode
+import org.abdat.syncboard.board.presentation.ViewOnlyReason
+import org.abdat.syncboard.board.presentation.dockSlotsOf
+import org.abdat.syncboard.board.presentation.dockSwatchesOf
 import org.abdat.syncboard.designsystem.components.ButtonStyle
+import org.abdat.syncboard.designsystem.components.ChipTone
 import org.abdat.syncboard.designsystem.components.ColorSwatchRow
-import org.abdat.syncboard.designsystem.components.ConnectionChip
-import org.abdat.syncboard.designsystem.components.FloatingCluster
-import org.abdat.syncboard.designsystem.components.FloatingSurface
+import org.abdat.syncboard.designsystem.components.ConnectionChipState
+import org.abdat.syncboard.designsystem.components.DockButton
 import org.abdat.syncboard.designsystem.components.OptionDivider
 import org.abdat.syncboard.designsystem.components.OptionLabel
-import org.abdat.syncboard.designsystem.components.PeerAvatarStack
 import org.abdat.syncboard.designsystem.components.PopupPlacement
+import org.abdat.syncboard.designsystem.components.SbBanner
 import org.abdat.syncboard.designsystem.components.SbButton
 import org.abdat.syncboard.designsystem.components.SbIconButton
+import org.abdat.syncboard.designsystem.components.StatusChip
 import org.abdat.syncboard.designsystem.components.StrokeWidthRow
-import org.abdat.syncboard.designsystem.components.ToolButton
-import org.abdat.syncboard.designsystem.components.ToolDivider
+import org.abdat.syncboard.designsystem.components.ToolDock
+import org.abdat.syncboard.designsystem.components.ToolDockMessage
 import org.abdat.syncboard.designsystem.components.ToolOptionsPopover
-import org.abdat.syncboard.designsystem.components.ToolPill
-import org.abdat.syncboard.designsystem.components.ToolRail
-import org.abdat.syncboard.designsystem.components.WarningBanner
+import org.abdat.syncboard.designsystem.components.blockPointerInput
 import org.abdat.syncboard.designsystem.icons.SbIcons
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
+import org.abdat.syncboard.designsystem.theme.block
 import org.abdat.syncboard.kernel.InkColor
+import org.abdat.syncboard.session.domain.SessionRole
+
+/*
+ * The Blocks board chrome (board-chrome spec, screens 09–16): a top bar of three blocks, the people
+ * chips, one ToolDock (horizontal on phones, vertical on desktop), the floating colors and, for a
+ * view-only student, the one-line message dock. Every block draws with Modifier.block (one
+ * drawBehind, no blur) and sits beside the canvas, never inside its layer.
+ */
 
 /**
- * Compact chrome (phones): two top clusters and a bottom ToolPill. Everything fades out while a
- * stroke is drawn and returns after 400 ms idle; faded chrome leaves composition, so the next
- * touch always reaches the canvas.
+ * Compact chrome (phones). Everything but the banners fades out while a stroke is drawn and
+ * returns after 400 ms idle; faded chrome leaves composition, so the next touch reaches the canvas.
  */
 @Composable
 internal fun CompactBoardChrome(
     state: BoardUiState,
     visible: Boolean,
     onAction: (BoardAction) -> Unit,
-    onPickMedia: (MediaKind) -> Unit = {},
 ) {
     val motion = SyncBoardTheme.motion
+    val spacing = SyncBoardTheme.spacing
     val enter = fadeIn(tween(motion.duration(motion.standardMillis)))
     val exit = fadeOut(tween(motion.duration(motion.quickMillis)))
-    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        AnimatedVisibility(visible, Modifier.align(Alignment.TopStart).padding(12.dp), enter, exit) {
-            TitleCluster(state, onAction, titleMaxWidth = 150.dp, stacked = true)
-        }
-        if (state.role != null) {
-            AnimatedVisibility(visible, Modifier.align(Alignment.TopEnd).padding(12.dp), enter, exit) {
-                PeersCluster(state, onAction, maxAvatars = 2, compact = true)
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(spacing.chromeInset)) {
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            AnimatedVisibility(visible, enter = enter, exit = exit) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                    BoardTopBar(state, onAction)
+                    PeopleChips(state, onAction, maxChips = 2)
+                }
             }
+            BoardBanners(state, onAction)
         }
-        BoardBanners(state, onAction, Modifier.align(Alignment.TopCenter).padding(top = 72.dp, start = 12.dp, end = 12.dp))
-        AnimatedVisibility(visible && state.toolbar.canRedo, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 84.dp), enter, exit) {
-            FloatingSurface {
-                SbIconButton(SbIcons.Redo, "Redo", { onAction(BoardAction.Redo) }, size = 48.dp)
-            }
-        }
-        AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp, start = 8.dp, end = 8.dp), enter, exit) {
-            ToolPill {
-                ToolButtons(state, LayoutMode.Compact, onAction, onPickMedia)
-                ToolDivider(vertical = true)
-                ToolButton(SbIcons.Undo, "Undo", selected = false, onClick = { onAction(BoardAction.Undo) }, enabled = state.toolbar.canUndo)
+        AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter).fillMaxWidth(), enter, exit) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+                if (state.viewOnlyReason == null) {
+                    Box(Modifier.fillMaxWidth()) {
+                        if (showsSwatches(state)) DockSwatches(state, onAction, vertical = false, modifier = Modifier.align(Alignment.Center))
+                        if (state.toolbar.canRedo) {
+                            SbIconButton(
+                                SbIcons.Redo, "Redo", { onAction(BoardAction.Redo) },
+                                Modifier.align(Alignment.CenterEnd), style = ButtonStyle.Secondary,
+                            )
+                        }
+                    }
+                }
+                BoardDock(state, expanded = false, onAction = onAction)
             }
         }
     }
 }
 
 /**
- * Expanded chrome (desktop, tablets): a ToolRail docked left, floating top clusters and a
- * zoom control. It stays visible while drawing; only popovers close.
+ * Expanded chrome (desktop, tablets): the top bar, a vertical dock on the left edge with its color
+ * column, Undo and Redo at the bottom-left and the zoom control at the bottom-right. It stays
+ * visible while drawing; only popovers close.
  */
 @Composable
 internal fun ExpandedBoardChrome(
@@ -108,70 +134,283 @@ internal fun ExpandedBoardChrome(
     onFit: () -> Unit,
     rightInset: Dp,
     onAction: (BoardAction) -> Unit,
-    onPickMedia: (MediaKind) -> Unit = {},
+    onInsert: InsertHandler,
 ) {
-    Box(Modifier.fillMaxSize()) {
-        TitleCluster(state, onAction, titleMaxWidth = 280.dp, modifier = Modifier.align(Alignment.TopStart).padding(16.dp))
-        if (state.role != null) {
-            PeersCluster(state, onAction, Modifier.align(Alignment.TopEnd).padding(16.dp))
+    val spacing = SyncBoardTheme.spacing
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(spacing.chromeInset)) {
+        Column(Modifier.align(Alignment.TopStart).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            BoardTopBar(state, onAction, titleMaxWidth = 480.dp)
+            PeopleChips(state, onAction, maxChips = 3)
+            BoardBanners(state, onAction, Modifier.align(Alignment.CenterHorizontally))
         }
-        BoardBanners(state, onAction, Modifier.align(Alignment.TopCenter).padding(top = 76.dp))
-        ToolRail(Modifier.align(Alignment.CenterStart).padding(start = 16.dp)) {
-            ToolButtons(state, LayoutMode.Expanded, onAction, onPickMedia)
-            ToolDivider(vertical = false)
-            ToolButton(SbIcons.Undo, "Undo", false, { onAction(BoardAction.Undo) }, enabled = state.toolbar.canUndo)
-            ToolButton(SbIcons.Redo, "Redo", false, { onAction(BoardAction.Redo) }, enabled = state.toolbar.canRedo)
+        if (state.viewOnlyReason == null) {
+            Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(spacing.blockGap), verticalAlignment = Alignment.CenterVertically) {
+                BoardDock(state, expanded = true, onAction = onAction, onInsert = onInsert)
+                if (showsSwatches(state)) DockSwatches(state, onAction, vertical = true)
+            }
+            Row(Modifier.align(Alignment.BottomStart), horizontalArrangement = Arrangement.spacedBy(spacing.blockGap)) {
+                SbIconButton(SbIcons.Undo, "Undo", { onAction(BoardAction.Undo) }, enabled = state.toolbar.canUndo, style = ButtonStyle.Secondary)
+                SbIconButton(SbIcons.Redo, "Redo", { onAction(BoardAction.Redo) }, enabled = state.toolbar.canRedo, style = ButtonStyle.Secondary)
+            }
+        } else {
+            BoardDock(state, expanded = true, onAction = onAction, modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp))
         }
-        ZoomControl(viewport, viewportCenter, onFit, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp + rightInset, bottom = 16.dp))
+        ZoomControl(viewport, viewportCenter, onFit, onAction, Modifier.align(Alignment.BottomEnd).padding(end = rightInset))
     }
 }
 
-/** Every tool in the shared order; the active tool with options carries its popover. */
+// region Top bar and people
+
+/** Back, the title block with its chip, and People (session boards only). */
 @Composable
-private fun ToolButtons(state: BoardUiState, layoutMode: LayoutMode, onAction: (BoardAction) -> Unit, onPickMedia: (MediaKind) -> Unit) {
-    val expanded = layoutMode == LayoutMode.Expanded
-    Tool.ordered.filter { expanded || !it.expandedOnly }.forEach { tool ->
-        // A menu tool lights up while its menu is open; it never becomes the active tool.
-        val active = if (tool.opensMenu) state.isMediaMenuOpen else state.toolbar.active == tool
-        Box {
-            ToolButton(
-                icon = tool.icon(state.options),
-                label = tool.label,
-                selected = active,
-                onClick = { onAction(BoardAction.SelectTool(tool)) },
-                enabled = state.toolbar.isEnabled(tool),
-                hasOptions = tool.hasOptions,
-                shortcut = tool.shortcut,
-                shortcutHint = expanded,
+private fun BoardTopBar(state: BoardUiState, onAction: (BoardAction) -> Unit, titleMaxWidth: Dp = Dp.Unspecified) {
+    val spacing = SyncBoardTheme.spacing
+    val colors = SyncBoardTheme.colors
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing.blockGap), verticalAlignment = Alignment.CenterVertically) {
+        SbIconButton(SbIcons.Back, "Leave board", { onAction(BoardAction.RequestLeave) }, style = ButtonStyle.Secondary)
+        Row(
+            // Phones: the title block takes the free width. Desktop: it hugs the title up to
+            // [titleMaxWidth], and a spacer pushes People to the right edge.
+            (if (titleMaxWidth == Dp.Unspecified) Modifier.weight(1f) else Modifier.widthIn(max = titleMaxWidth))
+                .heightIn(min = 44.dp)
+                .block(SyncBoardTheme.shapes.lg, fill = colors.surface)
+                .blockPointerInput()
+                .padding(start = spacing.md, end = spacing.sm, top = spacing.xs, bottom = spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                state.title,
+                style = SyncBoardTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
-            if (active && (state.isToolOptionsOpen || tool.opensMenu)) {
-                ToolOptionsPopover(
-                    placement = if (expanded) PopupPlacement.End else PopupPlacement.Above,
-                    onDismiss = { onAction(BoardAction.DismissToolOptions) },
-                ) {
-                    if (tool == Tool.Media) MediaMenu(onAction, onPickMedia) else ToolOptionsContent(tool, state, onAction)
-                }
+            BoardTitleChip(state)
+        }
+        if (titleMaxWidth != Dp.Unspecified) Spacer(Modifier.weight(1f))
+        if (state.role != null) {
+            SbIconButton(SbIcons.Users, "People", { onAction(BoardAction.OpenParticipants) }, style = ButtonStyle.Secondary)
+        }
+    }
+}
+
+/** "LIVE 4", "Reconnecting…", "VIEW ONLY": short words for the title block (screens 09, 14, 15). */
+@Composable
+private fun BoardTitleChip(state: BoardUiState) {
+    val people = state.peers.size.coerceAtLeast(1)
+    when (val chip = connectionChipState(state.connection, state.role, state.canEdit, state.viewOnlyReason)) {
+        ConnectionChipState.LocalOnly -> StatusChip("On this device", ChipTone.Neutral, icon = SbIcons.Lock, small = true)
+        ConnectionChipState.Connecting -> StatusChip("Connecting…", ChipTone.Neutral, dot = true, pulsing = true, small = true)
+        is ConnectionChipState.Hosting, is ConnectionChipState.Live -> StatusChip("LIVE $people", ChipTone.Live, small = true)
+        ConnectionChipState.Reconnecting -> StatusChip("Reconnecting…", ChipTone.Warning, dot = true, pulsing = true, small = true)
+        ConnectionChipState.Offline -> StatusChip("Offline", ChipTone.Error, icon = SbIcons.WifiOff, small = true)
+        is ConnectionChipState.ViewOnly -> StatusChip(chip.label.uppercase(), ChipTone.Neutral, dot = true, small = true)
+    }
+}
+
+/**
+ * One chip per other peer (up to [maxChips], then "+N"), opening People. While Follow me is on a
+ * student sees "Following <host>" instead, or the "Follow host" chip after panning away.
+ */
+@Composable
+private fun PeopleChips(state: BoardUiState, onAction: (BoardAction) -> Unit, maxChips: Int) {
+    if (state.role == null) return
+    val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    val host = state.peers.firstOrNull { it.role == SessionRole.Host }
+    Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+        when {
+            state.isDetachedFromHost -> PersonChip(
+                "Follow host", colors.primary,
+                onClick = { onAction(BoardAction.RejoinSpotlight) },
+            )
+            state.isFollowingHost -> PersonChip(
+                "Following ${host?.name?.value ?: "host"}",
+                host?.let { colors.presence(it.presenceSlot) } ?: colors.primary,
+            )
+            else -> {
+                val others = state.peers.filterNot { it.isLocal }
+                val open = { onAction(BoardAction.OpenParticipants) }
+                others.take(maxChips).forEach { peer -> PersonChip(peer.name.value, colors.presence(peer.presenceSlot), open) }
+                if (others.size > maxChips) PersonChip("+${others.size - maxChips}", null, open)
             }
         }
     }
 }
 
 @Composable
-private fun ToolOptionsContent(tool: Tool, state: BoardUiState, onAction: (BoardAction) -> Unit) {
+private fun PersonChip(text: String, dot: androidx.compose.ui.graphics.Color?, onClick: (() -> Unit)? = null) {
+    val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier
+            .block(shape, shadow = 0.dp, fill = colors.surface)
+            .clip(shape)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.blockPointerInput())
+            .heightIn(min = 32.dp)
+            .padding(start = if (dot != null) spacing.xs + 2.dp else spacing.md, end = spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs + 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (dot != null) Box(Modifier.size(18.dp).clip(CircleShape).background(dot).border(2.dp, colors.outline, CircleShape))
+        Text(text, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Quiet status, loud problems: the offline banner appears only after 2 s offline (app-screens
+ * spec). Once the host is gone for good, it offers the student a copy instead (participant-copy).
+ */
+@Composable
+private fun BoardBanners(state: BoardUiState, onAction: (BoardAction) -> Unit, modifier: Modifier = Modifier) {
+    val banner = Modifier.widthIn(max = 520.dp).blockPointerInput()
+    Box(modifier) {
+        if (state.viewOnlyReason == ViewOnlyReason.SessionEnded && state.role == SessionRole.Student) {
+            SbBanner("Session ended — the board stays here, view only", banner, icon = SbIcons.Info, tone = org.abdat.syncboard.designsystem.components.BannerTone.Info) {
+                SbButton("Save a copy", { onAction(BoardAction.SaveCopy) }, style = ButtonStyle.Secondary)
+            }
+        } else if (state.showOfflineBanner) {
+            SbBanner(
+                "Offline — your edits are saved and will sync when reconnected",
+                banner,
+                icon = SbIcons.WifiOff,
+            )
+        }
+    }
+}
+
+// endregion
+
+// region Dock
+
+/** The tool dock, or the one-line message dock while this board is read-only. */
+@Composable
+private fun BoardDock(
+    state: BoardUiState,
+    expanded: Boolean,
+    onAction: (BoardAction) -> Unit,
+    modifier: Modifier = Modifier,
+    onInsert: InsertHandler = {},
+) {
+    val message = viewOnlyMessageOf(state.viewOnlyReason, state.peers.firstOrNull { it.role == SessionRole.Host }?.name?.value)
+    if (message != null) {
+        ToolDockMessage(message, modifier) {
+            if (state.toolbar.canPoint) {
+                val laserOn = state.toolbar.active == Tool.Laser
+                SbButton(
+                    "Laser",
+                    { onAction(BoardAction.SelectTool(if (laserOn) Tool.Select else Tool.Laser)) },
+                    Modifier.semantics { selected = laserOn },
+                    style = if (laserOn) ButtonStyle.Secondary else ButtonStyle.Game,
+                    icon = SbIcons.Laser,
+                )
+            }
+        }
+        return
+    }
+    ToolDock(vertical = expanded, modifier = modifier) {
+        dockSlotsOf(expanded, state.toolbar).forEach { slot ->
+            when (slot) {
+                DockSlot.Undo -> DockButton(SbIcons.Undo, "Undo", active = false, onClick = { onAction(BoardAction.Undo) }, enabled = state.toolbar.canUndo)
+                is DockSlot.ToolSlot -> ToolSlotButton(slot.tool, state, expanded, onAction, onInsert)
+            }
+        }
+    }
+}
+
+/** One tool button; the active tool with options, and "+", carry their popover or sheet. */
+@Composable
+private fun ToolSlotButton(tool: Tool, state: BoardUiState, expanded: Boolean, onAction: (BoardAction) -> Unit, onInsert: InsertHandler) {
+    val active = state.toolbar.active
+    // On phones the Pen slot stands for the laser too (board-chrome spec "Laser on phones").
+    val showsLaser = !expanded && tool == Tool.Pen && active == Tool.Laser
+    val isActive = when {
+        tool == Tool.Insert -> state.isInsertOpen
+        showsLaser -> true
+        else -> active == tool
+    }
+    Box {
+        DockButton(
+            icon = if (showsLaser) SbIcons.Laser else tool.icon(state.options),
+            label = if (showsLaser) "Laser" else tool.label,
+            active = isActive,
+            onClick = { onAction(BoardAction.SelectTool(if (showsLaser) Tool.Pen else tool)) },
+            enabled = state.toolbar.isEnabled(tool),
+            hasOptions = tool.hasOptions,
+            shortcut = tool.shortcut,
+            plus = tool == Tool.Insert,
+        )
+        val placement = if (expanded) PopupPlacement.End else PopupPlacement.Above
+        if (tool == Tool.Insert && state.isInsertOpen && expanded) {
+            InsertPopover(placement, onChoose = onInsert, onDismiss = { onAction(BoardAction.DismissToolOptions) })
+        } else if (tool != Tool.Insert && active == tool && state.isToolOptionsOpen) {
+            ToolOptionsPopover(placement = placement, onDismiss = { onAction(BoardAction.DismissToolOptions) }) {
+                ToolOptionsContent(tool, state, expanded, onAction)
+            }
+        }
+    }
+}
+
+private fun showsSwatches(state: BoardUiState) =
+    state.canEdit && (state.toolbar.active == Tool.Pen || state.toolbar.active == Tool.Shapes)
+
+/** Five ink swatches: above the phone dock, or a column beside the desktop dock. */
+@Composable
+private fun DockSwatches(state: BoardUiState, onAction: (BoardAction) -> Unit, vertical: Boolean, modifier: Modifier = Modifier) {
+    val colors = SyncBoardTheme.colors
+    val current = state.options.ink
+    val swatches = dockSwatchesOf(current)
+    val content = @Composable {
+        swatches.forEach { ink -> Swatch(ink, ink == current) { onAction(BoardAction.SetInk(ink)) } }
+    }
+    val surface = modifier.block(RoundedCornerShape(50), fill = colors.surface).blockPointerInput().padding(6.dp)
+    if (vertical) {
+        Column(surface, verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+    } else {
+        Row(surface, horizontalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+    }
+}
+
+@Composable
+private fun Swatch(ink: InkColor, selected: Boolean, onClick: () -> Unit) {
+    val colors = SyncBoardTheme.colors
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = ink.label; this.selected = selected }
+            .then(if (selected) Modifier.border(2.dp, colors.outline, CircleShape) else Modifier)
+            .padding(if (selected) 4.dp else 3.dp)
+            .clip(CircleShape)
+            .background(colors.ink[ink])
+            .border(2.dp, colors.outline, CircleShape),
+    )
+}
+
+@Composable
+private fun ToolOptionsContent(tool: Tool, state: BoardUiState, expanded: Boolean, onAction: (BoardAction) -> Unit) {
     val options = state.options
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     when (tool) {
         Tool.Pen -> {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                 SbIconButton(SbIcons.Pen, "Pen", { onAction(BoardAction.SetPenKind(PenKind.Pen)) }, selected = options.penKind == PenKind.Pen)
                 SbIconButton(SbIcons.Highlighter, "Highlighter", { onAction(BoardAction.SetPenKind(PenKind.Highlighter)) }, selected = options.penKind == PenKind.Highlighter)
+                // Phones have no Laser button in the dock; it lives here (board-chrome spec).
+                if (!expanded && state.toolbar.canPoint) {
+                    SbIconButton(SbIcons.Laser, "Laser", { onAction(BoardAction.SelectTool(Tool.Laser)) })
+                }
             }
             OptionDivider()
             InkAndWidth(state, onAction)
         }
         Tool.Shapes -> {
             OptionLabel("Shape")
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
                 ShapeKind.entries.forEach { kind ->
                     SbIconButton(kind.icon, kind.label, { onAction(BoardAction.SetShape(kind)) }, selected = options.shape == kind)
                 }
@@ -188,16 +427,6 @@ private fun ToolOptionsContent(tool: Tool, state: BoardUiState, onAction: (Board
     }
 }
 
-/** "Image" and "Sound"; each closes the menu and opens the platform's own picker. */
-@Composable
-private fun MediaMenu(onAction: (BoardAction) -> Unit, onPickMedia: (MediaKind) -> Unit) {
-    OptionLabel("Insert")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SbButton("Image", { onAction(BoardAction.DismissToolOptions); onPickMedia(MediaKind.Image) }, icon = SbIcons.Image)
-        SbButton("Sound", { onAction(BoardAction.DismissToolOptions); onPickMedia(MediaKind.Sound) }, icon = SbIcons.MusicNote)
-    }
-}
-
 @Composable
 private fun InkAndWidth(state: BoardUiState, onAction: (BoardAction) -> Unit) {
     val colors = SyncBoardTheme.colors
@@ -207,95 +436,32 @@ private fun InkAndWidth(state: BoardUiState, onAction: (BoardAction) -> Unit) {
     StrokeWidthRow(StrokeWidthPreview, state.options.width.ordinal, { onAction(BoardAction.SetStrokeWidth(StrokeWidth.entries[it])) })
 }
 
-/** Back, title and connection chip. [stacked] puts the chip under the title to save width on phones. */
-@Composable
-private fun TitleCluster(
-    state: BoardUiState,
-    onAction: (BoardAction) -> Unit,
-    titleMaxWidth: Dp,
-    modifier: Modifier = Modifier,
-    stacked: Boolean = false,
-) {
-    val chip = connectionChipState(state.connection, state.role, state.canEdit, state.viewOnlyReason)
-    val title = @Composable {
-        Text(
-            state.title,
-            style = SyncBoardTheme.typography.label.copy(fontSize = SyncBoardTheme.typography.body.fontSize),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = titleMaxWidth),
-        )
-    }
-    FloatingCluster(modifier) {
-        SbIconButton(SbIcons.Back, "Leave board", { onAction(BoardAction.RequestLeave) })
-        if (stacked) {
-            Column(Modifier.padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                title()
-                ConnectionChip(chip, small = true)
-            }
-        } else {
-            Box(Modifier.padding(horizontal = 4.dp)) { title() }
-            ConnectionChip(chip, Modifier.padding(end = 4.dp))
-        }
-    }
-}
+// endregion
 
-/** Peer avatars open the participants list; on phones the stack itself is the only control. */
 @Composable
-private fun PeersCluster(
-    state: BoardUiState,
+private fun ZoomControl(
+    viewport: ViewportState,
+    center: () -> Offset,
+    onFit: () -> Unit,
     onAction: (BoardAction) -> Unit,
     modifier: Modifier = Modifier,
-    maxAvatars: Int = 3,
-    compact: Boolean = false,
 ) {
     val colors = SyncBoardTheme.colors
-    val avatars = state.peers.filterNot { it.isLocal }.map { it.avatar(colors) }.toImmutableList()
-    val open = { onAction(BoardAction.OpenParticipants) }
-    FloatingCluster(modifier) {
-        PeerAvatarStack(avatars, max = maxAvatars, onClick = open)
-        when {
-            compact -> Unit
-            state.isHost -> SbButton("Invite", open, icon = SbIcons.UserAdd, style = ButtonStyle.Primary)
-            else -> SbIconButton(SbIcons.Users, "Participants", open)
-        }
-    }
-}
-
-/**
- * Quiet status, loud problems: the banner appears only after 2 s offline (app-screens spec). Once
- * the host is gone for good, it offers the student a copy instead (participant-copy spec).
- */
-@Composable
-private fun BoardBanners(state: BoardUiState, onAction: (BoardAction) -> Unit, modifier: Modifier = Modifier) {
-    if (state.viewOnlyReason == ViewOnlyReason.SessionEnded && state.role == SessionRole.Student) {
-        WarningBanner(
-            "Session ended — the board stays here, view only",
-            SbIcons.Info,
-            modifier.widthIn(max = 520.dp),
-        ) {
-            SbButton("Save a copy", { onAction(BoardAction.SaveCopy) }, style = ButtonStyle.Secondary)
-        }
-    } else if (state.showOfflineBanner) {
-        WarningBanner(
-            "Offline — your edits are saved and will sync when reconnected",
-            SbIcons.WifiOff,
-            modifier.widthIn(max = 520.dp),
-        )
-    }
-}
-
-@Composable
-private fun ZoomControl(viewport: ViewportState, center: () -> Offset, onFit: () -> Unit, modifier: Modifier = Modifier) {
-    FloatingCluster(modifier) {
-        SbIconButton(SbIcons.Remove, "Zoom out", { viewport.zoomBy(0.8f, center()) }, size = 36.dp)
+    Row(
+        modifier.block(SyncBoardTheme.shapes.lg, fill = colors.surface).blockPointerInput().padding(SyncBoardTheme.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SbIconButton(SbIcons.Remove, "Zoom out", { viewport.zoomBy(0.8f, center()); onAction(BoardAction.ViewportMovedByUser) }, size = 36.dp)
         Text(
             "${viewport.zoomPercent}%",
             style = SyncBoardTheme.typography.label,
-            modifier = Modifier.widthIn(min = 44.dp).padding(horizontal = 2.dp),
+            modifier = Modifier.widthIn(min = 44.dp).padding(horizontal = SyncBoardTheme.spacing.xxs),
             textAlign = TextAlign.Center,
         )
-        SbIconButton(SbIcons.Add, "Zoom in", { viewport.zoomBy(1.25f, center()) }, size = 36.dp)
-        SbIconButton(SbIcons.Fit, "Fit board", onFit, size = 36.dp)
+        SbIconButton(SbIcons.Add, "Zoom in", { viewport.zoomBy(1.25f, center()); onAction(BoardAction.ViewportMovedByUser) }, size = 36.dp)
+        SbIconButton(SbIcons.Fit, "Fit board", { onFit(); onAction(BoardAction.ViewportMovedByUser) }, size = 36.dp)
     }
 }
+
+/** What Insert does in the UI: pickers and Frame need the screen, the rest is a view-model action. */
+internal typealias InsertHandler = (InsertKind) -> Unit

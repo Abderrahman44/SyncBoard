@@ -2,23 +2,16 @@ package org.abdat.syncboard.designsystem.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -36,7 +29,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.abdat.syncboard.designsystem.icons.SbIcon
+import org.abdat.syncboard.designsystem.theme.BlockShadow
 import org.abdat.syncboard.designsystem.theme.Elevation
+import org.abdat.syncboard.designsystem.theme.pressableBlock
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 import org.abdat.syncboard.designsystem.theme.elevated
 import org.jetbrains.compose.resources.DrawableResource
@@ -53,7 +48,7 @@ fun FloatingSurface(
     val colors = SyncBoardTheme.colors
     Box(
         modifier
-            .elevated(level, shape, colors)
+            .elevated(level, shape)
             .clip(shape)
             .background(color, shape)
             .blockPointerInput(),
@@ -79,93 +74,69 @@ fun FloatingCluster(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val spacing = SyncBoardTheme.spacing
     FloatingSurface(modifier) {
         Row(
-            Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            Modifier.padding(spacing.clusterPadding),
+            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
             verticalAlignment = Alignment.CenterVertically,
             content = content,
         )
     }
 }
 
-/** Compact tool container: floats bottom-center and scrolls sideways when it overflows. */
-@Composable
-fun ToolPill(
-    modifier: Modifier = Modifier,
-    content: @Composable RowScope.() -> Unit,
-) {
-    FloatingSurface(modifier, shape = RoundedCornerShape(22.dp)) {
-        Row(
-            Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
-    }
-}
-
-/** Expanded tool container: docked on the left edge, vertically centred. */
-@Composable
-fun ToolRail(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    FloatingSurface(modifier) {
-        Column(
-            Modifier.padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            content = content,
-        )
-    }
-}
-
-@Composable
-fun ToolDivider(vertical: Boolean, modifier: Modifier = Modifier) {
-    val color = SyncBoardTheme.colors.outline
-    Box(
-        modifier
-            .then(if (vertical) Modifier.padding(vertical = 8.dp, horizontal = 3.dp).width(1.dp).height(28.dp) else Modifier.padding(vertical = 6.dp, horizontal = 6.dp).height(1.dp).width(32.dp))
-            .background(color),
-    )
-}
-
-/** Square icon button with a hover state; 40dp by default, 32dp in dense bars. */
+/**
+ * Square icon button, 44dp by default (32–36dp in dense bars). [ButtonStyle.Ghost] stays flat,
+ * which is how the board chrome uses it; every other style is a square [pressableBlock].
+ */
 @Composable
 fun SbIconButton(
     icon: DrawableResource,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
+    size: Dp = 44.dp,
     enabled: Boolean = true,
     tint: Color = LocalContentColor.current,
     selected: Boolean = false,
+    style: ButtonStyle = ButtonStyle.Ghost,
 ) {
     val colors = SyncBoardTheme.colors
     val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val background = when {
-        selected -> colors.primaryContainer
-        hovered && enabled -> colors.surfaceVariant
-        else -> Color.Transparent
-    }
-    Box(
-        modifier
-            .size(size)
-            .clip(SyncBoardTheme.shapes.md)
-            .background(background)
-            .hoverable(interaction)
-            .then(
-                if (selected) Modifier.selectable(selected = true, interactionSource = interaction, indication = ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
-                else Modifier.clickable(interaction, ripple(), enabled, onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
-            )
-            .alpha(if (enabled) 1f else 0.38f),
-        contentAlignment = Alignment.Center,
-    ) {
-        SbIcon(icon, contentDescription, tint = if (selected) colors.primary else tint, size = if (size < 36.dp) 18.dp else 22.dp)
+    val iconSize = if (size < 36.dp) 18.dp else 22.dp
+    if (style == ButtonStyle.Ghost) {
+        val hovered by interaction.collectIsHoveredAsState()
+        val background = when {
+            selected -> colors.primaryContainer
+            hovered && enabled -> colors.surfaceVariant
+            else -> Color.Transparent
+        }
+        Box(
+            modifier
+                .size(size)
+                .clip(SyncBoardTheme.shapes.md)
+                .background(background)
+                .hoverable(interaction)
+                .then(
+                    if (selected) Modifier.selectable(selected = true, interactionSource = interaction, indication = ripple(), enabled = enabled, role = Role.Button, onClick = onClick)
+                    else Modifier.clickable(interaction, ripple(), enabled, onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
+                )
+                .alpha(if (enabled) 1f else 0.38f),
+            contentAlignment = Alignment.Center,
+        ) {
+            SbIcon(icon, contentDescription, tint = if (selected) colors.primary else tint, size = iconSize)
+        }
+    } else {
+        val look = buttonLook(style)
+        val content = if (enabled) look.content else colors.onDisabled
+        Box(
+            modifier
+                .size(size + BlockShadow)
+                .pressableBlock(interaction, SyncBoardTheme.shapes.md, enabled, look.fill, pressedFill = colors.primaryContainer, shadowColor = look.shadow)
+                .clickable(interaction, indication = null, enabled = enabled, onClickLabel = contentDescription, role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            SbIcon(icon, contentDescription, tint = content, size = iconSize)
+        }
     }
 }

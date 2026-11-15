@@ -1,5 +1,12 @@
 package org.abdat.syncboard.app
 
+import org.abdat.syncboard.designsystem.theme.AllPalettes
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -68,10 +75,28 @@ import org.abdat.syncboard.grapher.application.ParseExpressionUseCase
 import org.abdat.syncboard.grapher.presentation.GrapherAction
 import org.abdat.syncboard.grapher.presentation.GrapherViewModel
 import org.abdat.syncboard.home.presentation.HomeAction
-import org.abdat.syncboard.home.presentation.HomeTab
 import org.abdat.syncboard.home.presentation.HomeViewModel
 import org.abdat.syncboard.home.presentation.LibraryUseCases
+import org.abdat.syncboard.assistant.presentation.AssistantUiState
+import org.abdat.syncboard.assistant.ui.ConnectAiScreenContent
+import org.abdat.syncboard.settings.ui.SettingsScreenContent
+import org.abdat.syncboard.settings.ui.sampleSettingsState
+import org.abdat.syncboard.home.ui.BoardsScreen
 import org.abdat.syncboard.home.ui.HomeScreen
+import org.abdat.syncboard.home.presentation.HostKind
+import org.abdat.syncboard.home.presentation.JoinLinkPhase
+import org.abdat.syncboard.home.presentation.JoinLinkUi
+import org.abdat.syncboard.home.presentation.JoinTarget
+import org.abdat.syncboard.home.presentation.PinPromptUi
+import org.abdat.syncboard.home.ui.HomeScreenContent
+import org.abdat.syncboard.home.ui.JoinLinkDialogContent
+import org.abdat.syncboard.home.ui.PinPromptFullScreen
+import org.abdat.syncboard.home.ui.QuickFind
+import org.abdat.syncboard.home.ui.sampleFirstLaunchState
+import org.abdat.syncboard.home.ui.sampleHomeStatePopulated
+import org.abdat.syncboard.home.ui.sampleHostSheetState
+import org.abdat.syncboard.kernel.HostAddress
+import org.abdat.syncboard.home.ui.JoinScreen
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.Point
 import org.abdat.syncboard.kernel.SessionId
@@ -98,6 +123,15 @@ import org.abdat.syncboard.session.domain.ReadOnlyReason
 import org.abdat.syncboard.session.domain.SessionRole
 import org.abdat.syncboard.session.data.FakeDeviceRepository
 import org.abdat.syncboard.session.data.FakeSessionRepository
+import org.abdat.syncboard.game.ui.GameScreenContent
+import org.abdat.syncboard.game.ui.sampleDrawerChoosingState
+import org.abdat.syncboard.game.ui.sampleDrawerRoundState
+import org.abdat.syncboard.game.ui.sampleGuesserRoundState
+import org.abdat.syncboard.game.ui.sampleGuesserWaitingState
+import org.abdat.syncboard.game.ui.sampleHostLobbyState
+import org.abdat.syncboard.game.ui.samplePodiumState
+import org.abdat.syncboard.game.ui.sampleRevealState
+import org.abdat.syncboard.game.ui.sampleStudentLobbyState
 import org.jetbrains.skia.EncodedImageFormat
 
 /**
@@ -118,21 +152,155 @@ class ScreenshotTest {
         }
     }
 
+    /** Temporary: Unbounded tile labels in English and French at phone width. Delete in redesign-home-blocks. */
+    @Test
+    fun `blocks tracer`() {
+        for (dark in listOf(false, true)) {
+            val theme = if (dark) "dark" else "light"
+            snapshot("blocks-tracer-en-$theme", 360, 780, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { BlocksTracer(TracerEnglish) } }
+            snapshot("blocks-tracer-fr-$theme", 360, 780, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { BlocksTracer(TracerFrench) } }
+        }
+    }
+
+    @Test
+    fun `draw and guess`() {
+        for (dark in listOf(false, true)) {
+            val theme = if (dark) "dark" else "light"
+            snapshot("game-compact-host-lobby-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleHostLobbyState()) }
+            }
+            snapshot("game-expanded-host-lobby-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleHostLobbyState()) }
+            }
+            snapshot("game-compact-student-lobby-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleStudentLobbyState()) }
+            }
+            snapshot("game-expanded-student-lobby-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleStudentLobbyState()) }
+            }
+            snapshot("game-compact-drawer-choosing-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleDrawerChoosingState()) }
+            }
+            snapshot("game-expanded-drawer-choosing-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleDrawerChoosingState()) }
+            }
+            snapshot("game-compact-guesser-waiting-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleGuesserWaitingState()) }
+            }
+            snapshot("game-expanded-guesser-waiting-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleGuesserWaitingState()) }
+            }
+            snapshot("game-compact-drawer-round-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleDrawerRoundState()) }
+            }
+            snapshot("game-expanded-drawer-round-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleDrawerRoundState()) }
+            }
+            snapshot("game-compact-guesser-round-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleGuesserRoundState()) }
+            }
+            snapshot("game-expanded-guesser-round-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleGuesserRoundState()) }
+            }
+            snapshot("game-compact-reveal-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(sampleRevealState()) }
+            }
+            snapshot("game-expanded-reveal-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(sampleRevealState()) }
+            }
+            snapshot("game-compact-podium-$theme", 360, 780, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { GameScreenContent(samplePodiumState()) }
+            }
+            snapshot("game-expanded-podium-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { GameScreenContent(samplePodiumState()) }
+            }
+        }
+    }
+
     @Test
     fun `home screens`() {
         for (dark in listOf(false, true)) {
             val theme = if (dark) "dark" else "light"
             val phone = Graph().homeViewModel()
-            snapshot("home-compact-nearby-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreen(phone) } }
-            phone.onAction(HomeAction.SelectTab(HomeTab.MyBoards))
-            snapshot("home-compact-boards-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreen(phone) } }
+            snapshot("home-compact-hub-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreen(phone) } }
+            snapshot("home-compact-boards-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { BoardsScreen(phone, onBack = {}) } }
+            snapshot("home-compact-join-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { JoinScreen(phone, onBack = {}) } }
+            snapshot("home-compact-connect-ai-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { ConnectAiScreenContent(AssistantUiState()) } }
             phone.onAction(HomeAction.OpenHostForm)
             snapshot("home-compact-host-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreen(phone) } }
 
-            val desktop = Graph().homeViewModel().apply { onAction(HomeAction.SelectTab(HomeTab.MyBoards)) }
-            snapshot("home-expanded-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreen(desktop) } }
+            val desktop = Graph().homeViewModel()
+            snapshot("home-expanded-hub-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreen(desktop, onConnectAi = {}) } }
+            snapshot("home-expanded-boards-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { BoardsScreen(desktop, onBack = {}) } }
+            snapshot("home-expanded-join-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { JoinScreen(desktop, onBack = {}) } }
+            // Connect AI is an overlay route: Home stays drawn behind the side panel.
+            snapshot("home-expanded-connect-ai-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) {
+                    HomeScreen(desktop, onConnectAi = {})
+                    ConnectAiScreenContent(AssistantUiState())
+                }
+            }
             desktop.onAction(HomeAction.OpenHostForm)
             snapshot("home-expanded-host-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreen(desktop) } }
+        }
+    }
+
+    /** add-theme-palettes: Home and the theme picker in every palette, for visual QA. */
+    @Test
+    fun `theme palettes`() {
+        val hub = sampleHomeStatePopulated()
+        for ((name, colors) in AllPalettes) {
+            val id = name.lowercase()
+            snapshot("palette-$id-home-compact", 390, 844, 2f) {
+                SyncBoardPreview(colors.isDark, LayoutMode.Compact, colors) { HomeScreenContent(hub, onOpenSettings = {}) }
+            }
+            snapshot("palette-$id-home-expanded", 1280, 800, 1f) {
+                SyncBoardPreview(colors.isDark, LayoutMode.Expanded, colors) { HomeScreenContent(hub, onConnectAi = {}, onOpenSettings = {}) }
+            }
+            snapshot("palette-$id-settings", 390, 1700, 2f) {
+                SyncBoardPreview(colors.isDark, LayoutMode.Compact, colors) { SettingsScreenContent(sampleSettingsState(dark = colors.isDark)) }
+            }
+            snapshot("palette-$id-gallery", 1024, 1800, 1f) { SyncBoardPreview(colors.isDark, LayoutMode.Expanded, colors) { ComponentGallery() } }
+        }
+    }
+
+    /** The redesign-home-blocks states that need fixed sample data rather than a live view model. */
+    @Test
+    fun `home redesign states`() {
+        for (dark in listOf(false, true)) {
+            val theme = if (dark) "dark" else "light"
+            val first = sampleFirstLaunchState()
+            snapshot("home-compact-first-launch-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreenContent(first) } }
+            snapshot("home-expanded-first-launch-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreenContent(first) } }
+            val hub = sampleHomeStatePopulated()
+            snapshot("settings-compact-$theme", 390, 1700, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { SettingsScreenContent(sampleSettingsState(dark = dark)) }
+            }
+            snapshot("settings-expanded-$theme", 1280, 1500, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { SettingsScreenContent(sampleSettingsState(dark = dark, aiOn = true), onOpenConnectAi = {}) }
+            }
+            snapshot("home-compact-hub-sample-$theme", 390, 844, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreenContent(hub, onOpenSettings = {}) }
+            }
+            snapshot("home-expanded-hub-sample-$theme", 1280, 800, 1f) {
+                SyncBoardPreview(dark, LayoutMode.Expanded) { HomeScreenContent(hub, onConnectAi = {}, onOpenSettings = {}) }
+            }
+            for (kind in HostKind.entries) {
+                val name = kind.name.lowercase()
+                snapshot("home-compact-host-$name-$theme", 390, 844, 2f) {
+                    SyncBoardPreview(dark, LayoutMode.Compact) { HomeScreenContent(sampleHostSheetState(kind, pinEnabled = true)) }
+                }
+            }
+            snapshot("home-compact-quick-find-$theme", 390, 844, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { QuickFind(hub, "o", {}, {}, {}, LayoutMode.Compact) }
+            }
+            val prompt = PinPromptUi(JoinTarget.Nearby(SessionId("sess-1")), "Physics 2B", pin = "4821")
+            snapshot("home-compact-pin-four-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { PinPromptFullScreen(prompt) } }
+            snapshot("home-compact-pin-wrong-$theme", 390, 844, 2f) {
+                SyncBoardPreview(dark, LayoutMode.Compact) { PinPromptFullScreen(prompt.copy(pin = "", wrongPin = true)) }
+            }
+            val link = JoinLinkUi(HostAddress("192.168.1.24", 8080), JoinLinkPhase.Ready("Physics 2B", 23))
+            snapshot("home-compact-join-link-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { JoinLinkDialogContent(link) } }
         }
     }
 
@@ -143,8 +311,15 @@ class ScreenshotTest {
             val graph = Graph()
             val local = graph.boardViewModel(Route.Board(BoardId("kinematics"), sessionId = null))
             snapshot("board-compact-idle-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(local) } }
+            snapshot("board-expanded-idle-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(local) } }
             local.onAction(BoardAction.SelectTool(Tool.Pen))
             snapshot("board-compact-pen-options-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(local) } }
+            snapshot("board-expanded-pen-options-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(local) } }
+            local.onAction(BoardAction.DismissToolOptions)
+            local.onAction(BoardAction.SelectTool(Tool.Insert))
+            snapshot("board-compact-insert-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(local) } }
+            snapshot("board-expanded-insert-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(local) } }
+            local.onAction(BoardAction.DismissToolOptions)
             // The demo's "max height?" label, reopened in the text editor.
             local.onAction(BoardAction.SelectTool(Tool.Select))
             local.onAction(BoardAction.DoubleTapCanvas(Point(350f, 84f), 8f))
@@ -162,9 +337,14 @@ class ScreenshotTest {
             hosted.onAction(BoardAction.OpenParticipants)
             snapshot("board-expanded-participants-$theme", 1280, 800, 1f, settleMillis = 3_000) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(hosted) } }
             snapshot("board-compact-participants-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(hosted) } }
+            hosted.onAction(BoardAction.ClosePanel)
+            hosted.onAction(BoardAction.RequestLeave)
+            snapshot("board-compact-end-session-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(hosted) } }
+            hosted.onAction(BoardAction.CancelLeave)
 
             val viewOnly = graph.joinedBoard("linear-algebra")
             snapshot("board-compact-view-only-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(viewOnly) } }
+            snapshot("board-expanded-view-only-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(viewOnly) } }
         }
     }
 
@@ -210,9 +390,9 @@ class ScreenshotTest {
             board.onAction(BoardAction.TapCanvas(Point(72f, 332f), 4f))
             snapshot("board-expanded-sound-playing-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(board) } }
             snapshot("board-compact-sound-playing-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(board) } }
-            board.onAction(BoardAction.SelectTool(Tool.Media))
-            snapshot("board-expanded-media-menu-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(board) } }
-            snapshot("board-compact-media-menu-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(board) } }
+            board.onAction(BoardAction.SelectTool(Tool.Insert))
+            snapshot("board-expanded-media-insert-$theme", 1280, 800, 1f) { SyncBoardPreview(dark, LayoutMode.Expanded) { graph.board(board) } }
+            snapshot("board-compact-media-insert-$theme", 390, 844, 2f) { SyncBoardPreview(dark, LayoutMode.Compact) { graph.board(board) } }
         }
     }
 

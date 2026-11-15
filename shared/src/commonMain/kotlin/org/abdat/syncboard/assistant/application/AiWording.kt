@@ -11,6 +11,16 @@ internal object AiWording {
     const val READ_ONLY = "You can't draw on this board right now"
     const val NOT_OWNED = "Only items added by the AI can be moved or deleted"
 
+    // The stdio bridge while SyncBoard can't be reached (mcp-stdio-bridge spec "Clear degradation").
+    /** A refused connection can't tell a closed app from Connect AI being off or on another port, so it names both. */
+    fun bridgeNotOpen(port: Int) = "SyncBoard isn't open. Open it and turn on Connect AI on port $port."
+    const val BRIDGE_REJECTED = "SyncBoard rejected the token; set up this client again from Connect AI."
+    const val BRIDGE_NO_TOKEN = "SYNCBOARD_MCP_TOKEN is not set; set up this client again from Connect AI."
+    const val BRIDGE_STATUS_TOOL = "Says why SyncBoard's board tools are missing and what to do. The tools appear by " +
+        "themselves once SyncBoard is reachable; if they don't, list the tools again."
+
+    fun bridgeWaiting(reason: String) = "$reason SyncBoard's board tools will appear once it is reachable; then list the tools again."
+
     fun rateLimited(seconds: Long) = "Too many board edits; wait $seconds s"
 
     fun noItem(id: String) = "No item with id $id"

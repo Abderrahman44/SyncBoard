@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import org.abdat.syncboard.designsystem.theme.block
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -108,16 +111,13 @@ fun SelectionGizmo(
                     colors.primary, r.topLeft, r.size,
                     style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
                 )
-                val radius = (if (touch) 7.dp else 5.dp).toPx()
+                // Square 10dp handles: a surface fill with a primary outline (screen 11).
+                val half = 5.dp.toPx()
+                val handleSize = androidx.compose.ui.geometry.Size(half * 2, half * 2)
                 GizmoHandle.entries.forEach { handle ->
-                    val center = r.pointAt(handle)
-                    if (touch) {
-                        drawCircle(colors.primary, radius, center)
-                        drawCircle(colors.surface, radius, center, style = Stroke(2.dp.toPx()))
-                    } else {
-                        drawCircle(colors.surface, radius, center)
-                        drawCircle(colors.primary, radius, center, style = Stroke(2.dp.toPx()))
-                    }
+                    val topLeft = r.pointAt(handle) - Offset(half, half)
+                    drawRect(colors.surface, topLeft, handleSize)
+                    drawRect(colors.primary, topLeft, handleSize, style = Stroke(2.dp.toPx()))
                 }
             },
     ) { measurables, constraints ->
@@ -150,30 +150,56 @@ internal fun scaleFactor(handle: GizmoHandle, anchor: Offset, previous: Offset, 
 
 enum class BarPlacement { Above, Below }
 
-/** The ContextActionBar flips below the selection when there is no room above (adaptive-layout spec). */
-fun contextBarPlacement(selectionTop: Float, barHeight: Float, gap: Float, safeTop: Float): BarPlacement =
-    if (selectionTop - gap - barHeight < safeTop) BarPlacement.Below else BarPlacement.Above
+/**
+ * The action bar sits under the selection, and moves above it when it would reach [safeBottom]
+ * (the dock); if neither fits it stays under (adaptive-layout spec).
+ */
+fun contextBarPlacement(
+    selectionTop: Float,
+    selectionBottom: Float,
+    barHeight: Float,
+    gap: Float,
+    safeTop: Float,
+    safeBottom: Float,
+): BarPlacement = when {
+    selectionBottom + gap + barHeight <= safeBottom -> BarPlacement.Below
+    selectionTop - gap - barHeight >= safeTop -> BarPlacement.Above
+    else -> BarPlacement.Below
+}
 
-/** Actions for the selection (color, stroke, duplicate, delete), floating over it. */
+/**
+ * The selection's ink action bar (screen 11): an `inverseSurface` block with a violet shadow,
+ * like the dock. [safeBottomInset] is the space the dock covers at the bottom, in px.
+ */
 @Composable
 fun ContextActionBar(
     selection: () -> Rect,
     safeTop: Float,
     modifier: Modifier = Modifier,
+    safeBottomInset: Float = 0f,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val spacing = SyncBoardTheme.spacing
+    val colors = SyncBoardTheme.colors
     Layout(
         content = {
-            FloatingSurface(shape = SyncBoardTheme.shapes.md) {
-                Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+            Row(
+                Modifier
+                    .block(SyncBoardTheme.shapes.lg, fill = colors.inverseSurface, shadowColor = colors.primary)
+                    .blockPointerInput()
+                    .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompositionLocalProvider(LocalContentColor provides colors.onInverseSurface) { content() }
             }
         },
         modifier = modifier.fillMaxSize(),
     ) { measurables, constraints ->
         val bar = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
         val r = selection()
-        val gap = 12.dp.toPx()
-        val placement = contextBarPlacement(r.top, bar.height.toFloat(), gap, safeTop)
+        val gap = spacing.md.toPx()
+        val placement = contextBarPlacement(r.top, r.bottom, bar.height.toFloat(), gap, safeTop, constraints.maxHeight - safeBottomInset)
         val y = if (placement == BarPlacement.Above) r.top - gap - bar.height else r.bottom + gap
         val x = (r.center.x - bar.width / 2f).coerceIn(8f, max(8f, constraints.maxWidth - bar.width - 8f))
         layout(constraints.maxWidth, constraints.maxHeight) { bar.place(x.roundToInt(), y.roundToInt()) }
@@ -183,7 +209,7 @@ fun ContextActionBar(
 /** Thin vertical separator inside a ContextActionBar. */
 @Composable
 fun BarSeparator() {
-    Box(Modifier.width(1.dp).height(24.dp).background(SyncBoardTheme.colors.outline))
+    Box(Modifier.width(1.dp).height(24.dp).background(SyncBoardTheme.colors.onInverseMuted))
 }
 
 @Composable

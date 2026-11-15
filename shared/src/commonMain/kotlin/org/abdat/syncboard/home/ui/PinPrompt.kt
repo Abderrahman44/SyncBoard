@@ -4,116 +4,198 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import org.abdat.syncboard.designsystem.adaptive.LayoutMode
 import org.abdat.syncboard.designsystem.components.ButtonStyle
 import org.abdat.syncboard.designsystem.components.FieldError
-import org.abdat.syncboard.designsystem.components.SbBottomSheet
+import org.abdat.syncboard.designsystem.components.PinKeypad
+import org.abdat.syncboard.designsystem.components.PinMaxLength
+import org.abdat.syncboard.designsystem.components.PinSlots
 import org.abdat.syncboard.designsystem.components.SbButton
-import org.abdat.syncboard.designsystem.components.SbTextField
+import org.abdat.syncboard.designsystem.components.SbTopBar
+import org.abdat.syncboard.designsystem.icons.SbIcon
+import org.abdat.syncboard.designsystem.icons.SbIcons
 import org.abdat.syncboard.designsystem.preview.PreviewDims
 import org.abdat.syncboard.designsystem.preview.SyncBoardPreview
+import org.abdat.syncboard.designsystem.theme.BlockShadow
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
+import org.abdat.syncboard.designsystem.theme.block
 import org.abdat.syncboard.home.presentation.HomeAction
 import org.abdat.syncboard.home.presentation.JoinTarget
 import org.abdat.syncboard.home.presentation.PinPromptUi
 import org.abdat.syncboard.kernel.SessionId
 
+private const val WRONG_PIN = "Wrong PIN. After 5 wrong tries, wait a minute before trying again."
+
 /**
- * Asks for the session PIN before connecting (session-pin spec): a sheet on phones, a dialog on
- * desktop. Digits only; "Join" waits for 4 of them. A wrong PIN clears the field and says so.
+ * Asks for the session PIN before connecting (session-pin spec, screen 06, design D7). Compact: a
+ * full screen with the keypad, whose bottom-right key is Join. Expanded: a dialog where the
+ * keyboard types into the slots (soft keyboard on tablets) and Enter submits; no on-screen keypad.
+ * Nothing submits by itself, because the PIN can be 4, 5 or 6 digits.
  */
 @Composable
 internal fun PinPrompt(prompt: PinPromptUi, layoutMode: LayoutMode, onAction: (HomeAction) -> Unit) {
     val cancel = { onAction(HomeAction.CancelPin) }
     when (layoutMode) {
-        LayoutMode.Compact -> SbBottomSheet(cancel) {
-            PinPromptContent(prompt, onAction, Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding(), showTitle = true)
+        LayoutMode.Compact -> Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            PinPromptFullScreen(prompt, onAction)
         }
         LayoutMode.Expanded -> Dialog(onDismissRequest = cancel) {
             LibraryDialogFrame(TITLE, onClose = cancel) {
-                PinPromptContent(prompt, onAction, showTitle = false)
+                PinPromptKeyboard(prompt, onAction)
             }
         }
     }
 }
 
 @Composable
-internal fun PinPromptContent(prompt: PinPromptUi, onAction: (HomeAction) -> Unit = {}, modifier: Modifier = Modifier, showTitle: Boolean = true) {
+internal fun PinPromptFullScreen(prompt: PinPromptUi, onAction: (HomeAction) -> Unit = {}) {
     val colors = SyncBoardTheme.colors
-    val type = SyncBoardTheme.typography
-    val submit = { onAction(HomeAction.SubmitPin) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (showTitle) Text(TITLE, style = type.title)
-        Text(
-            prompt.sessionName?.let { "“$it” asks for a PIN. Ask the host for it." } ?: "This session asks for a PIN. Ask the host for it.",
-            style = type.bodySmall,
-            color = colors.onSurfaceMuted,
+    val spacing = SyncBoardTheme.spacing
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(colors.chrome)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(spacing.lg),
+    ) {
+        SbTopBar(TITLE, onBack = { onAction(HomeAction.CancelPin) }, subtitle = prompt.sessionName)
+        LockBlock()
+        Text(HINT, style = SyncBoardTheme.typography.body, color = colors.onSurfaceMuted, textAlign = TextAlign.Center)
+        PinKeypad(
+            value = prompt.pin,
+            onValueChange = { onAction(HomeAction.PromptPinChanged(it)) },
+            onSubmit = { onAction(HomeAction.SubmitPin) },
+            error = if (prompt.wrongPin) WRONG_PIN else null,
+            submitting = prompt.isConnecting,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SbTextField(
-                value = prompt.pin,
-                onValueChange = { onAction(HomeAction.PromptPinChanged(it)) },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "4 to 6 digits",
-                isError = prompt.wrongPin,
-                mono = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { if (prompt.canSubmit) submit() }),
-            )
-            if (prompt.wrongPin) FieldError("Wrong PIN. After 5 wrong tries, wait a minute before trying again.")
-        }
+    }
+}
+
+/** Expanded: the slots over a focused digits-only field, so any keyboard types into them. */
+@Composable
+internal fun PinPromptKeyboard(prompt: PinPromptUi, onAction: (HomeAction) -> Unit = {}) {
+    val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val submit = { if (prompt.canSubmit) onAction(HomeAction.SubmitPin) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+        LockBlock()
+        Text(
+            prompt.sessionName?.let { "“$it” asks for a PIN. $HINT" } ?: HINT,
+            style = SyncBoardTheme.typography.body,
+            color = colors.onSurfaceMuted,
+            textAlign = TextAlign.Center,
+        )
+        BasicTextField(
+            value = prompt.pin,
+            onValueChange = { onAction(HomeAction.PromptPinChanged(it.take(PinMaxLength))) },
+            modifier = Modifier
+                .focusRequester(focus)
+                .onPreviewKeyEvent { event ->
+                    val enter = event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter)
+                    if (enter) submit()
+                    enter
+                },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { submit() }),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.Center) {
+                    // The real field is invisible; the slots show what it holds.
+                    Box(Modifier.size(1.dp).alpha(0f)) { inner() }
+                    PinSlots(prompt.pin, error = prompt.wrongPin)
+                }
+            },
+        )
+        if (prompt.wrongPin) FieldError(WRONG_PIN)
         DialogActions {
-            SbButton("Cancel", { onAction(HomeAction.CancelPin) }, style = ButtonStyle.Ghost)
+            SbButton("Cancel", { onAction(HomeAction.CancelPin) }, style = ButtonStyle.Secondary)
             SbButton("Join", submit, enabled = prompt.canSubmit, loading = prompt.isConnecting)
         }
     }
 }
 
-private const val TITLE = "Enter the session PIN"
-
-private val samplePrompt = PinPromptUi(JoinTarget.Nearby(SessionId("robotics-club")), "Robotics club", pin = "24")
-
-@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+/** The sun lock block over the slots (screen 06). */
 @Composable
-private fun PinPromptPreviewMobileLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) {
-    Box(Modifier.fillMaxWidth().background(SyncBoardTheme.colors.surface).padding(vertical = 16.dp)) {
-        PinPromptContent(samplePrompt, modifier = Modifier.padding(horizontal = 20.dp))
+private fun LockBlock() {
+    val colors = SyncBoardTheme.colors
+    Box(Modifier.size(64.dp + BlockShadow).block(SyncBoardTheme.shapes.lg, fill = colors.accentGame), contentAlignment = Alignment.Center) {
+        SbIcon(SbIcons.Lock, null, tint = colors.onAccent, size = 28.dp, modifier = Modifier.padding(end = BlockShadow, bottom = BlockShadow))
     }
 }
 
-@Preview(widthDp = PreviewDims.MOBILE_WIDTH)
+private const val TITLE = "Enter the PIN"
+private const val HINT = "The host shows the PIN on their screen."
+
+// ── Previews: 0, 4 and 6 digits, and the wrong-PIN state ────────────────────
+
+private val samplePrompt = PinPromptUi(JoinTarget.Nearby(SessionId("physics-2b")), "Physics 2B")
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
 @Composable
-private fun PinPromptPreviewWrongDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) {
-    Box(Modifier.fillMaxWidth().background(SyncBoardTheme.colors.surface).padding(vertical = 16.dp)) {
-        PinPromptContent(samplePrompt.copy(pin = "", wrongPin = true), modifier = Modifier.padding(horizontal = 20.dp))
-    }
-}
+private fun PinPromptPreviewEmptyLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) { PinPromptFullScreen(samplePrompt) }
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun PinPromptPreviewFourDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) { PinPromptFullScreen(samplePrompt.copy(pin = "4821")) }
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun PinPromptPreviewSixLight() = SyncBoardPreview(dark = false, LayoutMode.Compact) { PinPromptFullScreen(samplePrompt.copy(pin = "482137")) }
+
+@Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.MOBILE_HEIGHT)
+@Composable
+private fun PinPromptPreviewWrongDark() = SyncBoardPreview(dark = true, LayoutMode.Compact) { PinPromptFullScreen(samplePrompt.copy(wrongPin = true)) }
 
 @Preview(widthDp = PreviewDims.DESKTOP_DIALOG_WIDTH, heightDp = PreviewDims.DESKTOP_DIALOG_HEIGHT)
 @Composable
 private fun PinPromptPreviewDesktopLight() = SyncBoardPreview(dark = false, LayoutMode.Expanded) {
-    Box(Modifier.padding(24.dp)) {
-        LibraryDialogFrame(TITLE, onClose = {}) { PinPromptContent(samplePrompt.copy(pin = "2468"), showTitle = false) }
+    Box(Modifier.fillMaxWidth().padding(SyncBoardTheme.spacing.dialogPadding)) {
+        LibraryDialogFrame(TITLE, onClose = {}) { PinPromptKeyboard(samplePrompt.copy(pin = "48")) }
     }
 }
 
 @Preview(widthDp = PreviewDims.DESKTOP_DIALOG_WIDTH, heightDp = PreviewDims.DESKTOP_DIALOG_HEIGHT)
 @Composable
 private fun PinPromptPreviewDesktopDark() = SyncBoardPreview(dark = true, LayoutMode.Expanded) {
-    Box(Modifier.padding(24.dp)) {
-        LibraryDialogFrame(TITLE, onClose = {}) { PinPromptContent(samplePrompt.copy(pin = "2468", isConnecting = true), showTitle = false) }
+    Box(Modifier.fillMaxWidth().padding(SyncBoardTheme.spacing.dialogPadding)) {
+        LibraryDialogFrame(TITLE, onClose = {}) { PinPromptKeyboard(samplePrompt.copy(pin = "4821", isConnecting = true)) }
     }
 }

@@ -27,6 +27,7 @@ import org.abdat.syncboard.kernel.HostAddress
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.session.application.OutboxStore
 import org.abdat.syncboard.session.application.HostGameHooks
+import org.abdat.syncboard.session.application.HostQuizHooks
 import org.abdat.syncboard.session.application.SyncClientTransport
 import org.abdat.syncboard.session.application.SyncHostTransport
 import org.abdat.syncboard.session.data.wire.FramedSyncClientTransport
@@ -57,6 +58,7 @@ class SyncHarness(
     val framed: Boolean = false,
     val kind: SessionKind = SessionKind.Board,
     var hooks: HostGameHooks? = null,
+    var quizHooks: HostQuizHooks? = null,
 ) {
     val random = Random(seed)
     val now: () -> Long = { test.testScheduler.currentTime }
@@ -134,7 +136,7 @@ class SyncHarness(
         host = HostSession(
             server, hostBoards, hostPeer, studentsCanDraw, pin?.let { SessionPin.parse(it).getOrThrow() },
             hostWriter, test.backgroundScope, now, limits, log = ::note,
-            kind = kind, hooks = hooks,
+            kind = kind, hooks = hooks, quizHooks = quizHooks,
         )
         host.start()
     }

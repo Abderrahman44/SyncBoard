@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SyncBoard C2 one-colour mark (Android 13+ themed icon), copied from branding/mono.svg.
+     The line stops short of the cursors, so nothing overlaps; the launcher tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="108dp"
+        android:height="108dp"
+        android:viewportWidth="108"
+        android:viewportHeight="108">
+    <group
+            android:pivotX="56.05"
+            android:pivotY="55.75"
+            android:scaleX="0.82"
+            android:scaleY="0.82"
+            android:translateX="-2.05"
+            android:translateY="-1.75">
+        <path
+                android:pathData="M29.48,49.88 C34.71,32.99 46.5,29.3 51,41 C54.5,50.1 57.51,54.3 61.75,47.08"
+                android:strokeColor="#000000"
+                android:strokeWidth="7.5"
+                android:strokeLineCap="round"/>
+        <group
+                android:scaleX="1.1"
+                android:scaleY="1.1"
+                android:translateX="28"
+                android:translateY="56">
+            <path
+                    android:pathData="M0,0 L0,24 L6.5,18 L11,28 L16,26 L11.5,16 L20,16 Z"
+                    android:fillColor="#000000"/>
+        </group>
+        <group
+                android:scaleX="1.1"
+                android:scaleY="1.1"
+                android:translateX="68"
+                android:translateY="31">
+            <path
+                    android:pathData="M0,0 L0,24 L6.5,18 L11,28 L16,26 L11.5,16 L20,16 Z"
+                    android:fillColor="#000000"/>
+        </group>
+    </group>
+</vector>

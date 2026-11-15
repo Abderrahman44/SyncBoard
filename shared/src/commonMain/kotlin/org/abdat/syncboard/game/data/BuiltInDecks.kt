@@ -14,6 +14,10 @@ object BuiltInDecks {
     const val ID_AR: String = "builtin-ar"
     const val DEFAULT_ID: String = ID_EN
 
+    const val LANG_EN: String = "English"
+    const val LANG_FR: String = "Français"
+    const val LANG_AR: String = "العربية"
+
     data class Row(
         val key: String,
         val emoji: String,
@@ -90,6 +94,7 @@ object BuiltInDecks {
                 )
             },
             isBuiltIn = true,
+            language = LANG_EN,
         )
     }
 
@@ -105,6 +110,7 @@ object BuiltInDecks {
                 )
             },
             isBuiltIn = true,
+            language = LANG_FR,
         )
     }
 
@@ -120,6 +126,7 @@ object BuiltInDecks {
                 )
             },
             isBuiltIn = true,
+            language = LANG_AR,
         )
     }
 

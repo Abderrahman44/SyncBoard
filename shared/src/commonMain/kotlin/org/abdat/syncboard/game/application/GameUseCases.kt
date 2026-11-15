@@ -125,6 +125,27 @@ class SendGuessUseCase(
 }
 
 /**
+ * Submits the drawer's custom secret word during the Choosing phase.
+ */
+class ChooseWordUseCase(
+    private val sessions: SessionRepository,
+    private val activeGame: ActiveGame,
+) {
+    suspend operator fun invoke(session: BoardSession, word: String): Result<Unit> =
+        invoke(session.session.id, session.role, word)
+
+    suspend operator fun invoke(sessionId: SessionId, role: SessionRole, word: String): Result<Unit> {
+        val trimmed = word.trim()
+        if (trimmed.length < GameLimits.MIN_CUSTOM_WORD_LENGTH) return Result.success(Unit)
+        when (role) {
+            SessionRole.Host -> activeGame.host.value?.chooseWord(trimmed)
+            SessionRole.Student -> sessions.sendGame(sessionId, GameMessage.ChooseWord(trimmed))
+        }
+        return Result.success(Unit)
+    }
+}
+
+/**
  * Requests the canvas drawing be cleared (only effective when the requester is drawer).
  */
 class RequestClearUseCase(

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 120 120">
+  <!-- SyncBoard C2 full Blocks tile: violet, ink border, hard ink shadow (no blur).
+       Used for desktop icons, legacy Android icons, the desktop splash and the in-app mark. -->
+  <rect x="11" y="11" width="104" height="104" rx="26" fill="#141414"/>
+  <rect x="5" y="5" width="104" height="104" rx="26" fill="#6C4CF5" stroke="#141414" stroke-width="4"/>
+  <g transform="translate(57 57) scale(1.04) translate(-56.05 -55.75)">
+    <path d="M28 56 C32 34 46 28 51 41 S60 57 68 31" fill="none" stroke="#141414" stroke-width="13" stroke-linecap="round"/>
+    <path d="M28 56 C32 34 46 28 51 41 S60 57 68 31" fill="none" stroke="#FFFDF8" stroke-width="6.5" stroke-linecap="round"/>
+    <path d="M0 0 L0 24 L6.5 18 L11 28 L16 26 L11.5 16 L20 16 Z" transform="translate(28 56) scale(1.05)" fill="#FF6B4A" stroke="#141414" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M0 0 L0 24 L6.5 18 L11 28 L16 26 L11.5 16 L20 16 Z" transform="translate(68 31) scale(1.05)" fill="#14B8A6" stroke="#141414" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -4,6 +4,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -23,6 +24,7 @@ import org.abdat.syncboard.game.domain.GameView
 import org.abdat.syncboard.kernel.PeerId
 import org.abdat.syncboard.session.application.HostGameHooks
 import org.abdat.syncboard.session.data.SyncHarness
+import org.abdat.syncboard.session.domain.FeedEntryKind
 import org.abdat.syncboard.session.domain.GameMessage
 import org.abdat.syncboard.session.domain.GamePhase
 import org.abdat.syncboard.session.domain.Peer
@@ -199,5 +201,220 @@ class GameSessionTest {
         for (s in students) {
             assertEquals(hostScores, sViews[s.label]!!.value.scores, "Scores on student ${s.label} must match host scores")
         }
+    }
+
+    @Test
+    fun `drawer's choice custom word flow end-to-end over in-memory network`() = runTest {
+        var hostHooks: HostGameHooks? = null
+        val proxyHooks = object : HostGameHooks {
+            override fun admitted(peer: Peer) { hostHooks?.admitted(peer) }
+            override fun left(peerId: PeerId) { hostHooks?.left(peerId) }
+            override fun removed(peerId: PeerId) { hostHooks?.removed(peerId) }
+            override fun received(from: Peer, message: GameMessage) { hostHooks?.received(from, message) }
+        }
+
+        val h = SyncHarness(this, seed = 42, kind = SessionKind.Game, studentsCanDraw = false, hooks = proxyHooks)
+        h.startHost()
+
+        val decks = TestDecks()
+        val activeGame = ActiveGame()
+        val settings = GameSettings(rounds = 1, seconds = 60, deck = BuiltInDecks.ID_EN, hostPlays = false, customWords = true)
+
+        val gameHost = GameHost(
+            hostedGame = h.host.asHostedGame(),
+            decks = decks,
+            activeGame = activeGame,
+            initialSettings = settings,
+            random = Random(12345),
+            now = h.now,
+        )
+        hostHooks = gameHost
+
+        val s1 = h.addStudent("alice")
+        val s2 = h.addStudent("bob")
+        val students = listOf(s1, s2)
+        h.advance(200)
+
+        val sViews = mutableMapOf<String, MutableStateFlow<GameView>>()
+        val receivedSecrets = mutableMapOf<String, MutableList<GameMessage.Secret>>()
+        val receivedStates = mutableMapOf<String, MutableList<PublicGameState>>()
+
+        for (s in students) {
+            val viewFlow = MutableStateFlow(GameView())
+            sViews[s.label] = viewFlow
+            val secretsList = mutableListOf<GameMessage.Secret>()
+            receivedSecrets[s.label] = secretsList
+            val statesList = mutableListOf<PublicGameState>()
+            receivedStates[s.label] = statesList
+
+            val reducer = GameViewReducer(s.peerId)
+            backgroundScope.launch {
+                s.session!!.gameMessages.collect { msg ->
+                    viewFlow.update { reducer.reduceMessage(it, msg, h.now()) }
+                    when (msg) {
+                        is GameMessage.Secret -> secretsList += msg
+                        is GameMessage.State -> statesList += msg.state
+                        else -> Unit
+                    }
+                }
+            }
+        }
+        h.advance(100)
+
+        // Host starts the game
+        gameHost.start()
+        h.advance(200)
+
+        val hostView = gameHost.view
+        // 1. Starts in Choosing phase
+        assertEquals(GamePhase.Choosing, hostView.value.phase)
+        assertEquals(1, hostView.value.round)
+
+        val drawerId = hostView.value.drawer
+        assertNotNull(drawerId)
+        val drawerDevice = students.first { it.peerId == drawerId }
+        val guesserDevice = students.first { it.peerId != drawerId }
+
+        // 2. Both students receive state with phase Choosing
+        for (s in students) {
+            assertEquals(GamePhase.Choosing, sViews[s.label]!!.value.phase)
+        }
+        assertTrue(receivedSecrets[drawerDevice.label]!!.isEmpty())
+        assertTrue(receivedSecrets[guesserDevice.label]!!.isEmpty())
+
+        // 3. Drawer submits custom word "Galapagos"
+        drawerDevice.session!!.sendGame(GameMessage.ChooseWord("Galapagos"))
+        h.advance(200)
+
+        // 4. Transitions to Round phase
+        assertEquals(GamePhase.Round, hostView.value.phase)
+        for (s in students) {
+            assertEquals(GamePhase.Round, sViews[s.label]!!.value.phase)
+        }
+
+        // 5. Drawer receives secret with name and picture == null
+        val drawerSecrets = receivedSecrets[drawerDevice.label]!!
+        assertEquals(1, drawerSecrets.size)
+        assertEquals("Galapagos", drawerSecrets.first().name)
+        assertNull(drawerSecrets.first().picture)
+
+        // Guesser must not receive secret
+        assertTrue(receivedSecrets[guesserDevice.label]!!.isEmpty())
+        assertNull(sViews[guesserDevice.label]!!.value.secret)
+
+        // 6. Guesser sees hint but not the word
+        val guesserState = sViews[guesserDevice.label]!!.value
+        assertNotNull(guesserState.hint)
+        assertFalse(guesserState.hint!!.contains("Galapagos", ignoreCase = true))
+
+        // 7. Drawer draws stroke
+        drawerDevice.add { id -> stroke(id.value) }
+        h.advance(200)
+        for (s in students) {
+            assertEquals(1, s.items().size)
+        }
+
+        // 8. Guesser submits correct guess
+        guesserDevice.session!!.sendGame(GameMessage.Guess("Galapagos"))
+        h.advance(200)
+
+        assertEquals(GamePhase.Reveal, hostView.value.phase)
+        val reveal = hostView.value.reveal
+        assertNotNull(reveal)
+        assertEquals("Galapagos", reveal.name)
+        assertEquals(org.abdat.syncboard.session.domain.RoundOutcome.Guessed, reveal.outcome)
+        assertEquals(guesserDevice.peerId, reveal.guesser)
+        assertTrue((reveal.points ?: 0) > 0)
+        assertEquals(50, reveal.drawerPoints)
+
+        // Advance through Reveal to Podium
+        h.advance(5_500)
+        assertEquals(GamePhase.Podium, hostView.value.phase)
+    }
+
+    @Test
+    fun `drawer's choice selection timeout reassigns drawer to next player and resets timer`() = runTest {
+        var hostHooks: HostGameHooks? = null
+        val proxyHooks = object : HostGameHooks {
+            override fun admitted(peer: Peer) { hostHooks?.admitted(peer) }
+            override fun left(peerId: PeerId) { hostHooks?.left(peerId) }
+            override fun removed(peerId: PeerId) { hostHooks?.removed(peerId) }
+            override fun received(from: Peer, message: GameMessage) { hostHooks?.received(from, message) }
+        }
+
+        val h = SyncHarness(this, seed = 42, kind = SessionKind.Game, studentsCanDraw = false, hooks = proxyHooks)
+        h.startHost()
+
+        val decks = TestDecks()
+        val activeGame = ActiveGame()
+        val settings = GameSettings(rounds = 1, seconds = 60, deck = BuiltInDecks.ID_EN, hostPlays = false, customWords = true)
+
+        val gameHost = GameHost(
+            hostedGame = h.host.asHostedGame(),
+            decks = decks,
+            activeGame = activeGame,
+            initialSettings = settings,
+            random = Random(12345),
+            now = h.now,
+        )
+        hostHooks = gameHost
+
+        val s1 = h.addStudent("alice")
+        val s2 = h.addStudent("bob")
+        val students = listOf(s1, s2)
+        h.advance(200)
+
+        val sViews = mutableMapOf<String, MutableStateFlow<GameView>>()
+        for (s in students) {
+            val viewFlow = MutableStateFlow(GameView())
+            sViews[s.label] = viewFlow
+            val reducer = GameViewReducer(s.peerId)
+            backgroundScope.launch {
+                s.session!!.gameMessages.collect { msg ->
+                    viewFlow.update { reducer.reduceMessage(it, msg, h.now()) }
+                }
+            }
+        }
+        h.advance(100)
+
+        // Host starts the game
+        gameHost.start()
+        h.advance(200)
+
+        val hostView = gameHost.view
+        assertEquals(GamePhase.Choosing, hostView.value.phase)
+        val initialDrawer = hostView.value.drawer
+        assertNotNull(initialDrawer)
+
+        // Advance time past the 15-second selection deadline
+        h.advance(15_200)
+
+        // Still in Choosing phase, but drawer role reassigned to the other player
+        assertEquals(GamePhase.Choosing, hostView.value.phase)
+        val newDrawer = hostView.value.drawer
+        assertNotNull(newDrawer)
+        assertNotEquals(initialDrawer, newDrawer)
+
+        // Feed contains DrawerSkipped entry for the initial drawer
+        val feed = hostView.value.feed
+        assertTrue(
+            feed.any { it.kind == FeedEntryKind.DrawerSkipped && it.peer == initialDrawer },
+            "Feed must contain DrawerSkipped entry for initial drawer",
+        )
+
+        // Both student views show new drawer and Choosing phase
+        for (s in students) {
+            assertEquals(GamePhase.Choosing, sViews[s.label]!!.value.phase)
+            assertEquals(newDrawer, sViews[s.label]!!.value.drawer)
+        }
+
+        // New drawer submits a word
+        val newDrawerDevice = students.first { it.peerId == newDrawer }
+        newDrawerDevice.session!!.sendGame(GameMessage.ChooseWord("Submarine"))
+        h.advance(200)
+
+        // Successfully enters Round phase with new drawer
+        assertEquals(GamePhase.Round, hostView.value.phase)
+        assertEquals(newDrawer, hostView.value.drawer)
     }
 }

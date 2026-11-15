@@ -33,6 +33,8 @@ import org.abdat.syncboard.board.data.JsonBoardFileCodec
 import org.abdat.syncboard.board.domain.BoardFile
 import org.abdat.syncboard.board.domain.BoardTitle
 import org.abdat.syncboard.discovery.application.ObserveNearbySessionsUseCase
+import org.abdat.syncboard.session.data.InMemorySettingsStore
+import org.abdat.syncboard.discovery.application.NearbyPreferenceUseCases
 import org.abdat.syncboard.discovery.data.FakeDiscoveryRepository
 import org.abdat.syncboard.kernel.BoardId
 import org.abdat.syncboard.kernel.InvalidText
@@ -117,6 +119,9 @@ class HomeViewModelTest {
     private fun TestScope.viewModel(
         joinFailure: Throwable? = null,
         sessionOverride: SessionRepository? = null,
+        sampleBoard: (suspend () -> ByteArray)? = null,
+        pinRandom: () -> Int = { 4821 },
+        nearby: NearbyPreferenceUseCases = NearbyPreferenceUseCases.AlwaysOn,
     ): HomeViewModel {
         val devices = FakeDeviceRepository("Test device")
         val fake = FakeSessionRepository(devices, now = { 0L }, FakeSessionRepository.Timing(dropAfterMillis = 1_000_000_000))
@@ -151,6 +156,9 @@ class HomeViewModelTest {
             ),
             navigator = navigator,
             hostGame = hostGame,
+            sampleBoard = sampleBoard,
+            pinRandom = pinRandom,
+            nearby = nearby,
         )
         backgroundScope.launch { viewModel.state.collect {} }
         runCurrent()
@@ -239,12 +247,11 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `a successful import shows My boards with the new board`() = runTest {
+    fun `a successful import adds the board to My boards`() = runTest {
         val viewModel = viewModel()
         val bytes = files.export(BoardFile(BoardTitle.parse("From a friend").getOrThrow(), emptyList()))
         viewModel.onAction(HomeAction.ImportBoard(Source(bytes)))
         runCurrent()
-        assertEquals(HomeTab.MyBoards, viewModel.state.value.tab)
         assertNotNull(viewModel.state.value.boards.firstOrNull { it.title.value == "From a friend" })
         assertEquals(false, viewModel.state.value.isImporting)
     }
@@ -275,6 +282,22 @@ class HomeViewModelTest {
         runCurrent()
         assertEquals(5, viewModel.state.value.sessions.size)
         assertEquals(false, viewModel.state.value.scanFoundNothing)
+    }
+
+    @Test
+    fun `turning nearby off stops the list and shows the opt in`() = runTest {
+        val settings = InMemorySettingsStore(nearbyEnabled = true)
+        val nearby = NearbyPreferenceUseCases(settings)
+        val viewModel = viewModel(nearby = nearby)
+        advanceTimeBy(100)
+        runCurrent()
+        assertEquals(5, viewModel.state.value.sessions.size)
+        nearby.disable()
+        runCurrent()
+        val state = viewModel.state.value
+        assertEquals(false, state.nearbyEnabled)
+        assertEquals(0, state.sessions.size)
+        assertEquals(false, state.isScanning)
     }
 
     @Test
@@ -339,6 +362,38 @@ class HomeViewModelTest {
         val viewModel = viewModel()
         viewModel.onAction(HomeAction.OpenBoard(BoardId("kinematics")))
         assertEquals(Route.Board(BoardId("kinematics"), sessionId = null), navigator.current)
+    }
+
+    @Test
+    fun `the hub tiles open My boards and Join`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenBoards)
+        assertEquals(listOf(Route.Home, Route.Boards), navigator.backStack.value)
+        navigator.back()
+        viewModel.onAction(HomeAction.OpenJoin)
+        assertEquals(listOf(Route.Home, Route.Join), navigator.backStack.value)
+    }
+
+    @Test
+    fun `a board opened from My boards goes back to My boards`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenBoards)
+        viewModel.onAction(HomeAction.OpenBoard(BoardId("kinematics")))
+        assertEquals(listOf(Route.Home, Route.Boards, Route.Board(BoardId("kinematics"), sessionId = null)), navigator.backStack.value)
+    }
+
+    @Test
+    fun `a session started from Join replaces Join`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenJoin)
+        viewModel.onAction(HomeAction.OpenHostForm)
+        viewModel.onAction(HomeAction.StartHosting)
+        advanceTimeBy(1_000)
+        runCurrent()
+        val stack = navigator.backStack.value
+        assertEquals(2, stack.size)
+        assertEquals(Route.Home, stack.first())
+        assertNotNull(assertIs<Route.Board>(stack.last()).sessionId)
     }
 
     private fun status(viewModel: HomeViewModel, id: String) =
@@ -539,5 +594,160 @@ class HomeViewModelTest {
         runCurrent()
         val route = assertIs<Route.Board>(navigator.current)
         assertEquals(SessionId("physics-2b"), route.sessionId)
+    }
+
+    // ---- The single Host sheet (redesign-home-blocks D5, D6) ----
+
+    @Test
+    fun `the host tile opens the sheet on the new kind`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenHostForm)
+        runCurrent()
+        assertEquals(HostKind.New, viewModel.state.value.hostKind)
+        assertNull(viewModel.state.value.hostForm?.boardId)
+    }
+
+    @Test
+    fun `the draw and guess tile opens the sheet on the draw kind`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenHostGameForm)
+        runCurrent()
+        assertEquals(HostKind.Draw, viewModel.state.value.hostKind)
+    }
+
+    @Test
+    fun `the saved kind picks the newest board and hosts it`() = runTest {
+        val viewModel = viewModel()
+        val newest = viewModel.state.value.boards.maxBy { it.editedAtEpochMillis }
+        viewModel.onAction(HomeAction.OpenHostForm)
+        viewModel.onAction(HomeAction.SelectHostKind(HostKind.Saved))
+        runCurrent()
+        assertEquals(newest.id, viewModel.state.value.hostForm?.boardId)
+        assertEquals(newest.title.value, viewModel.state.value.hostForm?.name)
+
+        viewModel.onAction(HomeAction.PickHostBoard(BoardId("calculus")))
+        viewModel.onAction(HomeAction.StartHosting)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(BoardId("calculus"), assertIs<Route.Board>(navigator.current).boardId)
+        assertNull(viewModel.state.value.hostKind)
+    }
+
+    @Test
+    fun `host from this board opens the saved kind with that board`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.HostFromBoard(BoardId("trig")))
+        runCurrent()
+        assertEquals(HostKind.Saved, viewModel.state.value.hostKind)
+        assertEquals(BoardId("trig"), viewModel.state.value.hostForm?.boardId)
+        assertEquals("Trigonometry", viewModel.state.value.hostForm?.name)
+    }
+
+    @Test
+    fun `going back from saved to new drops the board and its title`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.HostFromBoard(BoardId("trig")))
+        viewModel.onAction(HomeAction.SelectHostKind(HostKind.New))
+        runCurrent()
+        assertNull(viewModel.state.value.hostForm?.boardId)
+        assertEquals("My class", viewModel.state.value.hostForm?.name)
+    }
+
+    @Test
+    fun `switching kind keeps what was typed`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenHostForm)
+        viewModel.onAction(HomeAction.HostNameChanged("Physics 2B"))
+        viewModel.onAction(HomeAction.SelectHostKind(HostKind.Draw))
+        viewModel.onAction(HomeAction.HostGameNameChanged("Friday game"))
+        viewModel.onAction(HomeAction.SelectHostKind(HostKind.New))
+        runCurrent()
+        assertEquals("Physics 2B", viewModel.state.value.hostForm?.name)
+        viewModel.onAction(HomeAction.SelectHostKind(HostKind.Draw))
+        runCurrent()
+        assertEquals("Friday game", viewModel.state.value.hostGameForm?.name)
+    }
+
+    @Test
+    fun `the quiz kind hands off to quiz setup and closes the sheet`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenHostForm)
+        viewModel.onAction(HomeAction.SelectHostKind(HostKind.Quiz))
+        viewModel.onAction(HomeAction.OpenQuizSetup)
+        runCurrent()
+        assertEquals(Route.QuizSetup, navigator.current)
+        assertNull(viewModel.state.value.hostKind)
+    }
+
+    @Test
+    fun `the draw kind opens a lobby and closes the sheet`() = runTest {
+        val viewModel = viewModel()
+        viewModel.onAction(HomeAction.OpenHostForm)
+        viewModel.onAction(HomeAction.SelectHostKind(HostKind.Draw))
+        viewModel.onAction(HomeAction.SubmitHostGame)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertIs<Route.Game>(navigator.current)
+        assertNull(viewModel.state.value.hostKind)
+    }
+
+    @Test
+    fun `turning the pin on fills a generated pin`() = runTest {
+        val viewModel = viewModel(pinRandom = { 4821 })
+        viewModel.onAction(HomeAction.OpenHostForm)
+        viewModel.onAction(HomeAction.HostPinEnabledChanged(true))
+        runCurrent()
+        assertEquals("4821", viewModel.state.value.hostForm?.pin)
+    }
+
+    @Test
+    fun `the dice rolls a new four digit pin with leading zeros`() = runTest {
+        var next = 4821
+        val viewModel = viewModel(pinRandom = { next })
+        viewModel.onAction(HomeAction.OpenHostForm)
+        viewModel.onAction(HomeAction.HostPinEnabledChanged(true))
+        next = 37
+        viewModel.onAction(HomeAction.RollHostPin)
+        runCurrent()
+        assertEquals("0037", viewModel.state.value.hostForm?.pin)
+        next = -123_456
+        viewModel.onAction(HomeAction.RollHostPin)
+        runCurrent()
+        assertEquals(4, viewModel.state.value.hostForm?.pin?.length)
+        assertTrue(viewModel.state.value.hostForm!!.pin.all { it in '0'..'9' })
+    }
+
+    @Test
+    fun `the dice on the draw kind rolls the game pin`() = runTest {
+        val viewModel = viewModel(pinRandom = { 1234 })
+        viewModel.onAction(HomeAction.OpenHostGameForm)
+        viewModel.onAction(HomeAction.RollHostPin)
+        runCurrent()
+        assertEquals("1234", viewModel.state.value.hostGameForm?.pin)
+        assertTrue(viewModel.state.value.hostGameForm!!.pinEnabled)
+        assertEquals(false, viewModel.state.value.hostForm?.pinEnabled)
+    }
+
+    // ---- First launch and the sample board (D8, D9) ----
+
+    @Test
+    fun `the sample board is imported and opened`() = runTest {
+        val bytes = files.export(BoardFile(BoardTitle.parse("Kinematics sample").getOrThrow(), emptyList()))
+        val viewModel = viewModel(sampleBoard = { bytes })
+        viewModel.onAction(HomeAction.OpenSample)
+        runCurrent()
+        val route = assertIs<Route.Board>(navigator.current)
+        assertNull(route.sessionId)
+        assertEquals("Kinematics sample", viewModel.board(route.boardId.value)?.title?.value)
+        assertFalse(viewModel.state.value.isOpeningSample)
+    }
+
+    @Test
+    fun `a missing sample shows an import error and stays on Home`() = runTest {
+        val viewModel = viewModel(sampleBoard = { error("not bundled") })
+        viewModel.onAction(HomeAction.OpenSample)
+        runCurrent()
+        assertEquals(Route.Home, navigator.current)
+        assertEquals(ImportError.Unreadable, viewModel.state.value.importError)
     }
 }

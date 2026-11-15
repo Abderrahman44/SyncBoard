@@ -9,9 +9,12 @@ import org.abdat.syncboard.designsystem.adaptive.GizmoHandle
 class SelectionMathTest {
 
     @Test
-    fun `context bar sits above until it would cross the safe top`() {
-        assertEquals(BarPlacement.Above, contextBarPlacement(selectionTop = 100f, barHeight = 40f, gap = 12f, safeTop = 48f))
-        assertEquals(BarPlacement.Below, contextBarPlacement(selectionTop = 99f, barHeight = 40f, gap = 12f, safeTop = 48f))
+    fun `context bar sits under the selection until it would reach the dock`() {
+        fun place(top: Float, bottom: Float) = contextBarPlacement(top, bottom, barHeight = 40f, gap = 12f, safeTop = 48f, safeBottom = 700f)
+        assertEquals(BarPlacement.Below, place(top = 100f, bottom = 648f))
+        assertEquals(BarPlacement.Above, place(top = 100f, bottom = 649f))
+        // No room on either side: it stays under the selection.
+        assertEquals(BarPlacement.Below, place(top = 99f, bottom = 690f))
     }
 
     @Test

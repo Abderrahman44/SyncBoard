@@ -1,0 +1,22 @@
+-- Version 4 → 5: quiz banks and questions (add-quiz-game).
+CREATE TABLE quiz_bank (
+  id        TEXT NOT NULL PRIMARY KEY,
+  name      TEXT NOT NULL,
+  subject   TEXT NOT NULL,
+  createdAt INTEGER NOT NULL,
+  filePath  TEXT
+);
+
+CREATE TABLE quiz_question (
+  bankId      TEXT NOT NULL REFERENCES quiz_bank(id) ON DELETE CASCADE,
+  position    INTEGER NOT NULL,
+  category    TEXT NOT NULL,
+  question    TEXT NOT NULL,
+  optionA     TEXT NOT NULL,
+  optionB     TEXT NOT NULL,
+  optionC     TEXT NOT NULL,
+  optionD     TEXT NOT NULL,
+  correct     INTEGER NOT NULL,
+  explanation TEXT,
+  PRIMARY KEY (bankId, position)
+);

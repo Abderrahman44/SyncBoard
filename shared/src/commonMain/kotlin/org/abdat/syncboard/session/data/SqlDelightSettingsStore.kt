@@ -15,7 +15,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.abdat.syncboard.kernel.DarkPalette
+import org.abdat.syncboard.kernel.LightPalette
 import org.abdat.syncboard.kernel.PeerId
+import org.abdat.syncboard.kernel.ThemeMode
 import org.abdat.syncboard.session.application.SettingsStore
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.storage.SyncBoardDatabase
@@ -48,6 +51,10 @@ class SqlDelightSettingsStore(
         withContext(io) { db.settingQueries.put(DISPLAY_NAME, name.value) }
     }
 
+    override suspend fun clearDisplayName() {
+        withContext(io) { db.settingQueries.delete(DISPLAY_NAME) }
+    }
+
     override val nearbyEnabled: StateFlow<Boolean> = db.settingQueries.get(NEARBY_ENABLED).asFlow()
         .mapToOneOrNull(io)
         .map { raw -> raw == "1" }
@@ -57,9 +64,39 @@ class SqlDelightSettingsStore(
         withContext(io) { db.settingQueries.put(NEARBY_ENABLED, if (enabled) "1" else "0") }
     }
 
+    override val themeMode: StateFlow<ThemeMode> = db.settingQueries.get(THEME_MODE).asFlow()
+        .mapToOneOrNull(io)
+        .map(ThemeMode::parse)
+        .stateIn(scope, SharingStarted.Eagerly, ThemeMode.System)
+
+    override suspend fun setThemeMode(mode: ThemeMode) {
+        withContext(io) { db.settingQueries.put(THEME_MODE, mode.name) }
+    }
+
+    override val lightPalette: StateFlow<LightPalette> = db.settingQueries.get(LIGHT_PALETTE).asFlow()
+        .mapToOneOrNull(io)
+        .map(LightPalette::parse)
+        .stateIn(scope, SharingStarted.Eagerly, LightPalette.Paper)
+
+    override suspend fun setLightPalette(palette: LightPalette) {
+        withContext(io) { db.settingQueries.put(LIGHT_PALETTE, palette.name) }
+    }
+
+    override val darkPalette: StateFlow<DarkPalette> = db.settingQueries.get(DARK_PALETTE).asFlow()
+        .mapToOneOrNull(io)
+        .map(DarkPalette::parse)
+        .stateIn(scope, SharingStarted.Eagerly, DarkPalette.Midnight)
+
+    override suspend fun setDarkPalette(palette: DarkPalette) {
+        withContext(io) { db.settingQueries.put(DARK_PALETTE, palette.name) }
+    }
+
     private companion object {
         const val PEER_ID = "session.peerId"
         const val DISPLAY_NAME = "session.displayName"
         const val NEARBY_ENABLED = "discovery.nearbyEnabled"
+        const val THEME_MODE = "app.themeMode"
+        const val LIGHT_PALETTE = "app.lightPalette"
+        const val DARK_PALETTE = "app.darkPalette"
     }
 }

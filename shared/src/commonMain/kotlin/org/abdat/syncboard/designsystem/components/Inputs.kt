@@ -25,7 +25,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import org.abdat.syncboard.designsystem.theme.BlockShadow
+import org.abdat.syncboard.designsystem.theme.block
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -52,10 +61,14 @@ fun SbTextField(
     isError: Boolean = false,
     mono: Boolean = false,
     singleLine: Boolean = true,
+    /** Small uppercase caption inside the block, above the text. */
+    label: String? = null,
+    /** Shows the red state and this message under the field (folds in [FieldError]). */
+    error: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
-    FieldFrame(isError, mono, modifier) { style, interaction, decorate ->
+    FieldFrame(isError || error != null, mono, modifier, label, error) { style, interaction, decorate ->
         BasicTextField(
             value, onValueChange,
             textStyle = style,
@@ -80,8 +93,10 @@ fun SbTextField(
     mono: Boolean = false,
     singleLine: Boolean = false,
     minLines: Int = 1,
+    label: String? = null,
+    error: String? = null,
 ) {
-    FieldFrame(isError, mono, modifier) { style, interaction, decorate ->
+    FieldFrame(isError || error != null, mono, modifier, label, error) { style, interaction, decorate ->
         BasicTextField(
             value, onValueChange,
             textStyle = style,
@@ -101,59 +116,81 @@ private fun FieldFrame(
     isError: Boolean,
     mono: Boolean,
     modifier: Modifier,
+    label: String?,
+    error: String?,
     field: @Composable (TextStyle, MutableInteractionSource, Decorator) -> Unit,
 ) {
     val colors = SyncBoardTheme.colors
     val type = SyncBoardTheme.typography
+    val spacing = SyncBoardTheme.spacing
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val border = when {
+    val style = (if (mono) type.mono else type.body).copy(color = colors.onSurface)
+    val shadowTint = when {
         isError -> colors.error
         focused -> colors.primary
-        else -> Color.Transparent
+        else -> Color.Unspecified
     }
-    val style = (if (mono) type.mono else type.body).copy(color = colors.onSurface)
     val decorate: Decorator = { isEmpty, placeholder, inner ->
-        Box(
+        Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .then(if (focused && !isError) Modifier.border(4.dp, colors.primaryContainer, SyncBoardTheme.shapes.md) else Modifier)
-                .clip(SyncBoardTheme.shapes.md)
-                .background(if (focused) colors.surface else colors.surfaceVariant)
-                .border(1.dp, border, SyncBoardTheme.shapes.md)
-                .padding(horizontal = 14.dp, vertical = 11.dp),
-            contentAlignment = Alignment.CenterStart,
+                .heightIn(min = 44.dp + BlockShadow)
+                .block(
+                    SyncBoardTheme.shapes.md,
+                    raised = focused || isError,
+                    fill = colors.surface,
+                    shadowColor = shadowTint,
+                    outlineColor = if (isError) colors.error else Color.Unspecified,
+                )
+                .padding(horizontal = spacing.md, vertical = spacing.sm),
+            verticalArrangement = Arrangement.Center,
         ) {
-            if (isEmpty && placeholder.isNotEmpty()) Text(placeholder, style = style, color = colors.onSurfaceMuted)
-            inner()
+            if (label != null) {
+                Text(label.uppercase(), style = type.caption.copy(fontSize = 9.sp, letterSpacing = 0.8.sp), color = if (isError) colors.error else colors.onSurfaceMuted, maxLines = 1)
+            }
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (isEmpty && placeholder.isNotEmpty()) Text(placeholder, style = style, color = colors.onSurfaceMuted)
+                inner()
+            }
         }
     }
-    Box(modifier) { field(style, interaction, decorate) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+        field(style, interaction, decorate)
+        if (error != null) FieldError(error)
+    }
 }
 
 /** Inline error under a field (never a dialog). */
 @Composable
 fun FieldError(message: String, modifier: Modifier = Modifier) {
     val colors = SyncBoardTheme.colors
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val spacing = SyncBoardTheme.spacing
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(spacing.xs), verticalAlignment = Alignment.CenterVertically) {
         SbIcon(SbIcons.Warning, null, tint = colors.error, size = 14.dp)
         Text(message, style = SyncBoardTheme.typography.bodySmall, color = colors.error)
     }
 }
 
+/** A block switch: teal with an ink outline when on, [SyncBoardColors.surfaceVariant] when off. */
 @Composable
 fun SbSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val colors = SyncBoardTheme.colors
     Switch(
         checked, onCheckedChange, modifier, enabled = enabled,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = colors.onPrimary,
-            checkedTrackColor = colors.primary,
-            checkedBorderColor = colors.primary,
-            uncheckedThumbColor = colors.onSurfaceMuted,
+            checkedThumbColor = colors.surface,
+            checkedTrackColor = colors.accentQuiz,
+            checkedBorderColor = colors.outline,
+            uncheckedThumbColor = colors.outline,
             uncheckedTrackColor = colors.surfaceVariant,
             uncheckedBorderColor = colors.outline,
+            disabledCheckedThumbColor = colors.surface,
+            disabledCheckedTrackColor = colors.surfaceVariant,
+            disabledCheckedBorderColor = colors.disabledOutline,
+            disabledUncheckedThumbColor = colors.disabledOutline,
+            disabledUncheckedTrackColor = colors.surfaceVariant,
+            disabledUncheckedBorderColor = colors.disabledOutline,
         ),
     )
 }
@@ -167,7 +204,8 @@ fun SwitchRow(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val spacing = SyncBoardTheme.spacing
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
         Column(Modifier.weight(1f)) {
             Text(title, style = SyncBoardTheme.typography.label.copy(fontSize = SyncBoardTheme.typography.body.fontSize))
             if (subtitle != null) Text(subtitle, style = SyncBoardTheme.typography.bodySmall, color = SyncBoardTheme.colors.onSurfaceMuted)
@@ -176,7 +214,47 @@ fun SwitchRow(
     }
 }
 
-/** Replaces a bottom navigation bar: two or more peer views of one screen. */
+/**
+ * "−", value, "+" in one block. Each end disables at the range limit. Semantics expose a progress
+ * range, so a screen reader can adjust the value.
+ */
+@Composable
+fun SbStepper(
+    value: Int,
+    onValueChange: (Int) -> Unit,
+    range: IntRange,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    step: Int = 1,
+    valueText: String = value.toString(),
+) {
+    val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    val stepsCount = ((range.last - range.first) / step.coerceAtLeast(1) - 1).coerceAtLeast(0)
+    Row(
+        modifier.semantics(mergeDescendants = true) {
+            progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), range.first.toFloat()..range.last.toFloat(), stepsCount)
+            if (label != null) contentDescription = label
+            setProgress { target -> onValueChange(target.toInt().coerceIn(range)); true }
+        },
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SbIconButton(SbIcons.Remove, "Decrease", { onValueChange((value - step).coerceAtLeast(range.first)) }, size = 36.dp, enabled = value > range.first, style = ButtonStyle.Secondary)
+        Box(
+            Modifier.widthIn(min = 48.dp).height(36.dp + BlockShadow).block(SyncBoardTheme.shapes.md, fill = colors.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(valueText, style = SyncBoardTheme.typography.label, color = colors.onSurface)
+        }
+        SbIconButton(SbIcons.Add, "Increase", { onValueChange((value + step).coerceAtMost(range.last)) }, size = 36.dp, enabled = value < range.last, style = ButtonStyle.Secondary)
+    }
+}
+
+/**
+ * An in-screen filter between two or more views of the same content. Never use it as navigation.
+ * An ink-outlined track with an ink pill on the selected option.
+ */
 @Composable
 fun <T> SegmentedTabs(
     options: ImmutableList<T>,
@@ -187,13 +265,15 @@ fun <T> SegmentedTabs(
     fill: Boolean = false,
 ) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Row(
         modifier
             .clip(SyncBoardTheme.shapes.md)
             .background(colors.surfaceVariant)
-            .padding(3.dp)
+            .border(2.dp, colors.outline, SyncBoardTheme.shapes.md)
+            .padding(spacing.xs)
             .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {
         options.forEach { option ->
             val isSelected = option == selected
@@ -201,17 +281,16 @@ fun <T> SegmentedTabs(
                 Modifier
                     .then(if (fill) Modifier.weight(1f) else Modifier)
                     .heightIn(min = 32.dp)
-                    .then(if (isSelected) Modifier.shadow(2.dp, SyncBoardTheme.shapes.sm) else Modifier)
                     .clip(SyncBoardTheme.shapes.sm)
-                    .background(if (isSelected) colors.surface else Color.Transparent)
+                    .background(if (isSelected) colors.inverseSurface else Color.Transparent)
                     .selectable(isSelected, role = Role.Tab, onClick = { onSelect(option) })
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .padding(horizontal = spacing.md, vertical = spacing.xs),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label(option),
                     style = SyncBoardTheme.typography.label,
-                    color = if (isSelected) colors.onSurface else colors.onSurfaceMuted,
+                    color = if (isSelected) colors.onInverseSurface else colors.onSurfaceMuted,
                     maxLines = 1,
                 )
             }
@@ -220,7 +299,7 @@ fun <T> SegmentedTabs(
 }
 
 @Composable
-private fun InputsPreviewContent() {
+internal fun InputsPreviewContent() {
     Column(
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -234,14 +313,13 @@ private fun InputsPreviewContent() {
             value = "Linear Algebra 101",
             onValueChange = {},
         )
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SbTextField(
-                value = "invalid-address",
-                onValueChange = {},
-                isError = true,
-            )
-            FieldError("Use host:port, e.g. 192.168.1.42:8080")
-        }
+        SbTextField(
+            value = "invalid-address",
+            onValueChange = {},
+            label = "Address",
+            error = "Use host:port, e.g. 192.168.1.42:8080",
+        )
+        SbStepper(value = 4, onValueChange = {}, range = 1..8, label = "Rounds")
         SbTextField(
             value = "\\int_0^1 x^2 \\, dx",
             onValueChange = {},

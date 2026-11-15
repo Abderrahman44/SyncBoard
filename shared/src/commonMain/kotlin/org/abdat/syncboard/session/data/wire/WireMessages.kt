@@ -10,9 +10,10 @@ import kotlinx.serialization.json.JsonClassDiscriminator
 import org.abdat.syncboard.board.data.ItemDto
 
 /**
- * SyncBoard protocol v2 (SRS §4.4) as JSON DTOs (design D2). DTOs only: no logic and no domain
+ * SyncBoard protocol v3 (SRS §4.4) as JSON DTOs (design D2). DTOs only: no logic and no domain
  * types; [WireMapper] converts and validates. Every message carries `pv` and a `type`. v2 added
- * the `image` and `sound` items and `welcome.assetToken`.
+ * the `image` and `sound` items and `welcome.assetToken`; v3 added the
+ * `viewport` and `laser` live events and the `spotlight` and `pointer` controls.
  *
  * Compatibility rule: optional fields and new message types may be added within a `pv` (old
  * builds ignore them). Renaming or retyping a field, renaming an enum constant (enums travel by
@@ -48,6 +49,7 @@ class WelcomeMsg(
     val count: Int,
     val assetToken: String,
     val kind: String? = null,
+    val spotlight: Boolean? = null,
 ) : WireMsg
 
 @Serializable
@@ -86,7 +88,12 @@ class PresenceMsg(override val pv: Int = WIRE_PV, val peers: List<WirePeer>) : W
 
 @Serializable
 @SerialName(WireType.CONTROL)
-class ControlMsg(override val pv: Int = WIRE_PV, val action: String, val canDraw: Boolean? = null) : WireMsg
+class ControlMsg(
+    override val pv: Int = WIRE_PV,
+    val action: String,
+    val canDraw: Boolean? = null,
+    val on: Boolean? = null,
+) : WireMsg
 
 /** A student sends one event without `from`; the host sends a batch, each event with its `from`. */
 @Serializable
@@ -130,6 +137,7 @@ class WireGameSettings(
     val seconds: Int,
     val deck: String,
     val hostPlays: Boolean,
+    val customWords: Boolean = false,
 )
 
 @Serializable
@@ -156,6 +164,69 @@ class WireRevealInfo(
     val guesser: String? = null,
     val points: Int? = null,
     val drawerPoints: Int? = null,
+)
+
+/** A quiz frame: carries a `kind` discriminator for the specific quiz message. */
+@Serializable
+@SerialName(WireType.QUIZ)
+class QuizMsg(
+    override val pv: Int = WIRE_PV,
+    val kind: String,
+    // bank kind
+    val questions: List<WireQuizQuestion>? = null,
+    // state kind
+    val phase: String? = null,
+    val settings: WireQuizSettings? = null,
+    val questionIndex: Int? = null,
+    val remaining: Long? = null,
+    val deadline: Long? = null,
+    val scores: List<WireScoreLine>? = null,
+    val progress: List<WirePeerProgress>? = null,
+    val reveal: WireQuizRevealInfo? = null,
+    // answer kind
+    val optionIndex: Int? = null,
+    // key kind
+    val keys: List<WireQuizKeyItem>? = null,
+) : WireMsg
+
+@Serializable
+class WireQuizKeyItem(
+    val questionIndex: Int,
+    val correctIndex: Int,
+    val explanation: String? = null,
+)
+
+@Serializable
+class WirePeerProgress(
+    val peerId: String,
+    val name: String,
+    val questionsAnswered: Int,
+    val totalQuestions: Int,
+    val completed: Boolean,
+    val score: Int = 0,
+)
+
+@Serializable
+class WireQuizQuestion(
+    val id: Int,
+    val category: String,
+    val prompt: String,
+    val options: List<String>,
+)
+
+@Serializable
+class WireQuizSettings(
+    val rounds: Int,
+    val seconds: Int,
+    val bankId: String,
+    val hostPlays: Boolean,
+)
+
+@Serializable
+class WireQuizRevealInfo(
+    val correctIndex: Int,
+    val explanation: String? = null,
+    val roundPoints: Map<String, Int> = emptyMap(),
 )
 
 /** A board change. Its discriminator is `kind`, because items already use `type`. */
@@ -191,7 +262,10 @@ class WireChangeId(val peer: String, val n: Long)
 @Serializable
 class WirePeer(val id: String, val name: String, val role: String, val canDraw: Boolean, val slot: Int)
 
-/** `kind` is `stroke` (with `key`, flat `points`, `ink`, `width`) or `cursor` (with `x`, `y`). */
+/**
+ * `kind` is `stroke` (with `key`, flat `points`, `ink`, `width`), `cursor` (with `x`, `y`),
+ * `viewport` (with `cx`, `cy`, `zoom`) or `laser` (with `x`, `y`, `down`).
+ */
 @Serializable
 class WireLiveEvent(
     val from: String? = null,
@@ -202,10 +276,14 @@ class WireLiveEvent(
     val width: String? = null,
     val x: Float? = null,
     val y: Float? = null,
+    val cx: Float? = null,
+    val cy: Float? = null,
+    val zoom: Float? = null,
+    val down: Boolean? = null,
 )
 
 /** The protocol version of the DTOs; equals `PROTOCOL_VERSION`, kept here so DTOs stay free of domain imports. */
-const val WIRE_PV: Int = 2
+const val WIRE_PV: Int = 3
 
 /** The `type` values of every message this build knows. Anything else decodes as `UnknownType`. */
 object WireType {
@@ -221,8 +299,9 @@ object WireType {
     const val LIVE = "live"
     const val HEARTBEAT = "hb"
     const val GAME = "game"
+    const val QUIZ = "quiz"
 
-    val all: Set<String> = setOf(HELLO, WELCOME, SNAPSHOT_CHUNK, REJECT, OP, ACK, ERROR, PRESENCE, CONTROL, LIVE, HEARTBEAT, GAME)
+    val all: Set<String> = setOf(HELLO, WELCOME, SNAPSHOT_CHUNK, REJECT, OP, ACK, ERROR, PRESENCE, CONTROL, LIVE, HEARTBEAT, GAME, QUIZ)
 }
 
 /** Wire values of the string fields that are not domain enum names. */
@@ -232,8 +311,12 @@ object WireValues {
     const val CONTROL_PERMISSION = "permission"
     const val CONTROL_REMOVED = "removed"
     const val CONTROL_ENDED = "ended"
+    const val CONTROL_SPOTLIGHT = "spotlight"
+    const val CONTROL_POINTER = "pointer"
     const val LIVE_STROKE = "stroke"
     const val LIVE_CURSOR = "cursor"
+    const val LIVE_VIEWPORT = "viewport"
+    const val LIVE_LASER = "laser"
 
     // Game message kinds (host → student)
     const val GAME_STATE = "state"
@@ -242,10 +325,19 @@ object WireValues {
     const val GAME_CLOSE = "close"
     // Game message kinds (student → host)
     const val GAME_GUESS = "guess"
+    const val GAME_CHOOSE_WORD = "choose_word"
     const val GAME_CLEAR = "clear"
+
+    // Quiz message kinds
+    const val QUIZ_BANK = "bank"
+    const val QUIZ_STATE = "state"
+    const val QUIZ_ANSWER = "answer"
+    const val QUIZ_KEY = "key"
+    const val QUIZ_FINISH = "finish"
 
     // Game phases
     const val PHASE_LOBBY = "lobby"
+    const val PHASE_CHOOSING = "choosing"
     const val PHASE_ROUND = "round"
     const val PHASE_REVEAL = "reveal"
     const val PHASE_PODIUM = "podium"
@@ -257,6 +349,7 @@ object WireValues {
     const val FEED_TIMEOUT = "timeout"
     const val FEED_SKIPPED = "skipped"
     const val FEED_DRAWER_LEFT = "drawerLeft"
+    const val FEED_DRAWER_SKIPPED = "drawerSkipped"
 
     // Round outcomes
     const val OUTCOME_GUESSED = "guessed"
@@ -264,8 +357,9 @@ object WireValues {
     const val OUTCOME_SKIPPED = "skipped"
     const val OUTCOME_DRAWER_LEFT = "drawerLeft"
 
-    // Welcome kind
+    // Welcome kinds
     const val KIND_GAME = "game"
+    const val KIND_QUIZ = "quiz"
 }
 
 /**

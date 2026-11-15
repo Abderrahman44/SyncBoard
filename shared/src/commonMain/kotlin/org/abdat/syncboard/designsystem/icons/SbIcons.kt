@@ -12,6 +12,17 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.vectorResource
 import syncboard.shared.generated.resources.Res
 import syncboard.shared.generated.resources.ic_add
+import syncboard.shared.generated.resources.ic_app_tile
+import syncboard.shared.generated.resources.ic_backspace
+import syncboard.shared.generated.resources.ic_theme_auto
+import syncboard.shared.generated.resources.ic_sun
+import syncboard.shared.generated.resources.ic_camera
+import syncboard.shared.generated.resources.ic_frame
+import syncboard.shared.generated.resources.ic_laser
+import syncboard.shared.generated.resources.ic_front
+import syncboard.shared.generated.resources.ic_sparkle
+import syncboard.shared.generated.resources.ic_moon
+import syncboard.shared.generated.resources.ic_bolt
 import syncboard.shared.generated.resources.ic_arrow
 import syncboard.shared.generated.resources.ic_back
 import syncboard.shared.generated.resources.ic_broadcast
@@ -21,6 +32,7 @@ import syncboard.shared.generated.resources.ic_close
 import syncboard.shared.generated.resources.ic_copy
 import syncboard.shared.generated.resources.ic_cube
 import syncboard.shared.generated.resources.ic_delete
+import syncboard.shared.generated.resources.ic_diamond
 import syncboard.shared.generated.resources.ic_drag
 import syncboard.shared.generated.resources.ic_eraser
 import syncboard.shared.generated.resources.ic_expand_more
@@ -70,9 +82,17 @@ import syncboard.shared.generated.resources.ic_wifi_off
 /** Material Symbols Rounded (weight 400), bundled as vector XML. Names match `design/screens/icons.js`. */
 object SbIcons {
     val Add: DrawableResource get() = Res.drawable.ic_add
+
+    /** The C2 app tile (multicolour, never tinted): Home header mark and desktop window icon (app-branding spec). */
+    val AppTile: DrawableResource get() = Res.drawable.ic_app_tile
+
     val Arrow: DrawableResource get() = Res.drawable.ic_arrow
     val Back: DrawableResource get() = Res.drawable.ic_back
     val Broadcast: DrawableResource get() = Res.drawable.ic_broadcast
+    val Camera: DrawableResource get() = Res.drawable.ic_camera
+    val Frame: DrawableResource get() = Res.drawable.ic_frame
+    val Laser: DrawableResource get() = Res.drawable.ic_laser
+    val Front: DrawableResource get() = Res.drawable.ic_front
     val Check: DrawableResource get() = Res.drawable.ic_check
     val Circle: DrawableResource get() = Res.drawable.ic_circle
     val Close: DrawableResource get() = Res.drawable.ic_close
@@ -80,6 +100,7 @@ object SbIcons {
     val Cube: DrawableResource get() = Res.drawable.ic_cube
     val Delete: DrawableResource get() = Res.drawable.ic_delete
     val Drag: DrawableResource get() = Res.drawable.ic_drag
+    val Diamond: DrawableResource get() = Res.drawable.ic_diamond
     val Eraser: DrawableResource get() = Res.drawable.ic_eraser
     val ExpandMore: DrawableResource get() = Res.drawable.ic_expand_more
     val Fit: DrawableResource get() = Res.drawable.ic_fit
@@ -124,6 +145,16 @@ object SbIcons {
     val Warning: DrawableResource get() = Res.drawable.ic_warning
     val Wifi: DrawableResource get() = Res.drawable.ic_wifi
     val WifiOff: DrawableResource get() = Res.drawable.ic_wifi_off
+    /** The PIN keypad's delete-last-digit key. */
+    val Backspace: DrawableResource get() = Res.drawable.ic_backspace
+    /** Quiz tile. */
+    val Bolt: DrawableResource get() = Res.drawable.ic_bolt
+    /** Connect AI tile. */
+    val Sparkle: DrawableResource get() = Res.drawable.ic_sparkle
+    /** Theme block: Light, Dark and System (half-filled circle). */
+    val Sun: DrawableResource get() = Res.drawable.ic_sun
+    val Moon: DrawableResource get() = Res.drawable.ic_moon
+    val ThemeAuto: DrawableResource get() = Res.drawable.ic_theme_auto
 }
 
 @Composable

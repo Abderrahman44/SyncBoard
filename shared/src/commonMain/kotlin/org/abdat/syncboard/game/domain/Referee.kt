@@ -53,6 +53,7 @@ class Referee(
 
     private var roundStartTime: Long = 0L
     private var roundDeadline: Long = 0L
+    private var selectionDeadline: Long = 0L
     private var revealDeadline: Long = 0L
     private var drawerGraceDeadline: Long = 0L
     private var currentReveal: RevealInfo? = null
@@ -93,7 +94,7 @@ class Referee(
 
         val effects = mutableListOf<GameEffect>()
 
-        if (phase == GamePhase.Round && peer.id == currentDrawer) {
+        if ((phase == GamePhase.Round || phase == GamePhase.Choosing) && peer.id == currentDrawer) {
             drawerGraceDeadline = 0L
             val obj = currentObject
             if (obj != null) {
@@ -111,7 +112,7 @@ class Referee(
         val player = players[peerId] ?: return emptyList()
         player.online = false
 
-        if (phase == GamePhase.Round && peerId == currentDrawer) {
+        if ((phase == GamePhase.Round || phase == GamePhase.Choosing) && peerId == currentDrawer) {
             drawerGraceDeadline = now + limits.drawerGraceMillis
         }
 
@@ -125,6 +126,9 @@ class Referee(
         drawerPicker.remove(peerId)
         lastGuessTime.remove(peerId)
 
+        if (phase == GamePhase.Choosing && peerId == currentDrawer) {
+            return reassignDrawerOnTimeout(now)
+        }
         if (phase == GamePhase.Round && peerId == currentDrawer) {
             return endRound(RoundOutcome.DrawerLeft, guesser = null, points = 0, drawerPoints = 0, now = now)
         }
@@ -152,9 +156,29 @@ class Referee(
 
         val eligible = activePlayerIds()
         val drawer = drawerPicker.next(eligible, currentDrawer)
-        val obj = objectPool.next(deckObjects)
+        if (drawer == null) {
+            return finishToPodium(now)
+        }
 
-        if (drawer == null || obj == null) {
+        if (settings.customWords) {
+            phase = GamePhase.Choosing
+            currentDrawer = drawer
+            currentObject = null
+            selectionDeadline = now + limits.selectionDurationMillis
+            roundDeadline = 0L
+            revealDeadline = 0L
+            drawerGraceDeadline = 0L
+            currentReveal = null
+
+            return listOf(
+                GameEffect.ClearDrawing,
+                GameEffect.SetDrawer(drawer),
+                GameEffect.Broadcast(GameMessage.State(publicState(now))),
+            )
+        }
+
+        val obj = objectPool.next(deckObjects)
+        if (obj == null) {
             return finishToPodium(now)
         }
 
@@ -235,8 +259,66 @@ class Referee(
         return emptyList()
     }
 
-    /** Host skips the current round. */
+    /** Processes a custom word submission from the drawer (Choosing phase only). */
+    fun chooseWord(from: PeerId, text: String, now: Long): List<GameEffect> {
+        if (phase != GamePhase.Choosing) return emptyList()
+        if (from != currentDrawer) return emptyList()
+        val player = players[from] ?: return emptyList()
+        if (!player.online) return emptyList()
+
+        val clean = TextRules.singleLine(text, GameLimits.MAX_CUSTOM_WORD_LENGTH).getOrNull() ?: return emptyList()
+        if (clean.length < GameLimits.MIN_CUSTOM_WORD_LENGTH) return emptyList()
+
+        val obj = GameObject(name = clean, aliases = emptyList(), picture = null)
+        phase = GamePhase.Round
+        currentObject = obj
+        roundStartTime = now
+        val durationMillis = settings.seconds * 1000L
+        roundDeadline = now + durationMillis
+        selectionDeadline = 0L
+        drawerGraceDeadline = 0L
+        revealDeadline = 0L
+        currentReveal = null
+
+        val drawingEntry = FeedEntry(kind = FeedEntryKind.Drawing, peer = from)
+        addFeedEntry(drawingEntry)
+
+        return listOf(
+            GameEffect.ClearDrawing,
+            GameEffect.SetDrawer(from),
+            GameEffect.SendTo(from, GameMessage.Secret(round = round, name = obj.name, picture = obj.picture)),
+            GameEffect.Broadcast(GameMessage.State(publicState(now))),
+        )
+    }
+
+    private fun reassignDrawerOnTimeout(now: Long): List<GameEffect> {
+        val oldDrawer = currentDrawer
+        val eligible = activePlayerIds()
+        val newDrawer = drawerPicker.next(eligible, oldDrawer)
+
+        val skippedEntry = FeedEntry(kind = FeedEntryKind.DrawerSkipped, peer = oldDrawer)
+        addFeedEntry(skippedEntry)
+
+        if (newDrawer == null) {
+            return finishToPodium(now)
+        }
+
+        currentDrawer = newDrawer
+        selectionDeadline = now + limits.selectionDurationMillis
+        drawerGraceDeadline = 0L
+
+        return listOf(
+            GameEffect.ClearDrawing,
+            GameEffect.SetDrawer(newDrawer),
+            GameEffect.Broadcast(GameMessage.State(publicState(now))),
+        )
+    }
+
+    /** Host skips the current round or drawer choice. */
     fun skip(now: Long): List<GameEffect> {
+        if (phase == GamePhase.Choosing) {
+            return reassignDrawerOnTimeout(now)
+        }
         if (phase != GamePhase.Round) return emptyList()
         val skippedEntry = FeedEntry(kind = FeedEntryKind.Skipped)
         addFeedEntry(skippedEntry)
@@ -271,7 +353,14 @@ class Referee(
 
     /** Timer tick at [now]. */
     fun timeout(now: Long, deckObjects: List<GameObject>): List<GameEffect> {
-        if (phase == GamePhase.Round) {
+        if (phase == GamePhase.Choosing) {
+            if (drawerGraceDeadline > 0L && now >= drawerGraceDeadline) {
+                return reassignDrawerOnTimeout(now)
+            }
+            if (selectionDeadline > 0L && now >= selectionDeadline) {
+                return reassignDrawerOnTimeout(now)
+            }
+        } else if (phase == GamePhase.Round) {
             if (drawerGraceDeadline > 0L && now >= drawerGraceDeadline) {
                 val leftEntry = FeedEntry(kind = FeedEntryKind.DrawerLeft, peer = currentDrawer)
                 addFeedEntry(leftEntry)
@@ -292,6 +381,10 @@ class Referee(
 
     /** Returns timestamp of next deadline, or null if no timer is pending. */
     fun nextDeadline(): Long? = when (phase) {
+        GamePhase.Choosing -> {
+            if (drawerGraceDeadline > 0L) minOf(selectionDeadline, drawerGraceDeadline)
+            else selectionDeadline
+        }
         GamePhase.Round -> {
             if (drawerGraceDeadline > 0L) minOf(roundDeadline, drawerGraceDeadline)
             else roundDeadline
@@ -370,6 +463,16 @@ class Referee(
             GamePhase.Lobby -> PublicGameState(
                 phase = GamePhase.Lobby,
                 settings = settings.toWire(),
+                scores = scoreLines,
+                feed = feed.toList(),
+            )
+            GamePhase.Choosing -> PublicGameState(
+                phase = GamePhase.Choosing,
+                settings = settings.toWire(),
+                round = round,
+                remaining = (selectionDeadline - now).coerceAtLeast(0L),
+                drawer = currentDrawer,
+                hint = null,
                 scores = scoreLines,
                 feed = feed.toList(),
             )

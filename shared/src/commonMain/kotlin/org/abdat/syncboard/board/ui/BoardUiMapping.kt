@@ -32,8 +32,9 @@ internal val Tool.label: String
         Tool.Text -> "Text"
         Tool.Formula -> "Formula"
         Tool.Graph -> "Graph"
-        Tool.Media -> "Media"
+        Tool.Insert -> "Insert"
         Tool.Eraser -> "Eraser"
+        Tool.Laser -> "Laser"
     }
 
 /** Shapes shows the last-used shape, so repeating it takes one tap (design.md risks). */
@@ -45,8 +46,9 @@ internal fun Tool.icon(options: ToolOptions): DrawableResource = when (this) {
     Tool.Text -> SbIcons.Text
     Tool.Formula -> SbIcons.Formula
     Tool.Graph -> SbIcons.Graph
-    Tool.Media -> SbIcons.Image
+    Tool.Insert -> SbIcons.Add
     Tool.Eraser -> SbIcons.Eraser
+    Tool.Laser -> SbIcons.Laser
 }
 
 internal val ShapeKind.icon: DrawableResource
@@ -95,4 +97,15 @@ internal fun Peer.subtitle(): String = when {
     role == SessionRole.Host -> "Host"
     canDraw -> "Can draw"
     else -> "View only"
+}
+
+/**
+ * The view-only dock's sentence (board-chrome spec "View-only dock"): why this student can't draw.
+ * [hostName] names the host when known, so "Ms. Haddad turned drawing off" reads like a person did it.
+ */
+internal fun viewOnlyMessageOf(reason: ViewOnlyReason?, hostName: String?): String? = when (reason) {
+    null -> null
+    ViewOnlyReason.DrawingOff -> "${hostName ?: "The host"} turned drawing off"
+    ViewOnlyReason.SessionEnded -> "Session ended"
+    ViewOnlyReason.OutboxFull -> "Waiting to sync your edits"
 }

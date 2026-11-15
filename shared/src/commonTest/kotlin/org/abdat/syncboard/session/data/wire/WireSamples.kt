@@ -96,12 +96,12 @@ class WireSamples(seed: Int) {
 
     fun peer() = Peer(PeerId(id()), name(), pick(), random.nextBoolean(), random.nextInt(0, 64))
 
-    fun liveEvent(): LiveEvent =
-        if (random.nextBoolean()) {
-            LiveEvent.StrokeProgress(random.nextInt(), List(random.nextInt(0, 20)) { point() }, pick(), pick())
-        } else {
-            LiveEvent.Cursor(point())
-        }
+    fun liveEvent(): LiveEvent = when (random.nextInt(4)) {
+        0 -> LiveEvent.StrokeProgress(random.nextInt(), List(random.nextInt(0, 20)) { point() }, pick(), pick())
+        1 -> LiveEvent.Cursor(point())
+        2 -> LiveEvent.Viewport(point(), random.nextFloat() * 10f + 0.01f)
+        else -> LiveEvent.Laser(point(), random.nextBoolean())
+    }
 
     /** A message a student may send. */
     fun fromStudent(): SyncMessage = when (random.nextInt(4)) {
@@ -124,9 +124,11 @@ class WireSamples(seed: Int) {
         )
         4 -> SyncMessage.Presence(List(random.nextInt(0, 10)) { peer() })
         5 -> SyncMessage.Control(
-            when (random.nextInt(3)) {
+            when (random.nextInt(5)) {
                 0 -> ControlAction.Permission(random.nextBoolean())
-                1 -> ControlAction.Removed
+                1 -> ControlAction.Spotlight(random.nextBoolean())
+                2 -> ControlAction.Pointer(random.nextBoolean())
+                3 -> ControlAction.Removed
                 else -> ControlAction.Ended
             },
         )
@@ -143,5 +145,6 @@ class WireSamples(seed: Int) {
         seq = seq(),
         catchUp = catchUp,
         assetToken = "0123456789abcdef0123456789abcdef",
+        spotlight = random.nextBoolean(),
     )
 }

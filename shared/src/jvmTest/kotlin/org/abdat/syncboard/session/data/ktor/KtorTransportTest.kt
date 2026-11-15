@@ -48,8 +48,13 @@ class KtorTransportTest {
 
     private val raw = HttpClient(CIO) { install(WebSockets) }
 
-    private fun <T> loopback(preferredPort: Int = 0, pin: String? = null, block: suspend (LoopbackHarness) -> T): T = runBlocking {
-        val h = LoopbackHarness(preferredPort, pin = pin)
+    private fun <T> loopback(
+        preferredPort: Int = 0,
+        pin: String? = null,
+        limits: SessionLimits = SessionLimits(),
+        block: suspend (LoopbackHarness) -> T,
+    ): T = runBlocking {
+        val h = LoopbackHarness(preferredPort, limits = limits, pin = pin)
         try {
             withTimeout(60_000) {
                 h.startHost()
@@ -146,7 +151,7 @@ class KtorTransportTest {
         val connection = KtorClientTransport().connect(h.address, 5_000).getOrThrow()
         val texts = Channel<String>(Channel.UNLIMITED)
         val reader = h.scope.launch { connection.incoming.collect { (it as? RawFrame.Text)?.let { f -> texts.send(f.text) } } }
-        connection.send("""{"type":"hello","pv":2,"peerId":"raw","name":"Raw"}""")
+        connection.send("""{"type":"hello","pv":3,"peerId":"raw","name":"Raw"}""")
         while (!texts.receive().startsWith("""{"type":"welcome"""")) Unit
 
         val big = """{"type":"hb","pv":1,"pad":"${"a".repeat(3 shl 19)}"}"""
@@ -175,6 +180,40 @@ class KtorTransportTest {
         h.awaitUntil("the student receives the whole board") { h.converged() }
         assertEquals(160, h.students.single().board().items.size)
     }
+
+    @Test
+    fun `host and two students over loopback recover from a dropped viewport and a lost laser down=false`() =
+        loopback(limits = SessionLimits(livePreviewStaleMillis = 300, laserFadeMillis = 150)) { h ->
+            val a = h.addStudent("a")
+            val b = h.addStudent("b")
+            h.awaitUntil("both students join") {
+                a.session!!.status.value is ConnectionStatus.Live && b.session!!.status.value is ConnectionStatus.Live
+            }
+
+            // Host turns Follow me on; the first viewport is overwritten/dropped before the next tick, and the second arrives.
+            h.host.setSpotlight(true)
+            h.host.sendLive(org.abdat.syncboard.session.domain.LiveEvent.Viewport(Point(10f, 10f), 1.0f))
+            h.host.sendLive(org.abdat.syncboard.session.domain.LiveEvent.Viewport(Point(120f, 240f), 2.0f))
+            val expectedViewport = org.abdat.syncboard.session.domain.LiveEvent.Viewport(Point(120f, 240f), 2.0f)
+            h.awaitUntil("both students follow the latest host viewport") {
+                a.session!!.spotlight.value &&
+                    b.session!!.spotlight.value &&
+                    a.session.viewport.value == expectedViewport &&
+                    b.session.viewport.value == expectedViewport
+            }
+
+            // Host grants laser pointer permission to student a; student a sends down=true and its down=false is lost.
+            h.host.setCanPoint(a.peerId, true)
+            h.awaitUntil("student a receives canPoint") { a.session!!.canPoint.value }
+            a.session!!.sendLive(org.abdat.syncboard.session.domain.LiveEvent.Laser(Point(40f, 50f), down = true))
+            h.awaitUntil("student b and host see student a's laser") {
+                b.session!!.lasers.value.any { it.peerId == a.peerId && it.down } &&
+                    h.host.lasers.value.any { it.peerId == a.peerId && it.down }
+            }
+            h.awaitUntil("the silent laser with lost down=false expires after livePreviewStaleMillis") {
+                b.session!!.lasers.value.isEmpty() && h.host.lasers.value.isEmpty()
+            }
+        }
 
     @Test
     fun `connecting where nobody listens fails with HostUnreachable within the timeout`() = runBlocking {

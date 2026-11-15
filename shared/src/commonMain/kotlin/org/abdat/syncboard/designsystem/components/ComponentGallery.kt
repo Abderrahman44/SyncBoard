@@ -40,36 +40,29 @@ import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 @Composable
 fun ComponentGallery(modifier: Modifier = Modifier) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     val expanded = LocalLayoutMode.current == LayoutMode.Expanded
     Column(
-        modifier.background(colors.chrome).verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        modifier.background(colors.chrome).verticalScroll(rememberScrollState()).padding(spacing.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(spacing.sectionGap),
     ) {
-        Section("ToolButton · ToolPill · ToolRail") {
-            ToolPill {
-                ToolButton(SbIcons.Select, "Select", false, {})
-                ToolButton(SbIcons.Pen, "Pen", true, {}, hasOptions = true)
-                ToolButton(SbIcons.Shapes, "Shapes", false, {}, hasOptions = true)
-                ToolButton(SbIcons.Formula, "Formula", false, {})
-                ToolButton(SbIcons.Eraser, "Eraser", false, {}, enabled = false)
-                ToolDivider(vertical = true)
-                ToolButton(SbIcons.Undo, "Undo", false, {})
-            }
-            ToolRail {
+        Section("Block · rest, raised, pressed, dialog") {
+            BlockSamples()
+        }
+        Section("ToolButton") {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
                 ToolButton(SbIcons.Select, "Select", false, {}, shortcut = 'V', shortcutHint = expanded)
-                ToolButton(SbIcons.Hand, "Pan", false, {}, shortcut = 'H', shortcutHint = expanded)
                 ToolButton(SbIcons.Pen, "Pen", true, {}, hasOptions = true, shortcut = 'P', shortcutHint = expanded)
-                ToolDivider(vertical = false)
-                ToolButton(SbIcons.Redo, "Redo", false, {})
+                ToolButton(SbIcons.Eraser, "Eraser", false, {}, enabled = false)
             }
         }
         Section("ConnectionChip · StatusChip") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
                 ConnectionChip(ConnectionChipState.Live(4))
                 ConnectionChip(ConnectionChipState.Hosting(12))
                 ConnectionChip(ConnectionChipState.Reconnecting)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
                 ConnectionChip(ConnectionChipState.Offline)
                 ConnectionChip(ConnectionChipState.ViewOnly())
                 ConnectionChip(ConnectionChipState.LocalOnly)
@@ -93,7 +86,7 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
         }
         Section("Tool options") {
             FloatingSurface {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(spacing.md), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                     OptionLabel("Color")
                     ColorSwatchRow(
                         persistentListOf(colors.ink.black, colors.ink.red, colors.ink.blue, colors.ink.green, colors.ink.purple, colors.ink.amber),
@@ -117,43 +110,83 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
                 }
             }
         }
-        Section("Buttons") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SbButton("Start session", {})
-                SbButton("Join", {}, style = ButtonStyle.Tonal)
-                SbButton("Cancel", {}, style = ButtonStyle.Ghost)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SbButton("Retry", {}, style = ButtonStyle.Secondary, icon = SbIcons.Refresh)
-                SbButton("End session", {}, style = ButtonStyle.Danger, icon = SbIcons.Logout)
-            }
-            SbFab("Host", SbIcons.Broadcast, {})
+        Section("Buttons · every style, three sizes, disabled, loading") {
+            ButtonsPreviewContent()
+            SbIconButton(SbIcons.Add, "Add", {}, style = ButtonStyle.Primary)
         }
-        Section("SegmentedTabs · Inputs · Switch") {
-            SegmentedTabs(persistentListOf("Nearby · 3", "My boards · 5"), "Nearby · 3", {}, { it }, Modifier.fillMaxWidth(), fill = true)
-            SbTextField("Physics 2B", {})
-            SbTextField("x^^2", {}, mono = true, isError = true)
-            FieldError("Unexpected “^” at position 3")
-            SwitchRow("Students can draw", "You can change this per student later", checked = true, onCheckedChange = {})
+        Section("Tiles · incl. the French label") {
+            TilesPreviewContent()
         }
         Section("SessionCard · BoardCard") {
-            SessionCard("Physics 2B — Mr. Haddad", "Galaxy Tab S9 · 12 people", AvatarData("p", "GT", colors.presence(1)), SessionCardStatus.Idle, {})
-            SessionCard("Calculus study group", "Sara's Pixel 8 · 4 people", AvatarData("c", "SP", colors.presence(3)), SessionCardStatus.Connecting, {})
-            SessionCard("Chemistry lab", "Rami's laptop · 6 people", AvatarData("r", "RL", colors.presence(5)), SessionCardStatus.Failed, {})
+            val avatar = { key: String, label: String, slot: Int -> AvatarData(key, label, colors.presence(slot)) }
+            SessionCard("Physics 2B — Mr. Haddad", "Galaxy Tab S9 · 12 people", avatar("p", "GT", 1), SessionCardStatus.Idle, {})
+            SessionCard("Calculus study group", "Sara's Pixel 8 · 4 people", avatar("c", "SP", 3), SessionCardStatus.Locked, {})
+            SessionCard("Biology review", "Nora's iPad · 2 people", avatar("b", "NI", 2), SessionCardStatus.Joining, {})
+            SessionCard("Chemistry lab", "Rami's laptop · 6 people", avatar("r", "RL", 5), SessionCardStatus.Failed, {})
+            SessionCard("Old protocol", "Sam's phone · 3 people", avatar("o", "SP", 4), SessionCardStatus.Incompatible, {}, note = "Needs a newer SyncBoard")
             BoardCard("Kinematics lab", "Edited yesterday", live = true, onClick = {}, modifier = Modifier.width(200.dp)) {}
         }
-        Section("WarningBanner · EmptyState") {
-            WarningBanner("Offline — your edits are saved and will sync when reconnected", SbIcons.WifiOff)
+        Section("SbTopBar · BackBlock") {
+            TopBarPreviewContent()
+        }
+        Section("Fields · switch · stepper · segmented tabs (a filter, not navigation)") {
+            SegmentedTabs(persistentListOf("All · 8", "Live · 2"), "All · 8", {}, { it }, Modifier.fillMaxWidth(), fill = true)
+            SbTextField("Physics 2B", {}, label = "Session name")
+            SbTextField("x^2 + 1", {}, mono = true, label = "Equation")
+            SbTextField("x^^2", {}, mono = true, label = "Equation", error = "Unexpected “^” at position 3")
+            SwitchRow("Students can draw", "You can change this per student later", checked = true, onCheckedChange = {})
+            SwitchRow("View only", null, checked = false, onCheckedChange = {})
+            SbSwitch(checked = true, onCheckedChange = null, enabled = false)
+            SbStepper(value = 3, onValueChange = {}, range = 1..5, label = "Rounds")
+        }
+        Section("PaletteSwatch · theme picker options") {
+            PaletteSwatchPreviewContent()
+        }
+        Section("StatusChip · every tone") {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
+                StatusChip("Live 4", ChipTone.Live, dot = true)
+                StatusChip("PIN 4821", ChipTone.Pin)
+                StatusChip("Round 2 / 3", ChipTone.Dark)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap)) {
+                StatusChip("Neutral", ChipTone.Neutral)
+                StatusChip("Primary", ChipTone.Primary)
+                StatusChip("Success", ChipTone.Success, dot = true)
+                StatusChip("Warning", ChipTone.Warning, dot = true)
+                StatusChip("Error", ChipTone.Error, dot = true)
+                StatusChip("Info", ChipTone.Info)
+            }
+        }
+        Section("Avatars") {
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.md), verticalAlignment = Alignment.CenterVertically) {
+                Avatar("AH", colors.presence(0), size = 44.dp)
+                Avatar("ML", colors.presence(1), size = 32.dp)
+                Avatar("1", colors.presence(2), size = 44.dp, round = true)
+                Avatar("SB", colors.presence(3), size = 24.dp)
+            }
+        }
+        Section("SbToast · SbBanner · ConfirmDialog · SbBottomSheet") {
+            FeedbackPreviewContent()
+            SheetSample()
+        }
+        Section("EmptyState") {
             EmptyState(SbIcons.Wifi, "No sessions on this Wi-Fi yet", "Make sure both devices are on the same network.") {
                 SbButton("Host a session", {}, style = ButtonStyle.Tonal)
             }
+        }
+        Section("ToolDock · horizontal and vertical") {
+            ToolDockPreviewContent()
+        }
+        Section("PinKeypad · Podium · AnswerBlock") {
+            GamePreviewContent()
         }
     }
 }
 
 @Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.Start) {
+    val spacing = SyncBoardTheme.spacing
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.itemGap), horizontalAlignment = Alignment.Start) {
         Text(title, style = SyncBoardTheme.typography.titleSmall)
         content()
     }
@@ -161,8 +194,12 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 
 /** Forces a layout mode and theme, for previews and screenshot tests. Delegated to preview helper. */
 @Composable
-fun SyncBoardPreview(dark: Boolean, layoutMode: LayoutMode, content: @Composable () -> Unit) =
-    org.abdat.syncboard.designsystem.preview.SyncBoardPreview(dark = dark, layoutMode = layoutMode, content = content)
+fun SyncBoardPreview(
+    dark: Boolean,
+    layoutMode: LayoutMode,
+    colors: org.abdat.syncboard.designsystem.theme.SyncBoardColors? = null,
+    content: @Composable () -> Unit,
+) = org.abdat.syncboard.designsystem.preview.SyncBoardPreview(dark = dark, layoutMode = layoutMode, colors = colors, content = content)
 
 @Preview(widthDp = PreviewDims.MOBILE_WIDTH, heightDp = PreviewDims.GALLERY_HEIGHT)
 @Composable

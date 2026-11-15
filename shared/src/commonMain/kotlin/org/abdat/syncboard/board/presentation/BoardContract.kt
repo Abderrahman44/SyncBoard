@@ -1,7 +1,9 @@
 package org.abdat.syncboard.board.presentation
 
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import org.abdat.syncboard.board.application.EditContext
 import org.abdat.syncboard.board.application.MediaSource
@@ -23,26 +25,29 @@ import org.abdat.syncboard.session.domain.PresenceChange
 import org.abdat.syncboard.session.domain.SessionRole
 
 /**
- * The primary tools, in the one order shared by the phone pill and the desktop rail.
- * Pan exists only in Expanded layout: phones pan with two fingers.
+ * The primary tools, in the one order shared by the phone dock and the desktop dock.
+ * [compactDock] is false for tools the phone dock leaves out: Pan (phones pan with two fingers),
+ * Formula and Graph (in Insert) and Laser (in Pen options). See [dockSlotsOf].
  */
 enum class Tool(
     val shortcut: Char,
     val hasOptions: Boolean = false,
-    val expandedOnly: Boolean = false,
+    val compactDock: Boolean = true,
     val editsBoard: Boolean = true,
     /** A menu, not a mode: it opens its popover and leaves the active tool as it was. */
     val opensMenu: Boolean = false,
 ) {
     Select('V', editsBoard = false),
-    Pan('H', expandedOnly = true, editsBoard = false),
+    Pan('H', compactDock = false, editsBoard = false),
     Pen('P', hasOptions = true),
     Shapes('R', hasOptions = true),
     Text('T'),
-    Formula('F'),
-    Graph('G'),
-    Media('I', opensMenu = true),
-    Eraser('E', hasOptions = true);
+    Formula('F', compactDock = false),
+    Graph('G', compactDock = false),
+    /** The violet "+": opens the Insert sheet (board-chrome spec). */
+    Insert('I', opensMenu = true),
+    Eraser('E', hasOptions = true),
+    Laser('L', compactDock = false, editsBoard = false);
 
     companion object {
         val ordered: ImmutableList<Tool> = entries.toImmutableList()
@@ -53,8 +58,50 @@ enum class Tool(
 
 enum class StemTool { Formula, Graph }
 
-/** What the Media menu inserts; each opens its own native picker (media-items spec). */
-enum class MediaKind { Image, Sound }
+/** The media Insert can add; each opens its own native picker or the camera (media-items spec). */
+enum class MediaKind { Image, Sound, Photo }
+
+/** The six Insert tiles, in sheet order (board-chrome spec). */
+enum class InsertKind { Formula, Graph, Photo, Image, Sound, Frame }
+
+/** One button of the board's `ToolDock`. */
+sealed interface DockSlot {
+    data class ToolSlot(val tool: Tool) : DockSlot
+    data object Undo : DockSlot
+}
+
+/**
+ * The dock's buttons, in order (board-chrome spec "Dock contents per layout mode").
+ * Compact: Select, Pen, Shapes, Text, Insert, Eraser, Undo. Expanded: every tool, Laser only while
+ * the user may point, and no Undo (Undo and Redo have their own blocks there).
+ */
+fun dockSlotsOf(expanded: Boolean, toolbar: ToolbarState): List<DockSlot> {
+    val tools = Tool.ordered.filter { tool ->
+        (expanded || tool.compactDock) && (tool != Tool.Laser || toolbar.canPoint)
+    }.map { DockSlot.ToolSlot(it) }
+    return if (expanded) tools else tools + DockSlot.Undo
+}
+
+/** The five floating ink swatches: the first five inks, with [current] replacing the fifth when needed. */
+fun dockSwatchesOf(current: InkColor): List<InkColor> {
+    val first = InkColor.entries.take(DOCK_SWATCHES)
+    return if (current in first) first else first.take(DOCK_SWATCHES - 1) + current
+}
+
+private const val DOCK_SWATCHES = 5
+
+/** Frame's rectangle: 16:9, fitted inside 80% of [visible], centered (board-chrome spec "Frame insertion"). */
+fun frameBoundsOf(visible: Bounds): Bounds {
+    val maxW = visible.width * FRAME_FILL
+    val maxH = visible.height * FRAME_FILL
+    val w = minOf(maxW, maxH * FRAME_ASPECT)
+    val h = w / FRAME_ASPECT
+    val c = visible.center
+    return Bounds(c.x - w / 2f, c.y - h / 2f, c.x + w / 2f, c.y + h / 2f)
+}
+
+private const val FRAME_FILL = 0.8f
+private const val FRAME_ASPECT = 16f / 9f
 
 enum class BoardPanel { Participants }
 
@@ -64,8 +111,10 @@ data class ToolbarState(
     val canRedo: Boolean = false,
     /** False for a view-only student: only Select and Pan stay enabled. */
     val canEdit: Boolean = true,
+    /** True for the host in a session, and for a student when the host allows its laser pointer. */
+    val canPoint: Boolean = false,
 ) {
-    fun isEnabled(tool: Tool) = canEdit || !tool.editsBoard
+    fun isEnabled(tool: Tool) = if (tool == Tool.Laser) canPoint else (canEdit || !tool.editsBoard)
 }
 
 data class ToolOptions(
@@ -91,6 +140,14 @@ data class LiveStrokeUi(
     val width: StrokeWidth,
 )
 
+/** An active laser pointer and its fading trail, drawn above the live-ink layer (live-canvas spec). */
+data class LaserUi(
+    val peerId: PeerId,
+    val presenceSlot: Int,
+    val trail: List<Point>,
+    val down: Boolean,
+)
+
 /** Why a session board is read-only, shown on the "View only" chip. */
 enum class ViewOnlyReason { DrawingOff, SessionEnded, OutboxFull }
 
@@ -114,8 +171,8 @@ data class BoardUiState(
     val toolbar: ToolbarState = ToolbarState(),
     val options: ToolOptions = ToolOptions(),
     val isToolOptionsOpen: Boolean = false,
-    /** The Media tool's "Image / Sound" popover. */
-    val isMediaMenuOpen: Boolean = false,
+    /** The Insert sheet (Compact) or popover (Expanded). */
+    val isInsertOpen: Boolean = false,
     val selection: CanvasItem? = null,
     val panel: BoardPanel? = null,
     val stemTool: StemTool? = null,
@@ -135,10 +192,22 @@ data class BoardUiState(
     val isClearConfirmationOpen: Boolean = false,
     /** "Ada joined", "3 people left": separate from [notice] so it never hides one (presence-notices spec). */
     val presenceNotice: PresenceChange? = null,
+    /** Whether the host has Follow me turned on (spotlight spec). */
+    val spotlightOn: Boolean = false,
+    /** Student only: whether this board is actively following the host's viewport. */
+    val isFollowingHost: Boolean = false,
+    /** Student only: panned or zoomed away while Follow me is on; shows the "Follow host" chip. */
+    val isDetachedFromHost: Boolean = false,
+    /** Host only: students whose laser pointer is allowed. */
+    val pointerPeers: ImmutableSet<PeerId> = persistentSetOf(),
 ) {
     val canEdit: Boolean get() = toolbar.canEdit
     val editContext: EditContext get() = EditContext(boardId, canEdit)
     val isHost: Boolean get() = role == SessionRole.Host
+
+    /** The host's "Allow laser pointer" class switch: on when every connected student may point. */
+    val allStudentsCanPoint: Boolean get() = peers.filter { it.role == SessionRole.Student }
+        .let { students -> students.isNotEmpty() && students.all { it.id in pointerPeers } }
 }
 
 /** A short-lived message on the board. */
@@ -191,6 +260,12 @@ sealed interface ItemTransform {
 sealed interface BoardAction {
     data class SelectTool(val tool: Tool) : BoardAction
     data object DismissToolOptions : BoardAction
+
+    /** A tile of the Insert sheet; it closes Insert first. Media tiles also launch a picker in the UI. */
+    data class InsertChosen(val kind: InsertKind) : BoardAction
+
+    /** Insert → Frame: a rectangle around [visible], the visible board area in world units. */
+    data class InsertFrame(val visible: Bounds) : BoardAction
     data class SetPenKind(val kind: PenKind) : BoardAction
     data class SetInk(val ink: InkColor) : BoardAction
     data class SetStrokeWidth(val width: StrokeWidth) : BoardAction
@@ -262,6 +337,27 @@ sealed interface BoardAction {
 
     /** The world rectangle now on screen, for board tools (board-tools spec); not an edit. */
     data class ViewChanged(val visibleArea: Bounds) : BoardAction
+
+    /** The viewport center (world units) and zoom changed; shared by the host while Follow me is on. */
+    data class ViewportChanged(val center: Point, val zoom: Float) : BoardAction
+
+    /** The user panned or zoomed the board by hand; detaches a following student (spotlight spec). */
+    data object ViewportMovedByUser : BoardAction
+
+    /** Student only: taps the "Follow host" chip to rejoin Follow me. */
+    data object RejoinSpotlight : BoardAction
+
+    /** Host only: turns Follow me on or off for everyone in the session. */
+    data class SetSpotlight(val on: Boolean) : BoardAction
+
+    /** Host only: allows or blocks one student's laser pointer. */
+    data class SetPeerCanPoint(val peerId: PeerId, val canPoint: Boolean) : BoardAction
+
+    /** Host: the "Allow laser pointer" class switch, applied to every connected student. */
+    data class SetEveryoneCanPoint(val canPoint: Boolean) : BoardAction
+
+    /** The laser pointer moved or lifted at [point] in world units (spotlight spec). */
+    data class LaserMoved(val point: Point, val down: Boolean) : BoardAction
 
     /** System back / Esc: closes the innermost overlay first (design D7). */
     data object Back : BoardAction

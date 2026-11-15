@@ -154,22 +154,16 @@ class SqlDelightBoardRepositoryTest : BoardRepositoryContract() {
     }
 
     @Test
-    fun `demo boards are seeded once and deleted demos stay deleted`() = runTest {
-        val seeder = DemoSeeder(db, now = { 0L })
-        seeder.seedOnce()
-        val seeded = db.boardQueries.allByEditedAt().executeAsList().size
-        assertEquals(DemoContent.boards(0L).size, seeded)
-
-        repository().delete(BoardId("quadratics"))
-        seeder.seedOnce()
-        val ids = db.boardQueries.allByEditedAt().executeAsList().map { it.id }
-        assertEquals(seeded - 1, ids.size)
-        assertTrue("quadratics" !in ids)
-    }
-
-    @Test
     fun `every demo item survives storage`() = runTest {
-        DemoSeeder(db, now = { 0L }).seedOnce()
+        // Every item kind the demos use, written the way the store writes rows, then read back.
+        val mapper = ItemMapper()
+        DemoContent.boards(0L).forEach { board ->
+            db.boardQueries.insertIfAbsent(board.id.value, board.title.value, BOARD_SCHEMA_VERSION, board.editedAt, board.editedAt)
+            board.items.forEachIndexed { layer, item ->
+                val encoded = mapper.encode(item)
+                db.itemQueries.upsert(board.id.value, item.id.value, layer.toLong(), encoded.type, encoded.json)
+            }
+        }
         val repo = repository()
         DemoContent.boards(0L).forEach { demo -> assertEquals(demo.items, repo.items(demo.id), demo.id.value) }
         assertTrue(logs.isEmpty(), logs.toString())

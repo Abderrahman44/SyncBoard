@@ -107,7 +107,7 @@ internal fun GrapherContent(
     if (expanded) {
         Row(modifier.fillMaxSize()) {
             ExpressionList(state, onAction, Modifier.width(260.dp).fillMaxHeight())
-            Box(Modifier.width(1.dp).fillMaxHeight().background(SyncBoardTheme.colors.outline))
+            Box(Modifier.width(1.dp).fillMaxHeight().background(SyncBoardTheme.colors.outlineVariant))
             PlotWithControls(state, onAction, Modifier.weight(1f).fillMaxHeight())
         }
     } else {
@@ -122,13 +122,14 @@ internal fun GrapherContent(
 @Composable
 private fun PlotWithControls(state: GrapherUiState, onAction: (GrapherAction) -> Unit, modifier: Modifier) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     val curves = remember(state.rows, colors) {
         state.rows.mapNotNull { row -> row.expression?.let { PlotCurve(it, colors.ink[row.ink]) } }.toImmutableList()
     }
     Box(modifier) {
         FunctionPlot(state.viewport, curves, Modifier.fillMaxSize())
-        FloatingSurface(Modifier.align(Alignment.TopEnd).padding(10.dp), shape = SyncBoardTheme.shapes.md) {
-            Column(Modifier.padding(2.dp)) {
+        FloatingSurface(Modifier.align(Alignment.TopEnd).padding(spacing.sm), shape = SyncBoardTheme.shapes.md) {
+            Column(Modifier.padding(spacing.xxs)) {
                 SbIconButton(SbIcons.Add, "Zoom in", { onAction(GrapherAction.ZoomIn) }, size = 36.dp)
                 SbIconButton(SbIcons.Remove, "Zoom out", { onAction(GrapherAction.ZoomOut) }, size = 36.dp)
                 SbIconButton(SbIcons.Fit, "Reset view", { onAction(GrapherAction.ResetView) }, size = 36.dp)
@@ -140,9 +141,10 @@ private fun PlotWithControls(state: GrapherUiState, onAction: (GrapherAction) ->
 @Composable
 private fun ExpressionList(state: GrapherUiState, onAction: (GrapherAction) -> Unit, modifier: Modifier) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier.verticalScroll(rememberScrollState()).padding(spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         state.rows.forEach { row -> ExpressionRow(row, onAction) }
         if (state.canAddRow) {
@@ -150,8 +152,8 @@ private fun ExpressionList(state: GrapherUiState, onAction: (GrapherAction) -> U
                 Modifier
                     .clip(SyncBoardTheme.shapes.md)
                     .clickable(role = Role.Button) { onAction(GrapherAction.AddRow) }
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = spacing.sm, vertical = spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SbIcon(SbIcons.Add, null, tint = colors.primary, size = 18.dp)
@@ -169,8 +171,9 @@ private fun ExpressionList(state: GrapherUiState, onAction: (GrapherAction) -> U
 @Composable
 private fun ExpressionRow(row: ExpressionRowUi, onAction: (GrapherAction) -> Unit) {
     val colors = SyncBoardTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val spacing = SyncBoardTheme.spacing
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap), verticalAlignment = Alignment.CenterVertically) {
             ColorDot(colors.ink[row.ink])
             SbTextField(
                 value = row.source,
@@ -182,7 +185,7 @@ private fun ExpressionRow(row: ExpressionRowUi, onAction: (GrapherAction) -> Uni
             )
             SbIconButton(SbIcons.Close, "Remove", { onAction(GrapherAction.RemoveRow(row.id)) }, size = 32.dp, tint = colors.onSurfaceMuted)
         }
-        row.error?.let { FieldError(it, Modifier.padding(start = 18.dp)) }
+        row.error?.let { FieldError(it, Modifier.padding(start = spacing.lg)) }
     }
 }
 

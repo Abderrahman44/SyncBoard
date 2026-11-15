@@ -11,6 +11,8 @@ dependencies {
 
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutinesSwing)
+    // painterResource for the window icon (SbIcons.AppTile, app-branding spec).
+    implementation(libs.compose.components.resources)
 
     implementation(libs.compose.uiToolingPreview)
 }
@@ -20,9 +22,19 @@ compose.desktop {
         mainClass = "org.abdat.syncboard.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "org.abdat.syncboard"
-            packageVersion = "1.0.0"
+            packageVersion = providers.gradleProperty("syncboard.version").get()
+
+            // C2 app icon, exported by branding/export.py (app-branding spec).
+            windows.iconFile.set(project.file("icons/syncboard.ico"))
+            linux.iconFile.set(project.file("icons/syncboard.png"))
+            macOS.iconFile.set(project.file("icons/syncboard.icns"))
+
+            // resources/common/ ships in the package; the JVM shows splash.png before any Kotlin
+            // runs and closes it when the first window appears (packaged builds only).
+            appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
         }
+        jvmArgs += listOf("-splash:\$APPDIR/resources/splash.png")
     }
 }

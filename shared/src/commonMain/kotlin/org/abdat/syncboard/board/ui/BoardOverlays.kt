@@ -19,17 +19,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +39,8 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import org.abdat.syncboard.board.domain.CanvasItem
@@ -55,20 +56,15 @@ import org.abdat.syncboard.designsystem.components.ChipTone
 import org.abdat.syncboard.designsystem.components.ColorSwatchRow
 import org.abdat.syncboard.board.domain.TextItem
 import org.abdat.syncboard.designsystem.components.ContextActionBar
-import org.abdat.syncboard.designsystem.components.FloatingSurface
-import org.abdat.syncboard.designsystem.components.OptionLabel
-import org.abdat.syncboard.designsystem.components.PersonRow
 import org.abdat.syncboard.designsystem.components.PopupPlacement
 import org.abdat.syncboard.designsystem.components.SbBottomSheet
 import org.abdat.syncboard.designsystem.components.SbButton
 import org.abdat.syncboard.designsystem.components.SbIconButton
-import org.abdat.syncboard.designsystem.components.SbSwitch
 import org.abdat.syncboard.designsystem.components.SelectionGizmo
 import org.abdat.syncboard.designsystem.components.StatusChip
 import org.abdat.syncboard.designsystem.components.SwitchRow
 import org.abdat.syncboard.designsystem.icons.SbIcon
 import org.abdat.syncboard.designsystem.icons.SbIcons
-import org.abdat.syncboard.designsystem.theme.Elevation
 import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 import org.abdat.syncboard.kernel.InkColor
 import org.abdat.syncboard.session.domain.SessionRole
@@ -86,8 +82,34 @@ import org.abdat.syncboard.session.domain.ConnectionStatus
 import org.abdat.syncboard.session.domain.DisplayName
 import org.abdat.syncboard.session.domain.Peer
 import org.abdat.syncboard.session.domain.PresenceChange
+import syncboard.shared.generated.resources.join_info_firewall_hint
+import syncboard.shared.generated.resources.Res
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.DrawableResource
+import org.abdat.syncboard.designsystem.theme.block
+import org.abdat.syncboard.designsystem.theme.DialogShadow
+import org.abdat.syncboard.designsystem.theme.BlockOutline
+import org.abdat.syncboard.designsystem.components.blockPointerInput
+import org.abdat.syncboard.designsystem.components.ConfirmDialog
+import org.abdat.syncboard.designsystem.components.ButtonSize
+import org.abdat.syncboard.designsystem.components.Avatar
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 
-/** Gizmo + ContextActionBar for the selected item. Screen positions come from the viewport. */
+/** Gizmo and the ink action bar for the selected item. Screen positions come from the viewport. */
 @Composable
 internal fun SelectionOverlay(
     selection: CanvasItem?,
@@ -95,6 +117,7 @@ internal fun SelectionOverlay(
     pointerKind: PointerKind,
     canEdit: Boolean,
     safeTop: Float,
+    safeBottomInset: Float,
     onAction: (BoardAction) -> Unit,
 ) {
     if (selection == null) return
@@ -111,15 +134,33 @@ internal fun SelectionOverlay(
         onTransformEnd = { onAction(BoardAction.TransformFinished) },
     )
     if (canEdit) {
-        ContextActionBar(bounds, safeTop) {
+        ContextActionBar(bounds, safeTop, safeBottomInset = safeBottomInset) {
             InkPickerButton(current.ink) { onAction(BoardAction.SetSelectionInk(it)) }
             BarSeparator()
-            if (current is TextItem) {
-                SbIconButton(SbIcons.Text, "Edit text", { onAction(BoardAction.EditSelectedText) }, size = 36.dp)
-            }
-            SbIconButton(SbIcons.Copy, "Duplicate", { onAction(BoardAction.DuplicateSelection) }, size = 36.dp)
-            SbIconButton(SbIcons.Delete, "Delete", { onAction(BoardAction.DeleteSelection) }, size = 36.dp, tint = SyncBoardTheme.colors.error)
+            if (current is TextItem) BarAction(SbIcons.Pen, "Edit") { onAction(BoardAction.EditSelectedText) }
+            BarAction(SbIcons.Copy, "Duplicate") { onAction(BoardAction.DuplicateSelection) }
+            BarAction(SbIcons.Front, "Front") { onAction(BoardAction.ReorderSelection(toFront = true)) }
+            SbIconButton(SbIcons.Delete, "Delete", { onAction(BoardAction.DeleteSelection) }, size = 40.dp, tint = SyncBoardTheme.colors.accentLive)
         }
+    }
+}
+
+/** A labelled action on the ink bar: icon and word, 44dp tall. */
+@Composable
+private fun BarAction(icon: DrawableResource, label: String, onClick: () -> Unit) {
+    val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    Row(
+        Modifier
+            .clip(SyncBoardTheme.shapes.md)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 44.dp)
+            .padding(horizontal = spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(spacing.xs + 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SbIcon(icon, null, tint = colors.onInverseSurface, size = 20.dp)
+        Text(label, style = SyncBoardTheme.typography.label, color = colors.onInverseSurface, maxLines = 1)
     }
 }
 
@@ -127,69 +168,110 @@ internal fun SelectionOverlay(
 private fun InkPickerButton(ink: InkColor, onPick: (InkColor) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     Box {
-        SbIconButton(SbIcons.Palette, "Color", { open = !open }, size = 36.dp, tint = colors.ink[ink])
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(SyncBoardTheme.shapes.md)
+                .clickable(role = Role.Button, onClickLabel = "Color") { open = !open }
+                .semantics { contentDescription = "Color" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(22.dp).clip(CircleShape).background(colors.ink[ink]).border(2.dp, colors.onInverseSurface, CircleShape))
+        }
         if (open) {
             AnchoredPopup(PopupPlacement.Above, onDismissRequest = { open = false }) {
-                FloatingSurface(level = Elevation.Overlay) {
-                    ColorSwatchRow(colors.inkSwatches(), InkLabels, ink.ordinal, { onPick(InkColor.entries[it]); open = false }, Modifier.padding(10.dp))
+                Box(Modifier.block(SyncBoardTheme.shapes.lg, fill = colors.surface).padding(spacing.sm)) {
+                    ColorSwatchRow(colors.inkSwatches(), InkLabels, ink.ordinal, { onPick(InkColor.entries[it]); open = false })
                 }
             }
         }
     }
 }
 
-/** Right-click menu on an item (desktop, or a mouse on a tablet). */
+/** Right-click menu on an item (desktop, or a mouse on a tablet): the bar's actions plus Send to back. */
 @Composable
 internal fun ItemContextMenu(at: Offset?, visible: Boolean, onDismiss: () -> Unit, onAction: (BoardAction) -> Unit) {
     if (at == null || !visible) return
     // The menu anchors to this box, so the box itself moves to the click point.
     Box(Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }.size(1.dp)) {
-        DropdownMenu(expanded = true, onDismissRequest = onDismiss, containerColor = SyncBoardTheme.colors.surface) {
+        BlocksMenu(expanded = true, onDismiss = onDismiss) {
             MenuItem("Duplicate", "Ctrl+D") { onAction(BoardAction.DuplicateSelection); onDismiss() }
             MenuItem("Bring to front", null) { onAction(BoardAction.ReorderSelection(toFront = true)); onDismiss() }
             MenuItem("Send to back", null) { onAction(BoardAction.ReorderSelection(toFront = false)); onDismiss() }
-            MenuItem("Delete", "Del") { onAction(BoardAction.DeleteSelection); onDismiss() }
+            MenuItem("Delete", "Del", danger = true) { onAction(BoardAction.DeleteSelection); onDismiss() }
         }
     }
 }
 
+/** A dropdown in Blocks style: surface fill, ink outline, no soft shadow. */
 @Composable
-private fun MenuItem(text: String, shortcut: String?, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(text, style = SyncBoardTheme.typography.body) },
-        onClick = onClick,
-        trailingIcon = shortcut?.let { { Text(it, style = SyncBoardTheme.typography.caption, color = SyncBoardTheme.colors.onSurfaceMuted) } },
+private fun BlocksMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val colors = SyncBoardTheme.colors
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        shape = SyncBoardTheme.shapes.md,
+        containerColor = colors.surface,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = BorderStroke(BlockOutline, colors.outline),
+        content = content,
     )
 }
 
-/** Participants: a bottom sheet on phones, a 320dp right panel over the board on desktop. */
+@Composable
+private fun MenuItem(text: String, shortcut: String?, danger: Boolean = false, onClick: () -> Unit) {
+    val colors = SyncBoardTheme.colors
+    DropdownMenuItem(
+        text = { Text(text, style = SyncBoardTheme.typography.body, color = if (danger) colors.error else colors.onSurface) },
+        onClick = onClick,
+        trailingIcon = shortcut?.let { { Text(it, style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted) } },
+    )
+}
+
+/** People (screen 13): a tall sheet on phones, a 360dp right side panel on desktop. */
 @Composable
 internal fun ParticipantsSheet(state: BoardUiState, onCopy: (String) -> Unit, onAction: (BoardAction) -> Unit) {
+    val spacing = SyncBoardTheme.spacing
     SbBottomSheet(onDismiss = { onAction(BoardAction.ClosePanel) }) {
-        ParticipantsContent(state, onCopy, onAction, Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp).navigationBarsPadding())
+        Column(Modifier.padding(horizontal = spacing.sheetHorizontal).padding(bottom = spacing.lg).navigationBarsPadding()) {
+            PeopleHeader(state, onAction)
+            ParticipantsContent(state, onCopy, onAction)
+        }
     }
 }
 
 @Composable
 internal fun ParticipantsPanel(state: BoardUiState, onCopy: (String) -> Unit, onAction: (BoardAction) -> Unit) {
+    val spacing = SyncBoardTheme.spacing
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        FloatingSurface(
-            Modifier.align(Alignment.TopEnd).padding(top = 76.dp, end = 16.dp, bottom = 16.dp).width(PANEL_WIDTH).fillMaxHeight(),
-            level = Elevation.Overlay,
+        Column(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = spacing.chromeInset + 56.dp, end = spacing.chromeInset, bottom = spacing.chromeInset)
+                .width(PANEL_WIDTH)
+                .fillMaxHeight()
+                .block(SyncBoardTheme.shapes.xl, fill = SyncBoardTheme.colors.chrome, shadow = DialogShadow)
+                .blockPointerInput()
+                .padding(spacing.cardPadding),
         ) {
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Session", style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    SbIconButton(SbIcons.Close, "Close", { onAction(BoardAction.ClosePanel) }, size = 36.dp)
-                }
-                ParticipantsContent(state, onCopy, onAction, Modifier.weight(1f))
-            }
+            PeopleHeader(state, onAction)
+            ParticipantsContent(state, onCopy, onAction, Modifier.weight(1f))
         }
     }
 }
 
-internal val PANEL_WIDTH = 320.dp
+internal val PANEL_WIDTH = 360.dp
+
+@Composable
+private fun PeopleHeader(state: BoardUiState, onAction: (BoardAction) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(bottom = SyncBoardTheme.spacing.md), verticalAlignment = Alignment.CenterVertically) {
+        Text("People · ${state.peers.size}", style = SyncBoardTheme.typography.title, modifier = Modifier.weight(1f))
+        SbIconButton(SbIcons.Close, "Close", { onAction(BoardAction.ClosePanel) }, style = ButtonStyle.Secondary)
+    }
+}
 
 @Composable
 private fun ParticipantsContent(
@@ -198,76 +280,32 @@ private fun ParticipantsContent(
     onAction: (BoardAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = SyncBoardTheme.colors
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Everything but the actions scrolls together, so the join info never squeezes the list.
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(state.title, style = SyncBoardTheme.typography.bodySmall, color = colors.onSurfaceMuted)
-            state.joinLink?.let { JoinQrCode(it, state.title, state.showFirewallHint) }
-            state.sessionAddress?.let { address ->
-                Row(
-                    Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    SbIcon(SbIcons.Wifi, null, tint = colors.onSurfaceMuted, size = 18.dp)
-                    Column(Modifier.weight(1f)) {
-                        if (address.host == HostAddress.LOOPBACK) {
-                            Text("No network found", style = SyncBoardTheme.typography.label)
-                            Text("Connect to Wi-Fi so others can join.", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
-                        } else {
-                            Text("Address for manual join", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
-                            Text(address.toString(), style = SyncBoardTheme.typography.mono)
-                            if (state.otherAddresses.isNotEmpty()) {
-                                Text(
-                                    "If that fails: " + state.otherAddresses.joinToString(", "),
-                                    style = SyncBoardTheme.typography.caption,
-                                    color = colors.onSurfaceMuted,
-                                )
-                            }
-                        }
-                    }
-                    if (address.host != HostAddress.LOOPBACK) {
-                        SbIconButton(SbIcons.Copy, "Copy address", { onCopy(address.toString()) }, size = 36.dp)
-                    }
-                }
-            }
-            if (state.isHost) state.sessionPin?.let { pin -> SessionPinRow(pin) }
+    val spacing = SyncBoardTheme.spacing
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
+        // Everything but the actions scrolls together, so the invite block never squeezes the list.
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(spacing.itemGap)) {
+            if (state.isHost) InviteBlock(state, onCopy)
             if (state.isHost) {
                 SwitchRow(
                     "Students can draw",
-                    "Everyone now, and anyone who joins later",
+                    null,
                     state.studentsCanDraw,
                     { onAction(BoardAction.SetEveryoneCanDraw(it)) },
                 )
+                SwitchRow(
+                    "Allow laser pointer",
+                    null,
+                    state.allStudentsCanPoint,
+                    { onAction(BoardAction.SetEveryoneCanPoint(it)) },
+                )
+                SwitchRow(
+                    "Follow me",
+                    "Everyone sees your view as you pan and zoom",
+                    state.spotlightOn,
+                    { onAction(BoardAction.SetSpotlight(it)) },
+                )
             }
-            OptionLabel("Participants · ${state.peers.size}")
-            Column {
-                state.peers.forEach { peer ->
-                    val moderated = state.isHost && peer.role == SessionRole.Student
-                    var menuOpen by remember(peer.id) { mutableStateOf(false) }
-                    PersonRow(
-                        avatar = peer.avatar(colors),
-                        name = if (peer.isLocal) "${peer.name.value} (you)" else peer.name.value,
-                        subtitle = peer.subtitle(),
-                        // A right-click on a student's row opens the same menu as its overflow button.
-                        modifier = if (moderated) Modifier.onSecondaryClick { menuOpen = true } else Modifier,
-                    ) {
-                        when {
-                            peer.role == SessionRole.Host -> StatusChip("Host", ChipTone.Info)
-                            moderated -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                SbSwitch(peer.canDraw, { onAction(BoardAction.SetPeerCanDraw(peer.id, it)) })
-                                Box {
-                                    SbIconButton(SbIcons.More, "More for ${peer.name.value}", { menuOpen = true }, size = 36.dp)
-                                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = colors.surface) {
-                                        MenuItem("Remove…", null) { menuOpen = false; onAction(BoardAction.RequestRemovePeer(peer.id)) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            state.peers.forEach { peer -> PeerBlock(peer, state, onAction) }
         }
         if (state.isHost) {
             SbButton("Clear board…", { onAction(BoardAction.RequestClearBoard) }, Modifier.fillMaxWidth(), style = ButtonStyle.Secondary, icon = SbIcons.Delete)
@@ -279,23 +317,119 @@ private fun ParticipantsContent(
             { onAction(BoardAction.RequestLeave) },
             Modifier.fillMaxWidth(),
             style = ButtonStyle.Danger,
-            icon = SbIcons.Logout,
+            size = ButtonSize.Large,
         )
     }
 }
 
-/** The session PIN, for the host to say aloud or project; never in the QR code (session-pin spec). */
+/**
+ * Invite students (screen 13): the join QR, the address for manual join, the PIN when there is
+ * one (never in the QR, session-pin spec), and a copy block. Falls back to "No network found".
+ */
 @Composable
-private fun SessionPinRow(pin: String) {
+private fun InviteBlock(state: BoardUiState, onCopy: (String) -> Unit) {
     val colors = SyncBoardTheme.colors
-    Row(
-        Modifier.fillMaxWidth().clip(SyncBoardTheme.shapes.md).background(colors.surfaceVariant).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    val spacing = SyncBoardTheme.spacing
+    val address = state.sessionAddress
+    val noNetwork = address == null || address.host == HostAddress.LOOPBACK
+    Column(
+        Modifier.fillMaxWidth().block(SyncBoardTheme.shapes.xl, fill = colors.surface).padding(spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
-        SbIcon(SbIcons.Lock, null, tint = colors.onSurfaceMuted, size = 18.dp)
-        Text("PIN", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
-        Text(pin, style = SyncBoardTheme.typography.mono.copy(fontSize = SyncBoardTheme.typography.title.fontSize))
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing.md), verticalAlignment = Alignment.CenterVertically) {
+            state.joinLink?.let { JoinQrImage(it, state.title, size = 84.dp) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+                Text("Invite students", style = SyncBoardTheme.typography.titleSmall)
+                if (noNetwork) {
+                    Text("No network found", style = SyncBoardTheme.typography.label)
+                    Text("Connect to Wi-Fi so others can join.", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
+                } else {
+                    Text(address.toString(), style = SyncBoardTheme.typography.mono.copy(fontSize = 13.sp), maxLines = 1, softWrap = false)
+                }
+                state.sessionPin?.let { pin ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs), verticalAlignment = Alignment.Bottom) {
+                        Text("PIN", style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
+                        Text(pin, style = SyncBoardTheme.typography.mono.copy(fontSize = SyncBoardTheme.typography.title.fontSize))
+                    }
+                }
+            }
+            if (!noNetwork) {
+                SbIconButton(SbIcons.Copy, "Copy address", { onCopy(address.toString()) }, style = ButtonStyle.Secondary)
+            }
+        }
+        if (!noNetwork && state.otherAddresses.isNotEmpty()) {
+            Text("If that fails: " + state.otherAddresses.joinToString(", "), style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted)
+        }
+        if (state.showFirewallHint) {
+            Text(stringResource(Res.string.join_info_firewall_hint), style = SyncBoardTheme.typography.bodySmall, color = colors.warning)
+        }
+    }
+}
+
+/**
+ * One person as a block: avatar, name, and a Host chip, or for the host looking at a student,
+ * Remove and a "⋯" menu with per-student drawing and laser (also on right-click).
+ */
+@Composable
+private fun PeerBlock(peer: Peer, state: BoardUiState, onAction: (BoardAction) -> Unit) {
+    val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    val moderated = state.isHost && peer.role == SessionRole.Student
+    var menuOpen by remember(peer.id) { mutableStateOf(false) }
+    val avatar = peer.avatar(colors)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .block(SyncBoardTheme.shapes.lg, fill = colors.surface)
+            .then(if (moderated) Modifier.onSecondaryClick { menuOpen = true } else Modifier)
+            .heightIn(min = 60.dp)
+            .padding(start = spacing.md, end = spacing.xs, top = spacing.xs, bottom = spacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(avatar.label, avatar.color, size = 36.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (peer.isLocal) "You" else peer.name.value,
+                style = SyncBoardTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (peer.role == SessionRole.Student) {
+                Text(peer.subtitle(), style = SyncBoardTheme.typography.caption, color = colors.onSurfaceMuted, maxLines = 1)
+            }
+        }
+        when {
+            peer.role == SessionRole.Host -> StatusChip("Host", ChipTone.Pin)
+            moderated -> {
+                Text(
+                    "Remove",
+                    style = SyncBoardTheme.typography.label,
+                    color = colors.error,
+                    modifier = Modifier
+                        .clip(SyncBoardTheme.shapes.sm)
+                        .clickable(role = Role.Button, onClickLabel = "Remove ${peer.name.value}") { onAction(BoardAction.RequestRemovePeer(peer.id)) }
+                        .heightIn(min = 44.dp)
+                        .wrapContentHeight()
+                        .padding(horizontal = spacing.sm),
+                )
+                Box {
+                    SbIconButton(SbIcons.More, "More for ${peer.name.value}", { menuOpen = true }, size = 40.dp)
+                    BlocksMenu(expanded = menuOpen, onDismiss = { menuOpen = false }) {
+                        MenuItem(if (peer.canDraw) "Can't draw" else "Can draw", null) {
+                            menuOpen = false
+                            onAction(BoardAction.SetPeerCanDraw(peer.id, !peer.canDraw))
+                        }
+                        val canPoint = peer.id in state.pointerPeers
+                        MenuItem(if (canPoint) "Disable laser pointer" else "Allow laser pointer", null) {
+                            menuOpen = false
+                            onAction(BoardAction.SetPeerCanPoint(peer.id, !canPoint))
+                        }
+                        MenuItem("Remove…", null, danger = true) { menuOpen = false; onAction(BoardAction.RequestRemovePeer(peer.id)) }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -309,41 +443,57 @@ private fun Modifier.onSecondaryClick(onClick: () -> Unit): Modifier = pointerIn
     }
 }
 
-/** The host ends the session for everyone; a student only leaves, and may keep a copy first. */
+/** The host ends the session for everyone (screen 16); a student only leaves, and may keep a copy first. */
 @Composable
-internal fun LeaveSessionDialog(isHost: Boolean, onAction: (BoardAction) -> Unit) {
+internal fun LeaveSessionDialog(isHost: Boolean, people: Int, onAction: (BoardAction) -> Unit) {
     if (isHost) {
         ConfirmDialog(
-            title = "End session?",
-            body = "Everyone will be disconnected and keeps a view-only copy. The board stays saved on this device.",
-            confirm = "End session",
+            title = "End the session for everyone?",
+            body = "All $people people are disconnected and keep a view-only copy. " +
+                "The board stays saved on this device, and you can host it again later.",
+            confirmLabel = "End session",
             onConfirm = { onAction(BoardAction.ConfirmLeave) },
-            onCancel = { onAction(BoardAction.CancelLeave) },
+            onDismiss = { onAction(BoardAction.CancelLeave) },
+            danger = true,
+            icon = SbIcons.Warning,
+            cancelLabel = "Keep going",
         )
     } else {
         StudentLeaveDialog(onAction)
     }
 }
 
+/** Three choices, so it is its own block dialog rather than a [ConfirmDialog]. */
 @Composable
 private fun StudentLeaveDialog(onAction: (BoardAction) -> Unit) {
     val colors = SyncBoardTheme.colors
-    AlertDialog(
-        onDismissRequest = { onAction(BoardAction.CancelLeave) },
-        title = { Text("Leave session?", style = SyncBoardTheme.typography.title) },
-        text = { Text("The board closes on this device.", style = SyncBoardTheme.typography.body) },
-        confirmButton = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SbButton("Save a copy and leave", { onAction(BoardAction.SaveCopyAndLeave) }, icon = SbIcons.Folder)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SbButton("Cancel", { onAction(BoardAction.CancelLeave) }, style = ButtonStyle.Ghost)
-                    SbButton("Leave", { onAction(BoardAction.ConfirmLeave) }, style = ButtonStyle.Danger)
-                }
+    val spacing = SyncBoardTheme.spacing
+    Dialog(onDismissRequest = { onAction(BoardAction.CancelLeave) }) {
+        Column(
+            Modifier
+                .widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .block(SyncBoardTheme.shapes.xl, shadow = DialogShadow, fill = colors.chrome)
+                .padding(spacing.dialogPadding),
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            Box(
+                Modifier.size(48.dp).block(SyncBoardTheme.shapes.md, fill = colors.accentLive),
+                contentAlignment = Alignment.Center,
+            ) { SbIcon(SbIcons.Logout, null, tint = colors.onAccent, size = 26.dp) }
+            Text("Leave session?", style = SyncBoardTheme.typography.title)
+            Text("The board closes on this device.", style = SyncBoardTheme.typography.body, color = colors.onSurfaceMuted)
+            SbButton("Save a copy and leave", { onAction(BoardAction.SaveCopyAndLeave) }, Modifier.fillMaxWidth(), icon = SbIcons.Folder)
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.blockGap, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(spacing.blockGap),
+            ) {
+                SbButton("Cancel", { onAction(BoardAction.CancelLeave) }, style = ButtonStyle.Secondary)
+                SbButton("Leave", { onAction(BoardAction.ConfirmLeave) }, style = ButtonStyle.Danger)
             }
-        },
-        containerColor = colors.surface,
-        shape = SyncBoardTheme.shapes.xl,
-    )
+        }
+    }
 }
 
 /** "Remove Ada?": she is disconnected and can't come back to this session (session-moderation spec). */
@@ -351,48 +501,29 @@ private fun StudentLeaveDialog(onAction: (BoardAction) -> Unit) {
 internal fun RemovePeerDialog(peer: Peer, onAction: (BoardAction) -> Unit) = ConfirmDialog(
     title = "Remove ${peer.name.value}?",
     body = "They can't rejoin this session.",
-    confirm = "Remove",
+    confirmLabel = "Remove",
     onConfirm = { onAction(BoardAction.ConfirmRemovePeer) },
-    onCancel = { onAction(BoardAction.CancelRemovePeer) },
+    onDismiss = { onAction(BoardAction.CancelRemovePeer) },
+    danger = true,
+    icon = SbIcons.Warning,
 )
 
 @Composable
 internal fun ClearBoardDialog(onAction: (BoardAction) -> Unit) = ConfirmDialog(
     title = "Clear the board for everyone?",
     body = "Every item disappears from every device. You can undo this.",
-    confirm = "Clear board",
+    confirmLabel = "Clear board",
     onConfirm = { onAction(BoardAction.ConfirmClearBoard) },
-    onCancel = { onAction(BoardAction.CancelClearBoard) },
+    onDismiss = { onAction(BoardAction.CancelClearBoard) },
+    danger = true,
+    icon = SbIcons.Warning,
 )
 
-@Composable
-private fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text(title, style = SyncBoardTheme.typography.title) },
-        text = { Text(body, style = SyncBoardTheme.typography.body) },
-        confirmButton = { SbButton(confirm, onConfirm, style = ButtonStyle.Danger) },
-        dismissButton = { SbButton("Cancel", onCancel, style = ButtonStyle.Ghost) },
-        containerColor = SyncBoardTheme.colors.surface,
-        shape = SyncBoardTheme.shapes.xl,
-    )
-}
-
-/** "Ada joined", "12 people joined": small, below the peers, gone by itself (presence-notices spec). */
+/** "Ada joined", "12 people joined": a black toast under the people chips, gone by itself (presence-notices spec). */
 @Composable
 internal fun PresenceToast(change: PresenceChange?, modifier: Modifier = Modifier) {
     if (change == null) return
-    val colors = SyncBoardTheme.colors
-    FloatingSurface(modifier, shape = SyncBoardTheme.shapes.pill, level = Elevation.Overlay) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SbIcon(SbIcons.Users, null, tint = colors.onSurfaceMuted, size = 14.dp)
-            Text(presenceText(change), style = SyncBoardTheme.typography.caption)
-        }
-    }
+    InkToast(presenceText(change), modifier, icon = SbIcons.Users)
 }
 
 internal fun presenceText(change: PresenceChange): String = when (change) {
@@ -401,7 +532,7 @@ internal fun presenceText(change: PresenceChange): String = when (change) {
     is PresenceChange.Mixed -> "${change.joined} joined · ${change.left} left"
 }
 
-/** A short notice ("The host turned off drawing") that dismisses itself. */
+/** A short notice ("The host turned off drawing") that dismisses itself after 3 s. */
 @Composable
 internal fun BoardNoticeToast(notice: BoardNotice?, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     if (notice == null) return
@@ -409,7 +540,6 @@ internal fun BoardNoticeToast(notice: BoardNotice?, onDismiss: () -> Unit, modif
         delay(3_000)
         onDismiss()
     }
-    val colors = SyncBoardTheme.colors
     val text = when (notice) {
         BoardNotice.DrawingDisabledByHost -> "The host turned off drawing. You can still look around."
         BoardNotice.DrawingEnabledByHost -> "The host turned drawing back on."
@@ -424,17 +554,43 @@ internal fun BoardNoticeToast(notice: BoardNotice?, onDismiss: () -> Unit, modif
         is BoardNotice.FilesSkipped -> if (notice.count == 1) "1 file skipped: unsupported type." else "${notice.count} files skipped: unsupported type."
         BoardNotice.CopySaved -> "Saved to My boards."
     }
-    FloatingSurface(modifier, shape = SyncBoardTheme.shapes.md, color = colors.onSurface) {
-        Text(text, style = SyncBoardTheme.typography.bodySmall, color = colors.surface, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+    InkToast(text, modifier)
+}
+
+/** The black toast style (spec §04) without its own timer: the board's notices time themselves. */
+@Composable
+private fun InkToast(text: String, modifier: Modifier = Modifier, icon: DrawableResource? = null) {
+    val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
+    Row(
+        modifier
+            .widthIn(max = 520.dp)
+            .block(SyncBoardTheme.shapes.md, fill = colors.inverseSurface, shadowColor = colors.primary)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(spacing.inlineGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) SbIcon(icon, null, tint = colors.onInverseSurface, size = 16.dp)
+        Text(text, style = SyncBoardTheme.typography.bodySmall, color = colors.onInverseSurface)
     }
 }
 
-/** Space the chrome covers, as a Rect of insets (left, top, right, bottom px), so "fit" keeps content clear of it. */
+/** Where toasts sit: under the top bar and the people chips. */
+internal val BoardToastTop = 116.dp
+
+/**
+ * Space the chrome covers, as a Rect of insets (left, top, right, bottom px), so "fit" keeps
+ * content clear of it: the top bar and chips, and the dock with its colors (board-chrome spec).
+ */
 internal fun chromeInsets(expanded: Boolean, density: Float) = if (expanded) {
-    Rect(88f * density, 72f * density, 24f * density, 24f * density)
+    Rect(136f * density, 116f * density, 24f * density, 72f * density)
 } else {
-    Rect(16f * density, 72f * density, 16f * density, 88f * density)
+    Rect(16f * density, 116f * density, 16f * density, 140f * density)
 }
+
+/** The bottom band the dock covers, in px, so the selection bar never lands under it. */
+internal fun dockInset(expanded: Boolean, density: Float): Float = (if (expanded) 72f else 140f) * density
 
 @Composable
 internal fun ParticipantsSheetPreviewContent(
@@ -443,12 +599,13 @@ internal fun ParticipantsSheetPreviewContent(
     onAction: (BoardAction) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val spacing = SyncBoardTheme.spacing
     Column(
         modifier
             .fillMaxWidth()
             .clip(SyncBoardTheme.shapes.xl)
             .background(SyncBoardTheme.colors.surface)
-            .padding(top = 10.dp),
+            .padding(top = spacing.sm),
     ) {
         Box(
             Modifier
@@ -459,7 +616,7 @@ internal fun ParticipantsSheetPreviewContent(
                 .background(SyncBoardTheme.colors.outline)
         )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = spacing.sheetHorizontal, vertical = spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Session", style = SyncBoardTheme.typography.titleSmall, modifier = Modifier.weight(1f))
@@ -469,7 +626,7 @@ internal fun ParticipantsSheetPreviewContent(
             state = state,
             onCopy = onCopy,
             onAction = onAction,
-            modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            modifier = Modifier.padding(horizontal = spacing.sheetHorizontal).padding(bottom = spacing.lg),
         )
     }
 }

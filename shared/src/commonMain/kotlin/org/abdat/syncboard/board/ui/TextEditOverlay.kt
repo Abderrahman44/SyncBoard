@@ -48,6 +48,7 @@ import org.abdat.syncboard.designsystem.theme.SyncBoardTheme
 @Composable
 internal fun TextEditOverlay(edit: TextEditState, viewport: ViewportState, onAction: (BoardAction) -> Unit) {
     val colors = SyncBoardTheme.colors
+    val spacing = SyncBoardTheme.spacing
     val density = LocalDensity.current
     val focus = remember { FocusRequester() }
     // One editor session per item (or per new box); its caret starts at the end.
@@ -56,7 +57,7 @@ internal fun TextEditOverlay(edit: TextEditState, viewport: ViewportState, onAct
     }
     val scale = viewport.pxPerUnit
     val ink = colors.ink[edit.ink]
-    val style = SyncBoardTheme.typography.body
+    val style = SyncBoardTheme.typography.boardText
         .forBoardText(with(density) { (edit.fontSize * scale).toSp() })
         .copy(color = ink)
     val frame = colors.primary
@@ -86,7 +87,7 @@ internal fun TextEditOverlay(edit: TextEditState, viewport: ViewportState, onAct
             },
             modifier = Modifier
                 .width(IntrinsicSize.Max)
-                .widthIn(min = 2.dp)
+                .widthIn(min = spacing.xxs)
                 .focusRequester(focus)
                 .onPreviewKeyEvent { event ->
                     val command = event.isCtrlPressed || event.isMetaPressed
@@ -98,7 +99,7 @@ internal fun TextEditOverlay(edit: TextEditState, viewport: ViewportState, onAct
                     }
                 }
                 .drawBehind {
-                    val inset = 4.dp.toPx()
+                    val inset = spacing.xs.toPx()
                     drawRect(
                         frame,
                         topLeft = Offset(-inset, -inset),

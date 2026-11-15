@@ -10,7 +10,7 @@ import org.abdat.syncboard.board.domain.MediaType
  * out (some VBR), decoding the clip and counting frames.
  */
 actual class PlatformSoundProbe actual constructor() : SoundProbe {
-    override suspend fun durationMillis(bytes: ByteArray, type: MediaType): Long? = try {
+    actual override suspend fun durationMillis(bytes: ByteArray, type: MediaType): Long? = try {
         fromHeader(bytes) ?: PcmClip.decode(bytes).durationMillis
     } catch (_: Exception) {
         null

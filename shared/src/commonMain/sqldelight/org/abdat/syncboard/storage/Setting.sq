@@ -12,3 +12,6 @@ INSERT OR IGNORE INTO setting(key, value) VALUES (?, ?);
 
 put:
 INSERT OR REPLACE INTO setting(key, value) VALUES (?, ?);
+
+delete:
+DELETE FROM setting WHERE key = ?;

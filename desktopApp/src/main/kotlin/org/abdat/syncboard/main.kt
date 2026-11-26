@@ -24,7 +24,7 @@ import org.abdat.syncboard.session.application.HostingKeepAlive
 import org.abdat.syncboard.storage.DatabaseDriverFactory
 
 /** Matches `packageVersion` in build.gradle.kts; MCP clients see it in `initialize`. */
-private const val APP_VERSION = "1.0.0"
+private const val APP_VERSION = "1.0.1"
 
 fun main(args: Array<String>) {
     // `SyncBoard --mcp-stdio`: the AI agent's own stdio bridge to a running SyncBoard (mcp-stdio-bridge

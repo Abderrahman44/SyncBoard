@@ -34,6 +34,17 @@ compose.desktop {
             // resources/common/ ships in the package; the JVM shows splash.png before any Kotlin
             // runs and closes it when the first window appears (packaged builds only).
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
+
+            // Extra JDK modules required by SQLDelight/sqlite-jdbc, FileKit D-Bus, Ktor, and coroutines;
+            // Compose's default jlink image omits them, causing NoClassDefFoundError on packaged launch.
+            modules(
+                "java.instrument",
+                "java.management",
+                "java.sql",
+                "jdk.net",
+                "jdk.security.auth",
+                "jdk.unsupported",
+            )
         }
         jvmArgs += listOf("-splash:\$APPDIR/resources/splash.png")
     }

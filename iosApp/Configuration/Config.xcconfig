@@ -6,5 +6,5 @@ PRODUCT_BUNDLE_IDENTIFIER=org.abdat.syncboard.SyncBoard$(TEAM_ID)
 // Shared is a static framework, so the app must link the system SQLite used by the SQLDelight native driver.
 OTHER_LDFLAGS=$(inherited) -lsqlite3
 
-CURRENT_PROJECT_VERSION=2
-MARKETING_VERSION=1.0.1
+CURRENT_PROJECT_VERSION=3
+MARKETING_VERSION=1.0.2

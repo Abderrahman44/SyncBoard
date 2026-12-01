@@ -183,9 +183,9 @@ fun BoardScreen(
         if (!state.isLoading && !viewport.isInitialized && boardSize != Size.Zero) fit()
     }
     // Keep keyboard shortcuts working once a text field (STEM tool, text editor) closes.
-    val isEditingText = state.textEdit != null
-    LaunchedEffect(state.stemTool, isEditingText) {
-        if (state.stemTool == null && !isEditingText) focusRequester.requestFocus()
+    val isTyping = state.isTyping
+    LaunchedEffect(isTyping) {
+        if (!isTyping) focusRequester.requestFocus()
     }
 
     Box(
@@ -433,8 +433,9 @@ private fun StemTools(
 }
 
 /**
- * Board shortcuts (design D7). Uses bubbling key events, so keys typed into a text field
- * (LaTeX, grapher) are consumed there and never trigger tools.
+ * Board shortcuts (design D7). Uses bubbling key events. On desktop a text field (text editor,
+ * LaTeX, grapher) inserts text from KeyTyped and lets the KeyDown bubble up here, so plain-key
+ * shortcuts are skipped while [BoardUiState.isTyping]; Ctrl/Cmd shortcuts still work.
  */
 private fun handleBoardKey(
     event: KeyEvent,
@@ -446,11 +447,18 @@ private fun handleBoardKey(
     paste: () -> Unit,
 ): Boolean {
     if (event.key == Key.Spacebar) {
+        // Always release, so Space held on the board and let go in an editor cannot stick.
+        if (event.type == KeyEventType.KeyUp) {
+            setSpaceHeld(false)
+            return !state.isTyping
+        }
+        if (state.isTyping) return false
         setSpaceHeld(event.type == KeyEventType.KeyDown)
         return true
     }
     if (event.type != KeyEventType.KeyDown) return false
     val command = event.isCtrlPressed || event.isMetaPressed
+    if (!command && state.isTyping) return false
     when {
         command && event.key == Key.Z -> onAction(if (event.isShiftPressed) BoardAction.Redo else BoardAction.Undo)
         command && event.key == Key.Y -> onAction(BoardAction.Redo)

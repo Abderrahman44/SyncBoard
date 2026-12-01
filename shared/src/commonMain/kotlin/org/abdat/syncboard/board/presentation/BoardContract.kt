@@ -205,6 +205,13 @@ data class BoardUiState(
     val editContext: EditContext get() = EditContext(boardId, canEdit)
     val isHost: Boolean get() = role == SessionRole.Host
 
+    /**
+     * True while a text input on the board has the keyboard: the text editor or a STEM tool.
+     * Plain-key board shortcuts are off while this is true, because on desktop a key's KeyDown
+     * bubbles out of the text field to the board. Add any new board text input here.
+     */
+    val isTyping: Boolean get() = textEdit != null || stemTool != null
+
     /** The host's "Allow laser pointer" class switch: on when every connected student may point. */
     val allStudentsCanPoint: Boolean get() = peers.filter { it.role == SessionRole.Student }
         .let { students -> students.isNotEmpty() && students.all { it.id in pointerPeers } }

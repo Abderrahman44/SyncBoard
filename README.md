@@ -55,8 +55,8 @@ The videos show the full flow on real devices: hosting, joining, live drawing, q
 
 | Platform | Video | What it shows |
 |---|---|---|
-| 📱 Mobile (Android + iOS) | **[▶ Watch the mobile demo](VIDEO_LINK_MOBILE)** | Host a session on a phone, students join by QR and from the Wi-Fi list, live drawing on all screens, images and sound, quiz match, Draw & Guess |
-| 🖥️ Desktop (Windows / Linux) | **[▶ Watch the desktop demo](VIDEO_LINK_DESKTOP)** | Teacher hosts from a laptop, phones join, LaTeX and graphs, quiz import from CSV, an AI agent drawing on the board through MCP |
+| 📱 Mobile (Android + iOS) | **[▶ Watch the mobile demo](https://drive.google.com/file/d/1fK4Zm2witS-5oiav4kV5GwxwrNRSabAe/view?usp=drive_link)** | Host a session on a phone, students join by QR and from the Wi-Fi list, live drawing on all screens, images and sound, quiz match, Draw & Guess |
+| 🖥️ Desktop (Windows / Linux) | **[▶ Watch the desktop demo](https://drive.google.com/file/d/1K4dW7RGEWg4D9_DkrvMIjyd7c4JWyrco/view?usp=drive_link)** | Teacher hosts from a laptop, phones join, LaTeX and graphs, quiz import from CSV, an AI agent drawing on the board through MCP |
 
 > If you can't set up two devices on the same Wi-Fi, the videos are the fastest way to see live sync.
 
